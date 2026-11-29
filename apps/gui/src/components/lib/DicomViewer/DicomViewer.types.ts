@@ -67,6 +67,11 @@ export interface DicomPositionChangeEvent {
   type: 'positionchange';
   value: [[number, number, number], [number, number, number], number];
   diffDims: number[];
+  /**
+   * False for a position out of the volume: dwv shows no image then (its
+   * view layer clears the canvas) and sends no `data`.
+   */
+  valid?: boolean;
   data?: {
     imageUid: string;
   };

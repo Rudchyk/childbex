@@ -60,6 +60,7 @@ import {
   type HiDpiLayout,
 } from './DicomViewer.display';
 import { refitKeepingView, type ContainerSize } from './DicomViewer.refit';
+import { keepRulerEndTicksHidden } from './DicomViewer.rulerTicks';
 
 /** What a custom slice list gets from the viewer. */
 export interface DicomViewerSidebarRenderProps {
@@ -355,6 +356,12 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   /** dwv data id whose stack is set up in the viewer (tools, metadata). */
   const shownDataIdRef = useRef<string | undefined>(undefined);
   /**
+   * dwv reported a position out of the volume (no image on screen) and no
+   * valid slice since: re-reading the stack never takes a slice from dwv's
+   * index then, only a valid `positionchange` does.
+   */
+  const invalidPositionRef = useRef(false);
+  /**
    * dwv data id of the current load (from `loadstart`); events of another
    * load are stale. dwv never reuses data ids.
    */
@@ -384,6 +391,13 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       if (DRAW_SHAPES.includes(tool as ViewerTool)) {
         appRef.current.setTool('Draw');
         appRef.current.setToolFeatures({ shapeName: tool });
+        // dwv binds interaction to the active layer only, and the other
+        // tools make the view layer active (below): back to the draw layer,
+        // or drawings already made can no longer be selected, edited, moved
+        // or deleted (Issue #68). None yet: the first drawing creates it.
+        const lg = appRef.current.getActiveLayerGroup();
+        const drawLayer = lg?.getDrawLayers()[0];
+        if (lg && drawLayer) lg.setActiveLayerById(drawLayer.getId());
         return;
       }
       appRef.current.setTool(tool);
@@ -457,6 +471,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     itemSourcesChangedRef.current = false;
     pendingErrorsRef.current = [];
     shownDataIdRef.current = undefined;
+    invalidPositionRef.current = false;
   };
   const resetViewer = () => {
     // Set first: aborting emits events of the old load synchronously too.
@@ -510,9 +525,12 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     // dwv's bounds check lets a NaN index through.
     if (!Number.isInteger(i) || i < 0) return;
     const lg = appRef.current?.getActiveLayerGroup();
-    const vl = lg?.getActiveViewLayer();
+    // A drawing tool keeps the draw layer active: move the group's image.
+    const vl = lg?.getActiveViewLayer() ?? lg?.getBaseViewLayer();
     if (vl) {
       const vc = vl.getViewController();
+      // Beyond the volume dwv would show no image at all (valid: false).
+      if (i >= vc.getImageSize().get(2)) return;
       const vals = vc.getCurrentIndex().getValues();
       vals[2] = i;
       vc.setCurrentIndex(new Index(vals), false);
@@ -617,6 +635,17 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       }
       setLoadedSlicesMapping(_loadedSlicesMapping);
       setSliceCount(sliceCount);
+      // The slice on screen is dwv's own position, every time: dwv picks the
+      // first one itself (before every slice arrived) without a
+      // `positionchange`, and slices added later can be sorted in before it.
+      // Never the first or last slice assumed: the Series review votes on it.
+      // None while dwv shows no image (a position out of the volume).
+      const shown = vals[2];
+      setCurrentImageId(
+        !invalidPositionRef.current && Number.isInteger(shown) && shown >= 0 && shown < sliceCount
+          ? _loadedSlicesMapping[shown]
+          : undefined
+      );
       if (shownDataIdRef.current === dataId) return true;
 
       shownDataIdRef.current = dataId;
@@ -627,7 +656,6 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       if (vc.isMonochrome()) setCanWindowLevel(true);
       if (canScroll) setCanScroll(true);
       onChangeTool(canScroll ? 'Scroll' : 'ZoomAndPan');
-      setCurrentImageId(_loadedSlicesMapping[sliceCount - 1]);
       setIsShowDropbox(sliceCount === 0);
       setIsDataLoaded(true);
       return true;
@@ -690,6 +718,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       const dataId = `${event.dataid}`;
       activeDataIdRef.current = dataId;
       shownDataIdRef.current = undefined;
+      invalidPositionRef.current = false;
       endedDataIdRef.current = undefined;
       loadTrackerRef.current = createLoadTracker(dataId, loadInputsRef.current);
       setLoadAccount(loadTrackerRef.current.summary());
@@ -731,12 +760,28 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       (event: DicomPositionChangeEvent) => {
         // dwv also fires it without `data` (e.g. when a drawing starts):
         // throwing here would abort dwv's event dispatch (and the drawing).
-        // It carries no data id; a removed stack's layers are unbound by dwv,
-        // and between Clean (or a replacement) and the next load nothing is
-        // shown.
-        if (!isMountedRef.current || activeDataIdRef.current === REPLACED_LOAD) return;
+        // A removed stack's layers are unbound by dwv, and between Clean (or
+        // a replacement) and the next load nothing is shown; a slice change
+        // of a replaced load (its data id) is never the slice on screen.
+        if (
+          !isMountedRef.current ||
+          activeDataIdRef.current === REPLACED_LOAD ||
+          isStaleLoadEvent(activeDataIdRef.current, event)
+        ) {
+          return;
+        }
+        // Out of the volume: no image on screen, so none to vote on (the
+        // draw layer's own events, without an image, are always valid).
+        if (event.valid === false) {
+          invalidPositionRef.current = true;
+          setCurrentImageId(undefined);
+          return;
+        }
         const imageUid = event.data?.imageUid;
-        if (imageUid) setCurrentImageId(imageUid);
+        if (imageUid) {
+          invalidPositionRef.current = false;
+          setCurrentImageId(imageUid);
+        }
       }
     );
     // The file of each image UID (the item may still fail to be appended).
@@ -783,6 +828,14 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     };
     app.addEventListener('zoomchange', onViewChange);
     app.addEventListener('offsetchange', onViewChange);
+    // The Ruler is a thin line: no perpendicular end ticks over the edges
+    // of what is measured (Issue #68). dwv adds a draw layer on the first
+    // drawing of a stack.
+    app.addEventListener('drawlayeradd', () => {
+      for (const drawLayer of app.getDrawLayers()) {
+        keepRulerEndTicksHidden(drawLayer.getKonvaLayer());
+      }
+    });
     // No `app.onResize` on window resizes: the viewport's resize (window
     // resizes included) refits through the layout above, which keeps the
     // user's zoom/pan.
@@ -871,16 +924,21 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   }, [loadedSlicesMapping, sliceCount]);
 
   // Also re-resolved when the mappings fill in (the slice on screen may be
-  // reported before its item or the volume's slice order is known).
+  // reported before its item or the volume's slice order is known). Always
+  // reported, an unknown slice too: a position only for a slice of the shown
+  // volume whose source this load reported, otherwise nothing (no previous
+  // slice or Series is ever kept as the one on screen).
   useEffect(() => {
-    if (currentImageId && onCurrentItemChange) {
-      const currentSource = loadedItemsMapping[currentImageId];
-      const index = sliceIndexByUid.get(currentImageId);
-      onCurrentItemChange(
-        currentSource,
-        index === undefined ? undefined : { index, loadedCount: sliceCount }
-      );
-    }
+    if (!onCurrentItemChange) return;
+    const currentSource =
+      currentImageId === undefined ? undefined : loadedItemsMapping[currentImageId];
+    const index = currentImageId === undefined ? undefined : sliceIndexByUid.get(currentImageId);
+    onCurrentItemChange(
+      currentSource,
+      currentSource === undefined || index === undefined
+        ? undefined
+        : { index, loadedCount: sliceCount }
+    );
   }, [currentImageId, loadedItemsMapping, sliceIndexByUid, sliceCount, onCurrentItemChange]);
 
   return (
