@@ -626,6 +626,11 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       }
       setLoadedSlicesMapping(_loadedSlicesMapping);
       setSliceCount(sliceCount);
+      // The slice on screen is dwv's own position, every time: dwv picks the
+      // first one itself (before every slice arrived) without a
+      // `positionchange`, and slices added later can be sorted in before it.
+      // Never the first or last slice assumed: the Series review votes on it.
+      setCurrentImageId(_loadedSlicesMapping[vals[2]]);
       if (shownDataIdRef.current === dataId) return true;
 
       shownDataIdRef.current = dataId;
@@ -636,7 +641,6 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       if (vc.isMonochrome()) setCanWindowLevel(true);
       if (canScroll) setCanScroll(true);
       onChangeTool(canScroll ? 'Scroll' : 'ZoomAndPan');
-      setCurrentImageId(_loadedSlicesMapping[sliceCount - 1]);
       setIsShowDropbox(sliceCount === 0);
       setIsDataLoaded(true);
       return true;
@@ -740,10 +744,16 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       (event: DicomPositionChangeEvent) => {
         // dwv also fires it without `data` (e.g. when a drawing starts):
         // throwing here would abort dwv's event dispatch (and the drawing).
-        // It carries no data id; a removed stack's layers are unbound by dwv,
-        // and between Clean (or a replacement) and the next load nothing is
-        // shown.
-        if (!isMountedRef.current || activeDataIdRef.current === REPLACED_LOAD) return;
+        // A removed stack's layers are unbound by dwv, and between Clean (or
+        // a replacement) and the next load nothing is shown; a slice change
+        // of a replaced load (its data id) is never the slice on screen.
+        if (
+          !isMountedRef.current ||
+          activeDataIdRef.current === REPLACED_LOAD ||
+          isStaleLoadEvent(activeDataIdRef.current, event)
+        ) {
+          return;
+        }
         const imageUid = event.data?.imageUid;
         if (imageUid) setCurrentImageId(imageUid);
       }
@@ -888,16 +898,21 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   }, [loadedSlicesMapping, sliceCount]);
 
   // Also re-resolved when the mappings fill in (the slice on screen may be
-  // reported before its item or the volume's slice order is known).
+  // reported before its item or the volume's slice order is known). Always
+  // reported, an unknown slice too: a position only for a slice of the shown
+  // volume whose source this load reported, otherwise nothing (no previous
+  // slice or Series is ever kept as the one on screen).
   useEffect(() => {
-    if (currentImageId && onCurrentItemChange) {
-      const currentSource = loadedItemsMapping[currentImageId];
-      const index = sliceIndexByUid.get(currentImageId);
-      onCurrentItemChange(
-        currentSource,
-        index === undefined ? undefined : { index, loadedCount: sliceCount }
-      );
-    }
+    if (!onCurrentItemChange) return;
+    const currentSource =
+      currentImageId === undefined ? undefined : loadedItemsMapping[currentImageId];
+    const index = currentImageId === undefined ? undefined : sliceIndexByUid.get(currentImageId);
+    onCurrentItemChange(
+      currentSource,
+      currentSource === undefined || index === undefined
+        ? undefined
+        : { index, loadedCount: sliceCount }
+    );
   }, [currentImageId, loadedItemsMapping, sliceIndexByUid, sliceCount, onCurrentItemChange]);
 
   return (

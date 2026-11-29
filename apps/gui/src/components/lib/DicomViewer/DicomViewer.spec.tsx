@@ -6,7 +6,7 @@
  */
 import { useState } from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { DicomViewer } from './DicomViewer';
+import { DicomViewer, type DicomViewerSidebarRenderProps } from './DicomViewer';
 
 const mockLoadURLs = jest.fn();
 const mockReset = jest.fn();
@@ -53,6 +53,15 @@ const mockImageWithSlices = (count: number) => ({
   getGeometry: () => ({ getSize: () => ({ get: () => count, getTotalSize: () => count }) }),
   getImageUid: (index: { values: number[] }) => `uid-${index.values[2]}`,
 });
+/** A volume of these slices (dwv order), e.g. re-sorted as slices arrive. */
+const mockImageWithUids = (uids: string[]) => ({
+  getGeometry: () => ({
+    getSize: () => ({ get: () => uids.length, getTotalSize: () => uids.length }),
+  }),
+  getImageUid: (index: { values: number[] }) => uids[index.values[2]],
+});
+/** The slice index dwv's view shows (its view controller's current index). */
+let mockShownIndex = 0;
 /**
  * Animation frames the viewer requested: run explicitly (`runFrames`), so
  * tests see exactly how many reconciliations it makes.
@@ -189,12 +198,13 @@ beforeEach(() => {
   mockDataIds = new Set();
   mockRemovedIds = new Set();
   mockImage = mockImageWithSlices(1);
+  mockShownIndex = 0;
   mockViewLayers = [
     {
       getViewController: () => ({
         canScroll: () => true,
         isMonochrome: () => true,
-        getCurrentIndex: () => ({ getValues: () => [0, 0, 0] }),
+        getCurrentIndex: () => ({ getValues: () => [0, 0, mockShownIndex] }),
       }),
     },
   ];
@@ -455,7 +465,8 @@ describe('DicomViewer', () => {
       act(() => mockListeners.positionchange({ data: { imageUid: 'uid-1' } }));
       expect(onCurrentItemChange).toHaveBeenLastCalledWith(urls[0], undefined);
 
-      // dwv shows the last slice once loaded.
+      // Once loaded: the slice dwv's view shows (here the one it reported).
+      mockShownIndex = 1;
       act(() => mockListeners.loadend({ dataid: '0' }));
       expect(onCurrentItemChange).toHaveBeenLastCalledWith(urls[0], {
         index: 1,
@@ -466,6 +477,140 @@ describe('DicomViewer', () => {
       expect(onCurrentItemChange).toHaveBeenLastCalledWith(urls[1], {
         index: 0,
         loadedCount: 2,
+      });
+    });
+
+    /**
+     * The slice on screen is dwv's own position (its view controller), never
+     * assumed: dwv picks the first slice it shows itself, before every slice
+     * arrived, and reports it with no `positionchange` (Issue #68).
+     */
+    describe('the slice dwv shows first (no positionchange)', () => {
+      const sources = (count: number) => Array.from({ length: count }, (_, i) => `/files/${i}`);
+      /** Loads `count` slices (slice i = source i), dwv showing `shown`. */
+      const loadVolume = (count: number, shown: number) => {
+        mockImage = mockImageWithSlices(count);
+        mockShownIndex = shown;
+        act(() => {
+          mockListeners.loadstart({ dataid: '0' });
+          sources(count).forEach((source, i) =>
+            mockListeners.loaditem({ source, data: sopUid(`uid-${i}`), dataid: '0' })
+          );
+          mockListeners.loadend({ dataid: '0' });
+        });
+      };
+
+      it.each([
+        [1, 0],
+        [3, 0],
+        [3, 1],
+        [20, 0],
+        [20, 9],
+        [500, 0],
+        [500, 250],
+      ])('of %i slices: reports slice %i, not the last one loaded', (count, shown) => {
+        const onCurrentItemChange = jest.fn();
+        let sidebar: DicomViewerSidebarRenderProps | undefined;
+        render(
+          <DicomViewer
+            list={sources(count)}
+            onCurrentItemChange={onCurrentItemChange}
+            renderSidebar={(props) => {
+              sidebar = props;
+              return null;
+            }}
+          />
+        );
+        loadVolume(count, shown);
+
+        expect(sidebar?.currentImageId).toBe(`uid-${shown}`);
+        expect(onCurrentItemChange).toHaveBeenLastCalledWith(`/files/${shown}`, {
+          index: shown,
+          loadedCount: count,
+        });
+        if (shown !== count - 1) {
+          expect(onCurrentItemChange).not.toHaveBeenCalledWith(
+            `/files/${count - 1}`,
+            expect.anything()
+          );
+        }
+      });
+
+      it('keeps the image on screen when slices arrive later and are sorted in before it', () => {
+        const onCurrentItemChange = jest.fn();
+        render(<DicomViewer list={['/a', '/b', '/c']} onCurrentItemChange={onCurrentItemChange} />);
+        // Two slices first; dwv shows /c (index 1).
+        mockImage = mockImageWithUids(['uid-a', 'uid-c']);
+        mockShownIndex = 1;
+        act(() => {
+          mockListeners.loadstart({ dataid: '0' });
+          mockListeners.loaditem({ source: '/a', data: sopUid('uid-a'), dataid: '0' });
+          mockListeners.loaditem({ source: '/c', data: sopUid('uid-c'), dataid: '0' });
+          mockListeners.loadend({ dataid: '0' });
+        });
+        expect(onCurrentItemChange).toHaveBeenLastCalledWith('/c', { index: 1, loadedCount: 2 });
+
+        // /b arrives after dwv's (early) loadend and is sorted before /c:
+        // the same image is on screen, now at index 2.
+        mockImage = mockImageWithUids(['uid-a', 'uid-b', 'uid-c']);
+        mockShownIndex = 2;
+        act(() => {
+          mockListeners.loaditem({ source: '/b', data: sopUid('uid-b'), dataid: '0' });
+          mockListeners.dataupdate({ dataid: '0' });
+        });
+        runFrames();
+        expect(onCurrentItemChange).toHaveBeenLastCalledWith('/c', { index: 2, loadedCount: 3 });
+        expect(onCurrentItemChange).not.toHaveBeenCalledWith('/b', expect.anything());
+      });
+
+      it('reports no slice when the one on screen is not a slice of the shown volume', () => {
+        const onCurrentItemChange = jest.fn();
+        render(<DicomViewer list={sources(3)} onCurrentItemChange={onCurrentItemChange} />);
+        loadVolume(3, 1);
+        expect(onCurrentItemChange).toHaveBeenLastCalledWith('/files/1', {
+          index: 1,
+          loadedCount: 3,
+        });
+
+        act(() => mockListeners.positionchange({ data: { imageUid: 'uid-unknown' }, dataid: '0' }));
+        expect(onCurrentItemChange).toHaveBeenLastCalledWith(undefined, undefined);
+      });
+
+      it('reports no slice when dwv shows none of the slices (index out of the volume)', () => {
+        const onCurrentItemChange = jest.fn();
+        render(<DicomViewer list={sources(3)} onCurrentItemChange={onCurrentItemChange} />);
+        loadVolume(3, 7);
+        expect(onCurrentItemChange).not.toHaveBeenCalledWith(expect.anything(), expect.anything());
+        expect(onCurrentItemChange).toHaveBeenLastCalledWith(undefined, undefined);
+      });
+
+      it('ignores the slice changes of a replaced load', () => {
+        const onCurrentItemChange = jest.fn();
+        render(<DicomViewer list={sources(3)} onCurrentItemChange={onCurrentItemChange} />);
+        loadVolume(3, 1);
+        act(() => mockListeners.loadstart({ dataid: '1' }));
+        onCurrentItemChange.mockClear();
+
+        act(() => mockListeners.positionchange({ data: { imageUid: 'uid-2' }, dataid: '0' }));
+        expect(onCurrentItemChange).not.toHaveBeenCalledWith('/files/2', expect.anything());
+      });
+
+      it('clears the slice on screen when the stack is removed (Clean)', () => {
+        const onCurrentItemChange = jest.fn();
+        render(<DicomViewer isClean onCurrentItemChange={onCurrentItemChange} />);
+        act(() => mockDropboxProps?.onLoadFiles([new File(['x'], 'a.dcm')]));
+        mockImage = mockImageWithSlices(2);
+        mockShownIndex = 0;
+        act(() => {
+          mockListeners.loadstart({ dataid: '0' });
+          mockListeners.loaditem({ source: new File(['x'], 'a.dcm'), data: sopUid('uid-0'), dataid: '0' });
+          mockListeners.loaditem({ source: new File(['y'], 'b.dcm'), data: sopUid('uid-1'), dataid: '0' });
+          mockListeners.loadend({ dataid: '0' });
+        });
+        expect(onCurrentItemChange).toHaveBeenLastCalledWith('a.dcm', { index: 0, loadedCount: 2 });
+
+        act(() => mockToolsProps?.onClean?.());
+        expect(onCurrentItemChange).toHaveBeenLastCalledWith(undefined, undefined);
       });
     });
 
@@ -493,6 +638,8 @@ describe('DicomViewer', () => {
             setCurrentIndex: mockSetCurrentIndex,
           }),
         };
+        // The stack's view shows slice 1 too.
+        mockShownIndex = 1;
         renderWithList();
         loadTwoSlices();
         act(() => mockListeners.loadend({ dataid: '0' }));
@@ -1498,6 +1645,8 @@ describe('DicomViewer', () => {
     });
 
     it('collapses and expands without a new dwv App, load, reset or tool change', async () => {
+      // dwv shows the middle slice.
+      mockShownIndex = 1;
       await openStack();
       const app = appOf();
       /** dwv calls that would reset or replace what is shown. */
@@ -1508,7 +1657,7 @@ describe('DicomViewer', () => {
       // Counted after the load (importing removes the previous stack first).
       const before = resets();
       const current = mockSidebarProps?.currentImageId;
-      expect(current).toBe('uid-2');
+      expect(current).toBe('uid-1');
 
       for (let i = 0; i < 3; i++) {
         toggle();
