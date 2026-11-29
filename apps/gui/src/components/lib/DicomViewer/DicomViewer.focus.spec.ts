@@ -10,6 +10,8 @@ import {
   VIEWPORT_BOTTOM_GAP,
   canUseNativeFullscreen,
   fitViewportHeight,
+  hasOpenOverlay,
+  makePageInert,
   useFocusMode,
 } from './DicomViewer.focus';
 
@@ -48,12 +50,33 @@ describe('canUseNativeFullscreen', () => {
   });
 });
 
+/** A promise settled by the test (the browser answering later). */
+const deferred = () => {
+  let resolve: () => void = () => undefined;
+  let reject: (error: Error) => void = () => undefined;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+};
+
+/**
+ * The page: body > app container > (header, main > (viewer root, aside)),
+ * and an element in `body` itself, where MUI renders dialogs, menus,
+ * tooltips and notifications.
+ */
 describe('useFocusMode', () => {
+  let app: HTMLDivElement;
+  let header: HTMLElement;
+  let aside: HTMLElement;
   let root: HTMLDivElement;
   let toggle: HTMLButtonElement;
   let inside: HTMLButtonElement;
   let outside: HTMLButtonElement;
   let fullscreenElement: Element | null;
+  let requests: ReturnType<typeof deferred>[];
+  let exits: ReturnType<typeof deferred>[];
   const scrollTo = jest.fn();
   const request = jest.fn();
   const exitFullscreen = jest.fn();
@@ -68,11 +91,26 @@ describe('useFocusMode', () => {
     document.documentElement.requestFullscreen = request;
     document.exitFullscreen = exitFullscreen;
   };
-  /** The browser enters or leaves fullscreen. */
-  const fullscreenChange = (element: Element | null) =>
-    act(() => {
-      fullscreenElement = element;
-      document.dispatchEvent(new Event('fullscreenchange'));
+  /** The browser enters or leaves fullscreen (`fullscreenchange`). */
+  const fullscreenChange = (element: Element | null) => {
+    fullscreenElement = element;
+    document.dispatchEvent(new Event('fullscreenchange'));
+  };
+  /** The browser grants request `i`: fullscreen, then the promise. */
+  const grant = (i = 0) =>
+    act(async () => {
+      fullscreenChange(document.documentElement);
+      requests[i].resolve();
+    });
+  const refuse = (i = 0) =>
+    act(async () => {
+      requests[i].reject(new Error('not granted'));
+    });
+  /** The browser has left fullscreen (exit request `i`). */
+  const left = (i = 0) =>
+    act(async () => {
+      fullscreenChange(null);
+      exits[i].resolve();
     });
   const settle = () => act(async () => undefined);
   const escape = (target: EventTarget = document.body) =>
@@ -86,15 +124,32 @@ describe('useFocusMode', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     fullscreenElement = null;
-    request.mockImplementation(() => Promise.resolve());
-    exitFullscreen.mockImplementation(() => Promise.resolve());
+    requests = [];
+    exits = [];
+    request.mockImplementation(() => {
+      const d = deferred();
+      requests.push(d);
+      return d.promise;
+    });
+    exitFullscreen.mockImplementation(() => {
+      const d = deferred();
+      exits.push(d);
+      return d.promise;
+    });
     document.body.innerHTML = '';
+    app = document.createElement('div');
+    header = document.createElement('header');
+    header.append(document.createElement('a'));
+    const main = document.createElement('main');
+    aside = document.createElement('aside');
     root = document.createElement('div');
     toggle = document.createElement('button');
     inside = document.createElement('button');
     outside = document.createElement('button');
     root.append(toggle, inside);
-    document.body.append(root, outside);
+    main.append(root, aside);
+    app.append(header, main);
+    document.body.append(app, outside);
     window.scrollTo = scrollTo;
     Object.defineProperty(window, 'scrollY', { configurable: true, value: 240 });
     Object.defineProperty(window, 'scrollX', { configurable: true, value: 0 });
@@ -153,6 +208,38 @@ describe('useFocusMode', () => {
       expect(result.current.isFocus).toBe(true);
     });
 
+    it.each([
+      ['a dialog', (el: HTMLElement) => el.setAttribute('role', 'dialog')],
+      ['a modal (MUI)', (el: HTMLElement) => el.classList.add('MuiModal-root')],
+      ['a menu', (el: HTMLElement) => el.setAttribute('role', 'menu')],
+      ['a list popup', (el: HTMLElement) => el.setAttribute('role', 'listbox')],
+    ])('Escape closes %s first, even with focus left in the viewer; then exits', (_, make) => {
+      const { result } = setup();
+      inside.focus();
+      act(() => result.current.enter());
+      const overlay = document.createElement('div');
+      make(overlay);
+      document.body.append(overlay);
+      escape(inside);
+      escape(document.body);
+      expect(result.current.isFocus).toBe(true);
+      // Closed (MUI removes it): the next Escape is focus mode's.
+      overlay.remove();
+      escape(inside);
+      expect(result.current.isFocus).toBe(false);
+      expect(document.activeElement).toBe(inside);
+    });
+
+    it('a hidden (kept mounted) modal does not hold Escape back', () => {
+      const { result } = setup();
+      act(() => result.current.enter());
+      const closed = document.createElement('div');
+      closed.className = 'MuiModal-root MuiModal-hidden';
+      document.body.append(closed);
+      escape();
+      expect(result.current.isFocus).toBe(false);
+    });
+
     it('the toggle exits too; focus goes to the fallback when the element is gone', () => {
       const { result } = setup();
       inside.focus();
@@ -174,79 +261,231 @@ describe('useFocusMode', () => {
     });
   });
 
+  describe('keyboard: the page under the viewer', () => {
+    beforeEach(() => fullscreenApi(false));
+
+    it('is inert (no Tab) while in focus mode; dialogs, menus and notifications in body are not', () => {
+      const { result } = setup();
+      act(() => result.current.enter());
+      expect(header.hasAttribute('inert')).toBe(true);
+      expect(aside.hasAttribute('inert')).toBe(true);
+      // The viewer and its ancestors stay usable, and so does everything
+      // MUI renders in body (also opened later).
+      expect(root.closest('[inert]')).toBeNull();
+      expect(outside.closest('[inert]')).toBeNull();
+      const later = document.createElement('div');
+      document.body.append(later);
+      expect(later.closest('[inert]')).toBeNull();
+
+      escape(inside);
+      expect(header.hasAttribute('inert')).toBe(false);
+      expect(aside.hasAttribute('inert')).toBe(false);
+    });
+
+    it('keeps what was inert before', () => {
+      header.setAttribute('inert', '');
+      const { result } = setup();
+      act(() => result.current.enter());
+      act(() => result.current.exit());
+      expect(header.hasAttribute('inert')).toBe(true);
+      expect(aside.hasAttribute('inert')).toBe(false);
+    });
+
+    it('is usable again when the viewer unmounts in focus mode', () => {
+      const { result, unmount } = setup();
+      act(() => result.current.enter());
+      unmount();
+      expect(header.hasAttribute('inert')).toBe(false);
+      expect(document.documentElement.style.overflow).toBe('');
+    });
+
+    it('makePageInert / hasOpenOverlay on their own', () => {
+      const restore = makePageInert(root);
+      expect([header, aside].every((el) => el.hasAttribute('inert'))).toBe(true);
+      // An overlay in the inert page or in the viewer is not "open" for it.
+      const hidden = document.createElement('div');
+      hidden.setAttribute('role', 'dialog');
+      header.append(hidden);
+      const own = document.createElement('div');
+      own.setAttribute('role', 'menu');
+      root.append(own);
+      expect(hasOpenOverlay(root)).toBe(false);
+      restore();
+      expect(header.hasAttribute('inert')).toBe(false);
+    });
+  });
+
   describe('with the Fullscreen API', () => {
     it('makes the whole document fullscreen (dialogs in body stay visible)', async () => {
       const { result } = setup();
       act(() => result.current.enter());
       expect(request).toHaveBeenCalledTimes(1);
       expect(request.mock.contexts[0]).toBe(document.documentElement);
-      fullscreenChange(document.documentElement);
-      await settle();
+      await grant();
       expect(result.current.isFocus).toBe(true);
+      expect(exitFullscreen).not.toHaveBeenCalled();
     });
 
     it('the toggle leaves fullscreen first, then focus mode', async () => {
       const { result } = setup();
       toggle.focus();
       act(() => result.current.enter());
-      fullscreenChange(document.documentElement);
+      await grant();
       act(() => result.current.toggle());
       expect(exitFullscreen).toHaveBeenCalledTimes(1);
       // Still on until the browser has left fullscreen.
       expect(result.current.isFocus).toBe(true);
-      fullscreenChange(null);
+      await left();
       expect(result.current.isFocus).toBe(false);
       expect(scrollTo).toHaveBeenCalledWith(0, 240);
       expect(document.activeElement).toBe(toggle);
+      expect(header.hasAttribute('inert')).toBe(false);
     });
 
-    it('leaving fullscreen in the browser (Escape) exits focus mode', () => {
+    it('leaving fullscreen in the browser (Escape) exits focus mode', async () => {
       const { result } = setup();
       act(() => result.current.enter());
-      fullscreenChange(document.documentElement);
-      fullscreenChange(null);
+      await grant();
+      await act(async () => fullscreenChange(null));
       expect(result.current.isFocus).toBe(false);
       expect(exitFullscreen).not.toHaveBeenCalled();
     });
 
     it('a refused request keeps the in-page focus mode', async () => {
-      request.mockImplementation(() => Promise.reject(new Error('not granted')));
       const { result } = setup();
       act(() => result.current.enter());
-      await settle();
+      await refuse();
       expect(result.current.isFocus).toBe(true);
       escape();
       expect(result.current.isFocus).toBe(false);
       expect(exitFullscreen).not.toHaveBeenCalled();
     });
 
-    it('exited while the request was pending: fullscreen is left once granted', () => {
+    it('exited while the request was pending: fullscreen is left once granted', async () => {
       const { result } = setup();
       act(() => result.current.enter());
       act(() => result.current.exit());
       expect(result.current.isFocus).toBe(false);
-      fullscreenChange(document.documentElement);
+      await grant();
       expect(exitFullscreen).toHaveBeenCalledTimes(1);
+      await left();
       expect(result.current.isFocus).toBe(false);
     });
 
-    it('never touches a fullscreen it did not request', () => {
-      fullscreenElement = document.documentElement;
+    describe('unmounted while the request is pending', () => {
+      it('granted later: leaves that fullscreen', async () => {
+        const { result, unmount } = setup();
+        act(() => result.current.enter());
+        unmount();
+        expect(exitFullscreen).not.toHaveBeenCalled();
+        await grant();
+        expect(exitFullscreen).toHaveBeenCalledTimes(1);
+        await left();
+      });
+
+      it('refused later: nothing to leave', async () => {
+        const { result, unmount } = setup();
+        act(() => result.current.enter());
+        unmount();
+        await refuse();
+        expect(exitFullscreen).not.toHaveBeenCalled();
+      });
+
+      it('granted to another element meanwhile: not touched', async () => {
+        const { result, unmount } = setup();
+        act(() => result.current.enter());
+        unmount();
+        await act(async () => {
+          fullscreenChange(outside);
+          requests[0].resolve();
+        });
+        expect(exitFullscreen).not.toHaveBeenCalled();
+      });
+    });
+
+    it('enter -> exit -> enter while pending: one request, kept once granted', async () => {
       const { result } = setup();
       act(() => result.current.enter());
-      expect(request).not.toHaveBeenCalled();
       act(() => result.current.exit());
+      act(() => result.current.enter());
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(result.current.isFocus).toBe(true);
+      await grant();
+      expect(exitFullscreen).not.toHaveBeenCalled();
+      expect(result.current.isFocus).toBe(true);
+      // Still its own fullscreen: the toggle leaves it.
+      act(() => result.current.toggle());
+      expect(exitFullscreen).toHaveBeenCalledTimes(1);
+      await left();
+      expect(result.current.isFocus).toBe(false);
+    });
+
+    it('enter -> exit -> enter while leaving fullscreen: stays in focus mode (in page)', async () => {
+      const { result } = setup();
+      toggle.focus();
+      act(() => result.current.enter());
+      await grant();
+      act(() => result.current.exit());
+      act(() => result.current.enter());
+      act(() => result.current.exit());
+      act(() => result.current.enter());
+      // No second request while the first fullscreen is being left.
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(exitFullscreen).toHaveBeenCalledTimes(1);
+      await left();
+      // The latest wish wins: focus mode, without fullscreen now.
+      expect(result.current.isFocus).toBe(true);
+      expect(scrollTo).not.toHaveBeenCalled();
+      escape(inside);
+      expect(result.current.isFocus).toBe(false);
+      expect(exitFullscreen).toHaveBeenCalledTimes(1);
+      expect(scrollTo).toHaveBeenCalledWith(0, 240);
+      expect(document.activeElement).toBe(toggle);
+    });
+
+    it('a refused exit still leaves focus mode', async () => {
+      const { result } = setup();
+      act(() => result.current.enter());
+      await grant();
+      act(() => result.current.exit());
+      await act(async () => exits[0].reject(new Error('refused')));
+      expect(result.current.isFocus).toBe(false);
+    });
+
+    it('never touches a fullscreen it did not request', async () => {
+      fullscreenElement = outside;
+      const { result, unmount } = setup();
+      act(() => result.current.enter());
+      expect(request).not.toHaveBeenCalled();
+      // The other component leaves its fullscreen: focus mode is not left.
+      await act(async () => fullscreenChange(null));
+      expect(result.current.isFocus).toBe(true);
+      fullscreenElement = outside;
+      act(() => result.current.exit());
+      unmount();
       expect(exitFullscreen).not.toHaveBeenCalled();
       expect(result.current.isFocus).toBe(false);
     });
 
-    it('leaves fullscreen when the viewer unmounts in focus mode', () => {
+    it('leaves fullscreen when the viewer unmounts in focus mode', async () => {
       const { result, unmount } = setup();
       act(() => result.current.enter());
-      fullscreenChange(document.documentElement);
+      await grant();
       unmount();
       expect(exitFullscreen).toHaveBeenCalledTimes(1);
       expect(document.documentElement.style.overflow).toBe('');
+      expect(header.hasAttribute('inert')).toBe(false);
+    });
+
+    it('unmounted while leaving fullscreen: no second exit', async () => {
+      const { result, unmount } = setup();
+      act(() => result.current.enter());
+      await grant();
+      act(() => result.current.exit());
+      unmount();
+      expect(exitFullscreen).toHaveBeenCalledTimes(1);
+      await left();
+      await settle();
     });
   });
 });
