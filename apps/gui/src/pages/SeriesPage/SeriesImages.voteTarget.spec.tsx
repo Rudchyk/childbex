@@ -87,9 +87,25 @@ jest.mock('dwv', () => {
     custom: {},
   };
 });
-// The viewer's toolbar, footer and local import play no part in the target.
+// The viewer's footer and local import play no part in the target; of its
+// toolbar, only the focus mode toggle and the actions it ends with.
 jest.mock('../../components/lib/DicomViewer/DicomViewerTools', () => ({
-  DicomViewerTools: () => null,
+  DicomViewerTools: ({
+    isFocusMode,
+    onToggleFocusMode,
+    actions,
+  }: {
+    isFocusMode?: boolean;
+    onToggleFocusMode?: () => void;
+    actions?: unknown;
+  }) => (
+    <div>
+      <button type="button" aria-pressed={!!isFocusMode} onClick={onToggleFocusMode}>
+        Focus mode
+      </button>
+      {actions as never}
+    </div>
+  ),
 }));
 jest.mock('../../components/lib/DicomViewer/DicomViewerFooter', () => ({
   DicomViewerFooter: () => null,
@@ -232,6 +248,7 @@ beforeEach(() => {
     return 0;
   });
   window.cancelAnimationFrame = jest.fn();
+  window.scrollTo = jest.fn(); // not in jsdom (focus mode restores the scroll)
   window.matchMedia = jest.fn().mockImplementation((query: string) => ({
     matches: false,
     media: query,
@@ -418,5 +435,67 @@ describe('Series review: the vote target is the image on screen (Issue #68)', ()
     vote('Abnormal');
     expect(mockAddVote).toHaveBeenCalledTimes(1);
     expect(mockAddVote).toHaveBeenCalledWith({ id: 'b1', vote: 'abnormal', comment: '' });
+  });
+});
+
+describe('Series review in focus mode (Issue #69)', () => {
+  const rowOf = (id: string) =>
+    screen.getAllByTestId('slice-row').find((row) => row.getAttribute('data-image-id') === id) as HTMLElement;
+  const comment = () => screen.getByLabelText('Comment') as HTMLTextAreaElement;
+  const focusToggle = () => screen.getByRole('button', { name: 'Focus mode' });
+  const viewer = () => screen.getByTestId('dicom-viewer');
+
+  it('keeps the vote target, the unsaved draft, the selection and the viewer', async () => {
+    const data = series(SERIES_A, 'a', 3);
+    render(<SeriesImages key={SERIES_A} data={data} />);
+    await loadVolume(app(), ['a1', 'a2', 'a3'], ['a1', 'a2', 'a3'], 1);
+    fireEvent.click(within(rowOf('a3')).getByRole('checkbox'));
+    fireEvent.change(comment(), { target: { value: 'unsaved draft' } });
+    const before = header();
+
+    focusToggle().focus();
+    fireEvent.click(focusToggle());
+
+    expect(viewer().dataset.focusMode).toBe('true');
+    // The review panel, the slice list and the Series' review actions stay
+    // at hand: they are part of the viewer laid out over the page.
+    expect(viewer().contains(screen.getByTestId('review-header'))).toBe(true);
+    expect(viewer().contains(rowOf('a3'))).toBe(true);
+    expect(viewer().contains(screen.getByTestId('series-review-actions'))).toBe(true);
+    expect(header()).toBe(before);
+    expect(activeRow()).toEqual(['a2']);
+    expect(comment().value).toBe('unsaved draft');
+    expect(rowOf('a3').getAttribute('aria-selected')).toBe('true');
+
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
+    expect(viewer().dataset.focusMode).toBe('false');
+    expect(document.activeElement).toBe(focusToggle());
+    expect(header()).toBe(before);
+    expect(comment().value).toBe('unsaved draft');
+    expect(rowOf('a3').getAttribute('aria-selected')).toBe('true');
+    // One viewer, loaded once.
+    expect(mockApps).toHaveLength(1);
+    expect(app().loadURLs).toHaveBeenCalledTimes(1);
+
+    vote('Abnormal');
+    expect(mockAddVote).toHaveBeenCalledTimes(1);
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: 'abnormal', comment: 'unsaved draft' });
+  });
+
+  it('stays fail-closed in focus mode: no vote while dwv shows no image', async () => {
+    const data = series(SERIES_A, 'a', 3);
+    render(<SeriesImages key={SERIES_A} data={data} />);
+    await loadVolume(app(), ['a1', 'a2', 'a3'], ['a1', 'a2', 'a3'], 0);
+    fireEvent.click(focusToggle());
+    fire(app(), 'positionchange', { dataid: '0', valid: false });
+    expect(voteButton()).toBeNull();
+    fire(app(), 'positionchange', { dataid: '0', valid: true, data: { imageUid: sopOf('a3') } });
+    fireEvent.click(focusToggle());
+    expect(viewer().dataset.focusMode).toBe('false');
+    vote('Normal');
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a3', vote: 'normal', comment: '' });
   });
 });

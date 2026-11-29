@@ -44,6 +44,7 @@ type ViewerProps = {
   }) => unknown;
   sidebarPlacement?: 'beside' | 'below';
   leadingPanel?: unknown;
+  toolbar?: unknown;
 };
 let mockViewerProps: ViewerProps | undefined;
 /** Viewer instances mounted so far (a remount loads the images again). */
@@ -77,6 +78,7 @@ jest.mock('../../components', () => ({
     return (
       <div>
         {props.leadingPanel as never}
+        {props.toolbar as never}
         viewer
         {props.renderSidebar?.({
           items:

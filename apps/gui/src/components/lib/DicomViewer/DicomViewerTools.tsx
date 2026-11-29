@@ -6,13 +6,15 @@ import {
   ToggleButtonGroup,
   Tooltip,
 } from '@mui/material';
-import { FC } from 'react';
+import { FC, ReactNode } from 'react';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import MenuIcon from '@mui/icons-material/Menu';
 import ContrastIcon from '@mui/icons-material/Contrast';
 import SearchIcon from '@mui/icons-material/Search';
 import StraightenIcon from '@mui/icons-material/Straighten';
 import CropSquareIcon from '@mui/icons-material/CropSquare';
+import FullscreenIcon from '@mui/icons-material/Fullscreen';
+import FullscreenExitIcon from '@mui/icons-material/FullscreenExit';
 import { DicomViewerErroredItems } from './DicomViewerErroredItems';
 import { DicomLoadError } from './DicomViewer.loadErrors';
 import { DicomViewerTags } from './DicomViewerTags';
@@ -42,6 +44,12 @@ interface DicomViewerToolsProps {
   onClean?: () => void;
   /** Whether Clean is enabled (default: when data is loaded). */
   canClean?: boolean;
+  /** The viewer fills the screen (focus mode). */
+  isFocusMode?: boolean;
+  /** Enters or exits focus mode (no toggle without it). */
+  onToggleFocusMode?: () => void;
+  /** More controls at the end of the toolbar. */
+  actions?: ReactNode;
 }
 
 const toolTitles: Record<string, string> = {
@@ -66,6 +74,9 @@ export const DicomViewerTools: FC<DicomViewerToolsProps> = ({
   loadErrorEvents,
   onClean,
   canClean = isDataLoaded,
+  isFocusMode = false,
+  onToggleFocusMode,
+  actions,
 }) => {
   const handleToolChange = (
     event: React.MouseEvent<HTMLElement>,
@@ -145,6 +156,27 @@ export const DicomViewerTools: FC<DicomViewerToolsProps> = ({
           1:1
         </ToggleButton>
       )}
+      {!!onToggleFocusMode && (
+        // One element in both states (keyboard focus stays on it); pressed
+        // while the viewer fills the screen.
+        <ToggleButton
+          size="small"
+          value="focus"
+          selected={isFocusMode}
+          title={
+            isFocusMode
+              ? 'Exit focus mode (Esc)'
+              : 'Focus mode: the viewer fills the screen'
+          }
+          aria-label="Focus mode"
+          data-testid="focus-mode-toggle"
+          onChange={onToggleFocusMode}
+          sx={{ gap: 0.5 }}
+        >
+          {isFocusMode ? <FullscreenExitIcon /> : <FullscreenIcon />}
+          {isFocusMode && 'Exit'}
+        </ToggleButton>
+      )}
       {isDataLoaded && !!calibrationInfo && (
         <Tooltip title={calibrationInfo.detail}>
           <Chip
@@ -180,6 +212,7 @@ export const DicomViewerTools: FC<DicomViewerToolsProps> = ({
           <HighlightOffIcon />
         </ToggleButton>
       )}
+      {actions}
     </Stack>
   );
 };
