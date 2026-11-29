@@ -385,6 +385,13 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       if (DRAW_SHAPES.includes(tool as ViewerTool)) {
         appRef.current.setTool('Draw');
         appRef.current.setToolFeatures({ shapeName: tool });
+        // dwv binds interaction to the active layer only, and the other
+        // tools make the view layer active (below): back to the draw layer,
+        // or drawings already made can no longer be selected, edited, moved
+        // or deleted (Issue #68). None yet: the first drawing creates it.
+        const lg = appRef.current.getActiveLayerGroup();
+        const drawLayer = lg?.getDrawLayers()[0];
+        if (lg && drawLayer) lg.setActiveLayerById(drawLayer.getId());
         return;
       }
       appRef.current.setTool(tool);
@@ -511,7 +518,8 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     // dwv's bounds check lets a NaN index through.
     if (!Number.isInteger(i) || i < 0) return;
     const lg = appRef.current?.getActiveLayerGroup();
-    const vl = lg?.getActiveViewLayer();
+    // A drawing tool keeps the draw layer active: move the group's image.
+    const vl = lg?.getActiveViewLayer() ?? lg?.getBaseViewLayer();
     if (vl) {
       const vc = vl.getViewController();
       const vals = vc.getCurrentIndex().getValues();

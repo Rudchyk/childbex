@@ -101,6 +101,8 @@ jest.mock('dwv', () => ({
       mockLayerGroup ?? {
         setActiveLayer: jest.fn(),
         getActiveViewLayer: () => mockActiveViewLayer,
+        getBaseViewLayer: () => undefined,
+        getDrawLayers: () => [],
       },
     getMetaData: () => mockMeta,
     getData: (dataId: string) =>
@@ -503,6 +505,26 @@ describe('DicomViewer', () => {
 
         act(() => mockListeners.positionchange({ data: { imageUid: 'uid-0' } }));
         expect(sidebar.currentImageId).toBe('uid-0');
+      });
+
+      it('moves the image while a drawing tool keeps the draw layer active (Issue #68)', () => {
+        // dwv makes the draw layer the active one once something is drawn:
+        // the slice list must still move the image (the group's view layer).
+        const viewLayer = {
+          getViewController: () => ({
+            getCurrentIndex: () => ({ getValues: () => [0, 0, 1] }),
+            setCurrentIndex: mockSetCurrentIndex,
+          }),
+        };
+        mockLayerGroup = {
+          setActiveLayer: jest.fn(),
+          getActiveViewLayer: () => undefined,
+          getBaseViewLayer: () => viewLayer,
+        };
+        renderWithList();
+        act(() => sidebar.jumpTo(0));
+        expect(mockSetCurrentIndex).toHaveBeenCalledTimes(1);
+        expect(mockSetCurrentIndex.mock.calls[0][0].values).toEqual([0, 0, 0]);
       });
 
       it('does nothing (and claims nothing) without a view layer', () => {
@@ -1173,6 +1195,53 @@ describe('DicomViewer', () => {
 
       act(() => mockToolsProps?.onChangeTool('ZoomAndPan'));
       expect(mockSetTool).toHaveBeenLastCalledWith('ZoomAndPan');
+    });
+
+    it('makes the draw layer active again for Ruler and Area after another tool (Issue #68)', () => {
+      // dwv binds interaction to the active layer only: with the view layer
+      // active (set for Scroll, Window/Level, Zoom) existing drawings can be
+      // neither selected, edited, moved nor deleted, and new ones miss them.
+      const group = {
+        setActiveLayer: jest.fn(),
+        setActiveLayerById: jest.fn(),
+        getActiveViewLayer: () => undefined,
+        getDrawLayers: () => [{ getId: () => 'draw-1' }],
+      };
+      mockLayerGroup = group;
+      render(<DicomViewer list={urls} />);
+      const changeTool = (tool: string) => act(() => mockToolsProps?.onChangeTool(tool));
+
+      for (const [other, shape] of [
+        ['Scroll', 'Ruler'],
+        ['WindowLevel', 'Ruler'],
+        ['ZoomAndPan', 'Rectangle'],
+        ['Scroll', 'Ruler'],
+      ]) {
+        changeTool(other);
+        expect(group.setActiveLayer).toHaveBeenLastCalledWith(0);
+        group.setActiveLayerById.mockClear();
+
+        changeTool(shape);
+        expect(mockSetTool).toHaveBeenLastCalledWith('Draw');
+        expect(mockSetToolFeatures).toHaveBeenLastCalledWith({ shapeName: shape });
+        expect(group.setActiveLayerById).toHaveBeenCalledTimes(1);
+        expect(group.setActiveLayerById).toHaveBeenLastCalledWith('draw-1');
+      }
+    });
+
+    it('leaves the first drawing to create the draw layer', () => {
+      const group = {
+        setActiveLayer: jest.fn(),
+        setActiveLayerById: jest.fn(),
+        getActiveViewLayer: () => undefined,
+        getDrawLayers: () => [],
+      };
+      mockLayerGroup = group;
+      render(<DicomViewer list={urls} />);
+
+      act(() => mockToolsProps?.onChangeTool('Ruler'));
+      expect(mockSetTool).toHaveBeenLastCalledWith('Draw');
+      expect(group.setActiveLayerById).not.toHaveBeenCalled();
     });
 
     it('draws the Ruler without end ticks on every draw layer dwv adds (Issue #68)', () => {
