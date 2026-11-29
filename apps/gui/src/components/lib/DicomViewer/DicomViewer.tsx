@@ -61,6 +61,7 @@ import {
 } from './DicomViewer.display';
 import { refitKeepingView, type ContainerSize } from './DicomViewer.refit';
 import { keepRulerEndTicksHidden } from './DicomViewer.rulerTicks';
+import { fitViewportHeight, useFocusMode } from './DicomViewer.focus';
 
 /** What a custom slice list gets from the viewer. */
 export interface DicomViewerSidebarRenderProps {
@@ -112,6 +113,10 @@ interface DicomViewerProps {
     source: string | undefined,
     position?: DicomSlicePosition
   ) => void;
+  /**
+   * More controls at the end of the toolbar (e.g. review actions): they
+   * stay at hand in focus mode.
+   */
   toolbar?: ReactElement | ReactNode;
   sidebarItemIcon?: (source: string) => ReactElement;
   /** Replaces the default file list (e.g. a selectable slice list). */
@@ -189,7 +194,11 @@ const scaleDrawStyles = (style: DwvStyle | undefined) => {
   proto.__hiDpi = true;
 };
 
-const VIEWPORT_HEIGHT ='max(500px, calc(100vh - 280px))';
+/**
+ * Viewport height until the viewer's layout is measured (then it is
+ * `fitViewportHeight`: the viewer is as high as the window).
+ */
+const VIEWPORT_HEIGHT_UNMEASURED = 'max(320px, calc(100vh - 280px))';
 
 /**
  * https://ivmartel.github.io/dwv/
@@ -304,8 +313,17 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   sidebarPlacement = 'beside',
   onLoadResult,
 }) => {
+  /** The whole viewer (laid out over the page in focus mode). */
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  /** Everything the viewer shows (as high as its content). */
+  const contentRef = useRef<HTMLDivElement | null>(null);
   /** The viewport (CSS size). */
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  /** Viewport height (CSS px) once measured (`fitViewportHeight`). */
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+  const focusMode = useFocusMode(rootRef, () =>
+    rootRef.current?.querySelector<HTMLElement>('[data-testid="focus-mode-toggle"]') ?? null
+  );
   /** dwv's layer container (device pixels, scaled back by CSS). */
   const containerRef = useRef<HTMLDivElement | null>(null);
   const appRef = useRef<App>(null);
@@ -370,8 +388,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   isCleanRef.current = isClean;
   /**
    * Whether the view is dwv's fit (it follows the viewport when resized),
-   * or zoom/pan the user set (kept on resize in the standalone viewer:
-   * `refitKeepingView`).
+   * or zoom/pan the user set (kept on resize: `refitKeepingView`).
    */
   const followsFitRef = useRef(true);
   /** Container size dwv was last fitted to (none: not fitted yet). */
@@ -561,11 +578,39 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     };
   }, []);
 
+  // The viewport takes the height the rest of the viewer leaves in the
+  // window (Issue #69): measured from the actual layout, so load and error
+  // messages and a wrapped toolbar are accounted for, again whenever the
+  // viewer or the window is resized (focus mode included).
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const content = contentRef.current;
+    const viewport = viewportRef.current;
+    if (!root || !content || !viewport) return;
+    const update = () => {
+      // From the viewer's top (focus mode: its padding included).
+      const above = viewport.getBoundingClientRect().top - root.getBoundingClientRect().top;
+      setViewportHeight(fitViewportHeight(window.innerHeight, above));
+    };
+    update();
+    window.addEventListener('resize', update);
+    if (typeof ResizeObserver === 'undefined') {
+      return () => window.removeEventListener('resize', update);
+    }
+    // The content changes size with anything above the viewport (also in
+    // focus mode, where the viewer itself keeps the window's size).
+    const observer = new ResizeObserver(update);
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [focusMode.isFocus]);
+
   // dwv reads the container size when it fits: refit after a change. The
-  // fit follows the viewport. In the standalone viewer only (Issue #57),
-  // zoom/pan the user set (e.g. "Actual pixels") keeps its magnification
-  // and centre; the Series review keeps dwv's own refit (zoom relative to
-  // the fit).
+  // fit follows the viewport. In both viewers, zoom/pan the user set (e.g.
+  // "Actual pixels") keeps its magnification and centre (Issues #57, #69):
+  // panels collapsed, the window resized or focus mode toggled.
   useEffect(() => {
     const app = appRef.current;
     if (!isDataLoaded) fittedSizeRef.current = null;
@@ -575,7 +620,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     fittedSizeRef.current = next;
     // (dwv's fit emits no zoom/pan events; keeping the view does, but only
     // runs once the view no longer follows the fit.)
-    if (!isCleanRef.current || followsFitRef.current || !previous) app.fitToContainer();
+    if (followsFitRef.current || !previous) app.fitToContainer();
     else refitKeepingView(app, previous, next);
   }, [layout, isDataLoaded]);
 
@@ -942,120 +987,146 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   }, [currentImageId, loadedItemsMapping, sliceIndexByUid, sliceCount, onCurrentItemChange]);
 
   return (
-    <Stack spacing={2}>
-      {loadProgress !== 100 && loadProgress !== 0 && (
-        <LinearProgress variant="determinate" value={loadProgress} />
-      )}
-      {loadStateError && <Alert severity="error">{loadStateError}</Alert>}
-      {isClean && loadAccount && (isDataLoaded || loadStatus(loadAccount) === 'pending') && (
-        <LocalLoadStatus summary={loadAccount} sliceCount={sliceCount} />
-      )}
-      {/*
-        Custom panels sit on both sides of the toolbar and viewport (or below
-        them) and are always rendered: they keep their state when the
-        placement changes, and the viewport takes the width they leave (e.g.
-        when one is collapsed; dwv refits in place on the resize). So does
-        the default image list (standalone viewer). The toolbar is centred
-        over the viewport only.
-      */}
-      <Stack
-        data-testid="dicom-viewport-row"
-        direction={panelsBeside ? 'row' : 'column'}
-        spacing={panelsBeside ? 1 : 2}
-        useFlexGap
-      >
-        {!!leadingPanel && (
-          <Box
-            data-testid="dicom-viewer-leading"
-            sx={{ display: 'flex', flexShrink: 0, order: panelsBeside ? 0 : 3 }}
-          >
-            {leadingPanel}
-          </Box>
-        )}
-        <Stack
-          data-testid="dicom-viewer-main"
-          spacing={2}
-          sx={{ flex: panelsBeside ? 1 : undefined, minWidth: 0, order: 1 }}
-        >
-          <DicomViewerTools
-            tools={VIEWER_TOOLS}
-            selectedTool={selectedTool}
-            onChangeTool={onChangeTool}
-            onReset={onReset}
-            onActualPixels={onActualPixels}
-            canRunTool={canRunTool}
-            isDataLoaded={isDataLoaded}
-            metaData={currentMetaData}
-            calibration={calibration}
-            isLoadSuccessful={
-              isDataLoaded &&
-              isLoadSuccessful &&
-              !loadStateError &&
-              !loadErrorEvents.length
+    // Focus mode lays the same viewer out over the page (and fullscreen
+    // when allowed): nothing is remounted, dwv refits on the resize. Below
+    // dialogs, menus and notifications, which stay usable. The content is
+    // always as high as what it holds (it is what the viewport height is
+    // measured on), in focus mode too.
+    <Box
+      ref={rootRef}
+      data-testid="dicom-viewer"
+      data-focus-mode={focusMode.isFocus}
+      sx={
+        focusMode.isFocus
+          ? {
+              position: 'fixed',
+              inset: 0,
+              zIndex: theme.zIndex.drawer,
+              p: 1,
+              overflow: 'auto',
+              overscrollBehavior: 'contain',
+              bgcolor: 'background.default',
             }
-            loadErrorEvents={loadErrorEvents}
-            onClean={isClean ? onClean : undefined}
-            // Also after a failed or stuck load: back to the import.
-            canClean={isDataLoaded || !!loadStateError || loadErrorEvents.length > 0}
-          />
-          {toolbar}
-          <Box
-            ref={viewportRef}
-            data-testid="dicom-viewport"
-            sx={{
-              position: 'relative',
-              height: VIEWPORT_HEIGHT,
-              width: '100%',
-              minWidth: 0,
-              overflow: 'hidden',
-              bgcolor: 'common.black',
-            }}
+          : undefined
+      }
+    >
+      <Stack ref={contentRef} spacing={2}>
+        {loadProgress !== 100 && loadProgress !== 0 && (
+          <LinearProgress variant="determinate" value={loadProgress} />
+        )}
+        {loadStateError && <Alert severity="error">{loadStateError}</Alert>}
+        {isClean && loadAccount && (isDataLoaded || loadStatus(loadAccount) === 'pending') && (
+          <LocalLoadStatus summary={loadAccount} sliceCount={sliceCount} />
+        )}
+        {/*
+          Custom panels sit on both sides of the toolbar and viewport (or below
+          them) and are always rendered: they keep their state when the
+          placement changes, and the viewport takes the width they leave (e.g.
+          when one is collapsed; dwv refits in place on the resize). So does
+          the default image list (standalone viewer). The toolbar is centred
+          over the viewport only.
+        */}
+        <Stack
+          data-testid="dicom-viewport-row"
+          direction={panelsBeside ? 'row' : 'column'}
+          spacing={panelsBeside ? 1 : 2}
+          useFlexGap
+        >
+          {!!leadingPanel && (
+            <Box
+              data-testid="dicom-viewer-leading"
+              sx={{ display: 'flex', flexShrink: 0, order: panelsBeside ? 0 : 3 }}
+            >
+              {leadingPanel}
+            </Box>
+          )}
+          <Stack
+            data-testid="dicom-viewer-main"
+            spacing={2}
+            sx={{ flex: panelsBeside ? 1 : undefined, minWidth: 0, order: 1 }}
           >
-            <div
-              ref={containerRef}
-              id="layerGroup0"
-              style={{
-                position: 'absolute',
-                left: 0,
-                top: 0,
-                width: layout?.width ?? '100%',
-                height: layout?.height ?? '100%',
-                transform: layout ? `scale(${layout.scale})` : undefined,
-                transformOrigin: '0 0',
+            <DicomViewerTools
+              tools={VIEWER_TOOLS}
+              selectedTool={selectedTool}
+              onChangeTool={onChangeTool}
+              onReset={onReset}
+              onActualPixels={onActualPixels}
+              canRunTool={canRunTool}
+              isDataLoaded={isDataLoaded}
+              metaData={currentMetaData}
+              calibration={calibration}
+              isLoadSuccessful={
+                isDataLoaded &&
+                isLoadSuccessful &&
+                !loadStateError &&
+                !loadErrorEvents.length
+              }
+              loadErrorEvents={loadErrorEvents}
+              onClean={isClean ? onClean : undefined}
+              // Also after a failed or stuck load: back to the import.
+              canClean={isDataLoaded || !!loadStateError || loadErrorEvents.length > 0}
+              isFocusMode={focusMode.isFocus}
+              onToggleFocusMode={focusMode.toggle}
+              actions={toolbar}
+            />
+            <Box
+              ref={viewportRef}
+              data-testid="dicom-viewport"
+              sx={{
+                position: 'relative',
+                height: viewportHeight ?? VIEWPORT_HEIGHT_UNMEASURED,
+                width: '100%',
+                minWidth: 0,
+                overflow: 'hidden',
+                bgcolor: 'common.black',
               }}
-            />
-            {/* Local files are only offered by the standalone viewer. */}
-            <DicomViewerDropbox
-              isShow={isShowDropbox && !!isClean}
-              onLoadFiles={onLoadFiles}
-            />
-          </Box>
+            >
+              <div
+                ref={containerRef}
+                id="layerGroup0"
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                  width: layout?.width ?? '100%',
+                  height: layout?.height ?? '100%',
+                  transform: layout ? `scale(${layout.scale})` : undefined,
+                  transformOrigin: '0 0',
+                }}
+              />
+              {/* Local files are only offered by the standalone viewer. */}
+              <DicomViewerDropbox
+                isShow={isShowDropbox && !!isClean}
+                onLoadFiles={onLoadFiles}
+              />
+            </Box>
+          </Stack>
+          {!!renderSidebar && (
+            <Box
+              data-testid="dicom-viewer-sidebar"
+              sx={{ display: 'flex', flexShrink: 0, order: 2 }}
+            >
+              {renderSidebar({ items, currentImageId, jumpTo })}
+            </Box>
+          )}
+          {showImageList && (
+            <Box
+              data-testid="dicom-viewer-image-list"
+              sx={{ display: 'flex', flexShrink: 0, order: 2 }}
+            >
+              <DicomViewerSidebar
+                currentImageId={currentImageId}
+                items={items}
+                icon={sidebarItemIcon}
+                onJumpTo={jumpTo}
+                expanded={isImageListExpanded}
+                onToggle={toggleImageList}
+              />
+            </Box>
+          )}
         </Stack>
-        {!!renderSidebar && (
-          <Box
-            data-testid="dicom-viewer-sidebar"
-            sx={{ display: 'flex', flexShrink: 0, order: 2 }}
-          >
-            {renderSidebar({ items, currentImageId, jumpTo })}
-          </Box>
-        )}
-        {showImageList && (
-          <Box
-            data-testid="dicom-viewer-image-list"
-            sx={{ display: 'flex', flexShrink: 0, order: 2 }}
-          >
-            <DicomViewerSidebar
-              currentImageId={currentImageId}
-              items={items}
-              icon={sidebarItemIcon}
-              onJumpTo={jumpTo}
-              expanded={isImageListExpanded}
-              onToggle={toggleImageList}
-            />
-          </Box>
-        )}
+        <DicomViewerFooter />
       </Stack>
-      <DicomViewerFooter />
-    </Stack>
+    </Box>
   );
 };

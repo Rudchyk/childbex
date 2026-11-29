@@ -4,7 +4,7 @@
  * lengths by their real calibration and renders at the display's pixel
  * ratio. dwv itself (canvas rendering) is replaced by a fake App.
  */
-import { useState } from 'react';
+import { ReactNode, useState } from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { DicomViewer, type DicomViewerSidebarRenderProps } from './DicomViewer';
 
@@ -87,6 +87,9 @@ let mockToolsProps: {
   canClean?: boolean;
   onReset: () => void;
   onActualPixels: () => void;
+  isFocusMode?: boolean;
+  onToggleFocusMode?: () => void;
+  actions?: ReactNode;
 } | null = null;
 
 jest.mock('dwv', () => ({
@@ -143,9 +146,23 @@ jest.mock('dwv', () => ({
   custom: {},
 }));
 jest.mock('./DicomViewerTools', () => ({
-  DicomViewerTools: (props: typeof mockToolsProps) => {
+  DicomViewerTools: (props: NonNullable<typeof mockToolsProps>) => {
     mockToolsProps = props;
-    return <div data-testid="viewer-tools" />;
+    return (
+      <div data-testid="viewer-tools">
+        {!!props.onToggleFocusMode && (
+          <button
+            type="button"
+            data-testid="focus-mode-toggle"
+            aria-pressed={!!props.isFocusMode}
+            onClick={props.onToggleFocusMode}
+          >
+            Focus mode
+          </button>
+        )}
+        {props.actions}
+      </div>
+    );
   },
 }));
 /** The default image list's props (last render). */
@@ -1839,7 +1856,12 @@ describe('DicomViewer', () => {
       (window as { ResizeObserver?: unknown }).ResizeObserver = jest
         .fn()
         .mockImplementation((callback: () => void) => {
-          resize = () => act(() => callback());
+          // Every observer (the viewport's and the viewer's) is notified.
+          const others = resize;
+          resize = () => {
+            others();
+            act(() => callback());
+          };
           return { observe: jest.fn(), disconnect: jest.fn() };
         });
       try {
@@ -1965,10 +1987,16 @@ describe('DicomViewer', () => {
         view.unitsPerPixel = 1;
         group = createLayerGroup();
         mockLayerGroup = group;
+        resize = () => undefined;
         (window as { ResizeObserver?: unknown }).ResizeObserver = jest
           .fn()
           .mockImplementation((callback: () => void) => {
-            resize = () => act(() => callback());
+            // Every observer (the viewport's and the viewer's) is notified.
+            const others = resize;
+            resize = () => {
+              others();
+              act(() => callback());
+            };
             return { observe: jest.fn(), disconnect: jest.fn() };
           });
         sizeViewport(800, 600);
@@ -2041,7 +2069,7 @@ describe('DicomViewer', () => {
         expectPlainRefit(fits);
       });
 
-      it('Series review: keeps dwv\'s own refit, even after zoom and pan', async () => {
+      it('Series review: keeps their magnification and centre too (Issue #69)', async () => {
         await openReview();
         const before = resetsAndLoads();
         act(() => {
@@ -2052,7 +2080,11 @@ describe('DicomViewer', () => {
 
         widen();
 
-        expectPlainRefit(fits);
+        // The same as the standalone viewer (it used to refit relative to
+        // the fit, losing e.g. "Actual pixels").
+        expect(mockFitToContainer).toHaveBeenCalledTimes(fits + 1);
+        expect(group.setScale).toHaveBeenCalledWith({ x: 1.6, y: 1.6, z: 1.6 });
+        expect(group.addTranslation).toHaveBeenCalledWith({ x: 0, y: -60, z: 0 });
         expect(resetsAndLoads()).toEqual(before);
         expect(jest.requireMock('dwv').App).toHaveBeenCalledTimes(1);
       });
@@ -2066,6 +2098,123 @@ describe('DicomViewer', () => {
       expect(container.style.width).toBe('800px');
       expect(container.style.transform).toBe('scale(1)');
       expect(drawToolStyle.getStrokeWidth()).toBe(2);
+    });
+  });
+
+  /**
+   * Issue #69: the viewport takes the height the rest of the viewer leaves
+   * in the window; focus mode lays the same viewer out over the page.
+   */
+  describe('viewport height and focus mode', () => {
+    /** Top of each part of the layout (CSS px), by test id. */
+    let tops: Record<string, number> = {};
+    const setInnerHeight = (height: number) =>
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+    const viewportHeight = () => getComputedStyle(screen.getByTestId('dicom-viewport')).height;
+    const root = () => screen.getByTestId('dicom-viewer');
+
+    beforeEach(() => {
+      tops = { 'dicom-viewer': 300, 'dicom-viewport': 300 + 137 };
+      setInnerHeight(768);
+      window.scrollTo = jest.fn(); // not in jsdom
+      jest
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          const top = tops[this.dataset.testid ?? ''] ?? 0;
+          return { top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}) };
+        });
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+      setInnerHeight(768);
+    });
+
+    it('sizes the viewport to the window, less what the viewer shows above it', () => {
+      render(<DicomViewer list={urls} />);
+      // 768 - 137 (toolbar, messages) - 16 (gap): wherever the page scrolls.
+      expect(viewportHeight()).toBe('615px');
+    });
+
+    it('follows the window and what appears above the viewport', () => {
+      render(<DicomViewer list={urls} />);
+      setInnerHeight(1080);
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(viewportHeight()).toBe(`${1080 - 137 - 16}px`);
+      // E.g. a load error above the toolbar.
+      tops['dicom-viewport'] += 60;
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(viewportHeight()).toBe(`${1080 - 197 - 16}px`);
+    });
+
+    it('keeps a usable height in a very short window', () => {
+      setInnerHeight(300);
+      render(<DicomViewer list={urls} />);
+      expect(viewportHeight()).toBe('320px');
+    });
+
+    it('focus mode lays the same viewer over the page: no reload, remount or reset', async () => {
+      let mounts = 0;
+      const Probe = ({ label }: { label: string }) => {
+        const [mount] = useState(() => ++mounts);
+        return <div data-testid={`probe-${label}`}>{mount}</div>;
+      };
+      render(
+        <DicomViewer
+          list={urls}
+          leadingPanel={<Probe label="leading" />}
+          renderSidebar={() => <Probe label="list" />}
+          toolbar={<Probe label="actions" />}
+        />
+      );
+      await waitFor(() => expect(mockLoadURLs).toHaveBeenCalledTimes(1));
+      act(() => mockListeners.loadend({ dataid: '0' }));
+      const viewport = screen.getByTestId('dicom-viewport');
+      const toolCalls = mockSetTool.mock.calls.length;
+      expect(root().dataset.focusMode).toBe('false');
+      expect(getComputedStyle(root()).position).not.toBe('fixed');
+
+      screen.getByTestId('focus-mode-toggle').focus();
+      act(() => screen.getByTestId('focus-mode-toggle').click());
+
+      expect(root().dataset.focusMode).toBe('true');
+      expect(getComputedStyle(root()).position).toBe('fixed');
+      expect(mockToolsProps?.isFocusMode).toBe(true);
+      // The panels and the review actions are inside the viewer it lays out.
+      for (const label of ['leading', 'list', 'actions']) {
+        expect(root().contains(screen.getByTestId(`probe-${label}`))).toBe(true);
+      }
+      // In focus mode the viewer's top is the window's: 768 - 137 - 16.
+      tops['dicom-viewer'] = 0;
+      tops['dicom-viewport'] = 137;
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(viewportHeight()).toBe('615px');
+
+      act(() => {
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      expect(root().dataset.focusMode).toBe('false');
+      expect(document.activeElement).toBe(screen.getByTestId('focus-mode-toggle'));
+
+      // The same viewport and panels; nothing loaded, reset or switched again.
+      expect(screen.getByTestId('dicom-viewport')).toBe(viewport);
+      expect(mounts).toBe(3);
+      expect(jest.requireMock('dwv').App).toHaveBeenCalledTimes(1);
+      expect(mockLoadURLs).toHaveBeenCalledTimes(1);
+      expect(mockReset).not.toHaveBeenCalled();
+      expect(mockAbortAllLoads).not.toHaveBeenCalled();
+      expect(mockResetZoomPan).not.toHaveBeenCalled();
+      expect(mockSetTool).toHaveBeenCalledTimes(toolCalls);
+    });
+
+    it('puts the review actions at the end of the toolbar', () => {
+      render(<DicomViewer list={urls} toolbar={<div data-testid="custom-actions" />} />);
+      expect(screen.getByTestId('viewer-tools').contains(screen.getByTestId('custom-actions'))).toBe(true);
     });
   });
 });

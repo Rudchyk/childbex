@@ -348,31 +348,43 @@ export const SeriesImages: FC<SeriesImagesProps> = ({ data }) => {
     </ReviewSidePanel>
   );
 
-  return (
-    <Stack spacing={2}>
-      <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
-        {canVote && (
-          <CompleteSeriesReview
-            patientId={data.patient.id}
-            seriesId={data.series.id}
-            presentedImageIds={presented.map(({ id }) => id)}
-            disabledReason={disabledReason}
-            completion={completionOf(data, userId)}
-            ownVotes={ownVotes}
-          />
-        )}
-        <LLMCheckItems
+  const reviewActions = (
+    <Stack
+      direction="row"
+      spacing={1}
+      alignItems="center"
+      flexWrap="wrap"
+      useFlexGap
+      data-testid="series-review-actions"
+    >
+      {canVote && (
+        <CompleteSeriesReview
           patientId={data.patient.id}
           seriesId={data.series.id}
-          items={presented.map(({ id }) => id)}
+          presentedImageIds={presented.map(({ id }) => id)}
+          disabledReason={disabledReason}
+          completion={completionOf(data, userId)}
+          ownVotes={ownVotes}
         />
-      </Stack>
+      )}
+      <LLMCheckItems
+        patientId={data.patient.id}
+        seriesId={data.series.id}
+        items={presented.map(({ id }) => id)}
+      />
+    </Stack>
+  );
+
+  return (
+    <Stack spacing={2}>
       {/*
         The panels take their own room on both sides of the viewer (no
         overlay), so a collapsed panel gives its width to the viewport. Below
         SIDE_BY_SIDE_BREAKPOINT they are stacked under the viewer. The review
         panel is always the viewer's leading panel (it never moves to another
-        parent, so it is never remounted).
+        parent, so it is never remounted). The Series' review actions end the
+        viewer's toolbar: one row less above the image, and at hand in focus
+        mode with both panels.
       */}
       <Box data-testid="series-review-workspace" data-layout={stacked ? 'stacked' : 'side'}>
         {sources.length ? (
@@ -384,9 +396,13 @@ export const SeriesImages: FC<SeriesImagesProps> = ({ data }) => {
             leadingPanel={reviewPanel}
             renderSidebar={renderSidebar}
             sidebarPlacement={stacked ? 'below' : 'beside'}
+            toolbar={reviewActions}
           />
         ) : (
-          reviewPanel
+          <Stack spacing={2}>
+            {reviewActions}
+            {reviewPanel}
+          </Stack>
         )}
       </Box>
     </Stack>
