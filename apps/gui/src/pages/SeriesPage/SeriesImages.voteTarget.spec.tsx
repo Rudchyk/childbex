@@ -323,6 +323,60 @@ describe('Series review: the vote target is the image on screen (Issue #68)', ()
     expect(mockAddVote).not.toHaveBeenCalled();
   });
 
+  it('offers no vote while dwv shows no image (valid: false), and votes on the next slice shown', async () => {
+    const data = series(SERIES_A, 'a', 3);
+    render(<SeriesImages key={SERIES_A} data={data} />);
+    await loadVolume(app(), ['a1', 'a2', 'a3'], ['a1', 'a2', 'a3'], 1);
+    expect(voteButton()).not.toBeNull();
+
+    // A position out of the volume: dwv clears the canvas, sends no image.
+    fire(app(), 'positionchange', { dataid: '0', valid: false });
+    expect(voteButton()).toBeNull();
+    expect(header()).toBe('Review — no slice shown yet');
+    expect(activeRow()).toEqual([]);
+
+    // Slices re-read (e.g. a late one): still nothing shown, no vote.
+    act(() => app().listeners.dataupdate({ dataid: '0' }));
+    expect(voteButton()).toBeNull();
+
+    fire(app(), 'positionchange', { dataid: '0', valid: true, data: { imageUid: sopOf('a3') } });
+    expect(header()).toBe('Review — Slice 3 / 3 loaded · Instance #3');
+    vote('Abnormal');
+    expect(mockAddVote).toHaveBeenCalledTimes(1);
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a3', vote: 'abnormal', comment: '' });
+  });
+
+  it('an invalid position of the previous Series does not touch the current target', async () => {
+    const a = series(SERIES_A, 'a', 3);
+    const { rerender } = render(<SeriesImages key={SERIES_A} data={a} />);
+    await loadVolume(app(), ['a1', 'a2', 'a3'], ['a1', 'a2', 'a3'], 0);
+    const appA = app();
+    const b = series(SERIES_B, 'b', 3);
+    rerender(<SeriesImages key={SERIES_B} data={b} />);
+    await loadVolume(app(), ['b1', 'b2', 'b3'], ['b1', 'b2', 'b3'], 2, '1');
+
+    // Late: A's viewer, and a stale data id on B's.
+    fire(appA, 'positionchange', { dataid: '0', valid: false });
+    fire(app(), 'positionchange', { dataid: '0', valid: false });
+    expect(header()).toBe('Review — Slice 3 / 3 loaded · Instance #3');
+    vote('Normal');
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'b3', vote: 'normal', comment: '' });
+  });
+
+  it("keeps the target through the draw layer's own position events", async () => {
+    const data = series(SERIES_A, 'a', 3);
+    render(<SeriesImages key={SERIES_A} data={data} />);
+    await loadVolume(app(), ['a1', 'a2', 'a3'], ['a1', 'a2', 'a3'], 1);
+
+    // dwv's draw layer (its annotation data id; valid; no image), e.g. on a
+    // ruler drawn or a slice change with a drawing tool active.
+    fire(app(), 'positionchange', { dataid: '1', srclayerid: 'draw-1', valid: true });
+    fire(app(), 'positionchange', { valid: true });
+    expect(header()).toBe('Review — Slice 2 / 3 loaded · Instance #2');
+    vote('Not sure');
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: 'uncertain', comment: '' });
+  });
+
   it('offers no vote for an image on screen without a PatientImage of this Series', async () => {
     const data = series(SERIES_A, 'a', 2);
     render(<SeriesImages key={SERIES_A} data={data} />);

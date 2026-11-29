@@ -595,6 +595,103 @@ describe('DicomViewer', () => {
         expect(onCurrentItemChange).not.toHaveBeenCalledWith('/files/2', expect.anything());
       });
 
+      /**
+       * dwv 0.35 reports a position out of the volume as `positionchange`
+       * with `valid: false` and no image (view.js), and its view layer
+       * clears the canvas: no image is on screen then.
+       */
+      describe('a position out of the volume (valid: false)', () => {
+        it('reports no slice, and the next valid slice again', () => {
+          const onCurrentItemChange = jest.fn();
+          let sidebar: DicomViewerSidebarRenderProps | undefined;
+          render(
+            <DicomViewer
+              list={sources(3)}
+              onCurrentItemChange={onCurrentItemChange}
+              renderSidebar={(props) => {
+                sidebar = props;
+                return null;
+              }}
+            />
+          );
+          loadVolume(3, 1);
+          expect(onCurrentItemChange).toHaveBeenLastCalledWith('/files/1', { index: 1, loadedCount: 3 });
+
+          act(() => mockListeners.positionchange({ dataid: '0', valid: false }));
+          expect(onCurrentItemChange).toHaveBeenLastCalledWith(undefined, undefined);
+          expect(sidebar?.currentImageId).toBeUndefined();
+
+          act(() =>
+            mockListeners.positionchange({ dataid: '0', valid: true, data: { imageUid: 'uid-2' } })
+          );
+          expect(onCurrentItemChange).toHaveBeenLastCalledWith('/files/2', { index: 2, loadedCount: 3 });
+          expect(sidebar?.currentImageId).toBe('uid-2');
+        });
+
+        it('is not undone by re-reading the stack (slices added later)', () => {
+          const onCurrentItemChange = jest.fn();
+          render(<DicomViewer list={sources(4)} onCurrentItemChange={onCurrentItemChange} />);
+          loadVolume(3, 1);
+          act(() => mockListeners.positionchange({ dataid: '0', valid: false }));
+          expect(onCurrentItemChange).toHaveBeenLastCalledWith(undefined, undefined);
+
+          // A slice arrives; dwv's index is in the volume again, but nothing
+          // reported it shown: still no slice.
+          mockImage = mockImageWithSlices(4);
+          mockShownIndex = 3;
+          act(() => {
+            mockListeners.loaditem({ source: '/files/3', data: sopUid('uid-3'), dataid: '0' });
+            mockListeners.dataupdate({ dataid: '0' });
+          });
+          runFrames();
+          expect(onCurrentItemChange).toHaveBeenLastCalledWith(undefined, undefined);
+          expect(onCurrentItemChange).not.toHaveBeenCalledWith('/files/3', expect.anything());
+        });
+
+        it('of a replaced load changes nothing', () => {
+          const onCurrentItemChange = jest.fn();
+          render(<DicomViewer list={sources(3)} onCurrentItemChange={onCurrentItemChange} />);
+          loadVolume(3, 1);
+          onCurrentItemChange.mockClear();
+
+          act(() => mockListeners.positionchange({ dataid: 'replaced-0', valid: false }));
+          expect(onCurrentItemChange).not.toHaveBeenCalled();
+        });
+
+        it('a new load starts valid again', () => {
+          const onCurrentItemChange = jest.fn();
+          render(<DicomViewer list={sources(3)} onCurrentItemChange={onCurrentItemChange} />);
+          loadVolume(3, 1);
+          act(() => mockListeners.positionchange({ dataid: '0', valid: false }));
+          expect(onCurrentItemChange).toHaveBeenLastCalledWith(undefined, undefined);
+
+          mockShownIndex = 0;
+          act(() => {
+            mockListeners.loadstart({ dataid: '1' });
+            sources(3).forEach((source, i) =>
+              mockListeners.loaditem({ source, data: sopUid(`uid-${i}`), dataid: '1' })
+            );
+            mockListeners.loadend({ dataid: '1' });
+          });
+          expect(onCurrentItemChange).toHaveBeenLastCalledWith('/files/0', { index: 0, loadedCount: 3 });
+        });
+      });
+
+      it("keeps the slice on screen through the draw layer's own position events", () => {
+        const onCurrentItemChange = jest.fn();
+        render(<DicomViewer list={sources(3)} onCurrentItemChange={onCurrentItemChange} />);
+        loadVolume(3, 1);
+        onCurrentItemChange.mockClear();
+
+        // dwv's draw layer: its annotation data id, valid, no image.
+        act(() => mockListeners.positionchange({ dataid: '1', srclayerid: 'draw-1', valid: true }));
+        // Without a data id (e.g. when a drawing starts).
+        act(() => mockListeners.positionchange({ valid: true }));
+        act(() => mockListeners.positionchange({}));
+        expect(onCurrentItemChange).not.toHaveBeenCalledWith(undefined, undefined);
+        expect(onCurrentItemChange).not.toHaveBeenCalledWith(expect.anything(), undefined);
+      });
+
       it('clears the slice on screen when the stack is removed (Clean)', () => {
         const onCurrentItemChange = jest.fn();
         render(<DicomViewer isClean onCurrentItemChange={onCurrentItemChange} />);
@@ -636,6 +733,7 @@ describe('DicomViewer', () => {
           getViewController: () => ({
             getCurrentIndex: () => ({ getValues: () => [0, 0, 1] }),
             setCurrentIndex: mockSetCurrentIndex,
+            getImageSize: () => ({ get: () => 2 }),
           }),
         };
         // The stack's view shows slice 1 too.
@@ -661,6 +759,7 @@ describe('DicomViewer', () => {
           getViewController: () => ({
             getCurrentIndex: () => ({ getValues: () => [0, 0, 1] }),
             setCurrentIndex: mockSetCurrentIndex,
+            getImageSize: () => ({ get: () => 2 }),
           }),
         };
         mockLayerGroup = {
@@ -681,11 +780,13 @@ describe('DicomViewer', () => {
         expect(sidebar.currentImageId).toBeUndefined();
       });
 
-      it.each([NaN, -1, 0.5])('never hands dwv an invalid index (%p)', (index) => {
+      // Beyond the volume (2 slices): dwv would show nothing (valid: false).
+      it.each([NaN, -1, 0.5, 2, 99])('never hands dwv an invalid index (%p)', (index) => {
         mockActiveViewLayer = {
           getViewController: () => ({
             getCurrentIndex: () => ({ getValues: () => [0, 0, 1] }),
             setCurrentIndex: mockSetCurrentIndex,
+            getImageSize: () => ({ get: () => 2 }),
           }),
         };
         renderWithList();
@@ -1682,6 +1783,7 @@ describe('DicomViewer', () => {
         getViewController: () => ({
           getCurrentIndex: () => ({ getValues: () => [0, 0, 2] }),
           setCurrentIndex: mockSetCurrentIndex,
+          getImageSize: () => ({ get: () => 3 }),
         }),
       };
       await openStack();

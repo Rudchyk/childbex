@@ -356,6 +356,12 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   /** dwv data id whose stack is set up in the viewer (tools, metadata). */
   const shownDataIdRef = useRef<string | undefined>(undefined);
   /**
+   * dwv reported a position out of the volume (no image on screen) and no
+   * valid slice since: re-reading the stack never takes a slice from dwv's
+   * index then, only a valid `positionchange` does.
+   */
+  const invalidPositionRef = useRef(false);
+  /**
    * dwv data id of the current load (from `loadstart`); events of another
    * load are stale. dwv never reuses data ids.
    */
@@ -465,6 +471,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     itemSourcesChangedRef.current = false;
     pendingErrorsRef.current = [];
     shownDataIdRef.current = undefined;
+    invalidPositionRef.current = false;
   };
   const resetViewer = () => {
     // Set first: aborting emits events of the old load synchronously too.
@@ -522,6 +529,8 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     const vl = lg?.getActiveViewLayer() ?? lg?.getBaseViewLayer();
     if (vl) {
       const vc = vl.getViewController();
+      // Beyond the volume dwv would show no image at all (valid: false).
+      if (i >= vc.getImageSize().get(2)) return;
       const vals = vc.getCurrentIndex().getValues();
       vals[2] = i;
       vc.setCurrentIndex(new Index(vals), false);
@@ -630,7 +639,13 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       // first one itself (before every slice arrived) without a
       // `positionchange`, and slices added later can be sorted in before it.
       // Never the first or last slice assumed: the Series review votes on it.
-      setCurrentImageId(_loadedSlicesMapping[vals[2]]);
+      // None while dwv shows no image (a position out of the volume).
+      const shown = vals[2];
+      setCurrentImageId(
+        !invalidPositionRef.current && Number.isInteger(shown) && shown >= 0 && shown < sliceCount
+          ? _loadedSlicesMapping[shown]
+          : undefined
+      );
       if (shownDataIdRef.current === dataId) return true;
 
       shownDataIdRef.current = dataId;
@@ -703,6 +718,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       const dataId = `${event.dataid}`;
       activeDataIdRef.current = dataId;
       shownDataIdRef.current = undefined;
+      invalidPositionRef.current = false;
       endedDataIdRef.current = undefined;
       loadTrackerRef.current = createLoadTracker(dataId, loadInputsRef.current);
       setLoadAccount(loadTrackerRef.current.summary());
@@ -754,8 +770,18 @@ export const DicomViewer: FC<DicomViewerProps> = ({
         ) {
           return;
         }
+        // Out of the volume: no image on screen, so none to vote on (the
+        // draw layer's own events, without an image, are always valid).
+        if (event.valid === false) {
+          invalidPositionRef.current = true;
+          setCurrentImageId(undefined);
+          return;
+        }
         const imageUid = event.data?.imageUid;
-        if (imageUid) setCurrentImageId(imageUid);
+        if (imageUid) {
+          invalidPositionRef.current = false;
+          setCurrentImageId(imageUid);
+        }
       }
     );
     // The file of each image UID (the item may still fail to be appended).
