@@ -7,6 +7,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { SeriesImage } from '@libs/schemas';
 import { PatientImageReview, type ReviewPanelImage } from './PatientImageReview';
+import { resetVoteLocksForTests } from './useImageVote';
 
 const mockAdd = jest.fn();
 const mockUpdate = jest.fn();
@@ -82,6 +83,7 @@ const pendingRequest = () => {
 };
 
 beforeEach(() => {
+  resetVoteLocksForTests();
   jest.clearAllMocks();
   mockHookOptions.add = [];
   mockHookOptions.update = [];
@@ -149,25 +151,39 @@ describe('PatientImageReview vote form', () => {
     expect(radio('Not sure').checked).toBe(true);
     expect(commentField().value).toBe('still typing');
 
-    // The saved vote itself changed (e.g. a bulk vote): it is shown.
+    // The saved vote itself changed (e.g. another session): the unsaved
+    // input is kept, and the change is shown.
+    rerender(
+      <PatientImageReview item={image('A', [vote('A', 'normal', 'bulk')])} targetLabel={LABEL_A} />
+    );
+    expect(radio('Not sure').checked).toBe(true);
+    expect(commentField().value).toBe('still typing');
+    expect(screen.getByTestId('vote-changed-meanwhile').textContent).toMatch(/now Normal/);
+  });
+
+  it('without unsaved input, a changed saved vote is shown', () => {
+    const { rerender } = render(
+      <PatientImageReview item={image('A', [vote('A', 'abnormal', 'saved')])} targetLabel={LABEL_A} />
+    );
     rerender(
       <PatientImageReview item={image('A', [vote('A', 'normal', 'bulk')])} targetLabel={LABEL_A} />
     );
     expect(radio('Normal').checked).toBe(true);
     expect(commentField().value).toBe('bulk');
+    expect(screen.queryByTestId('vote-changed-meanwhile')).toBeNull();
   });
 
-  it('a saved vote that disappears resets the form to the Normal default', () => {
+  it('a saved vote that disappears keeps unsaved input; a new vote is a POST', () => {
     const { rerender } = render(
       <PatientImageReview item={image('A', [vote('A', 'abnormal', 'saved')])} targetLabel={LABEL_A} />
     );
     fireEvent.change(commentField(), { target: { value: 'unsaved edit' } });
 
-    // Same image, the reviewer's vote is no longer there.
+    // Same image, the reviewer's vote is no longer there: the unsaved edit
+    // is kept, the change shown.
     rerender(<PatientImageReview item={image('A')} targetLabel={LABEL_A} />);
-    expect(radio('Normal').checked).toBe(true);
-    expect(radio('Abnormal').checked).toBe(false);
-    expect(commentField().value).toBe('');
+    expect(commentField().value).toBe('unsaved edit');
+    expect(screen.getByTestId('vote-changed-meanwhile').textContent).toMatch(/now Normal/);
 
     // Without a vote, an equivalent refetch keeps new unsaved edits.
     fireEvent.click(radio('Not sure'));
@@ -177,7 +193,17 @@ describe('PatientImageReview vote form', () => {
     // A new vote is a POST again (no stale vote id).
     fireEvent.click(voteButton());
     expect(mockUpdate).not.toHaveBeenCalled();
-    expect(mockAdd).toHaveBeenCalledWith({ id: 'A', vote: 'uncertain', comment: '', subject: 'sub-me' });
+    expect(mockAdd).toHaveBeenCalledWith({ id: 'A', vote: 'uncertain', comment: 'unsaved edit', subject: 'sub-me' });
+  });
+
+  it('a saved vote that disappears, without unsaved input: the Normal default', () => {
+    const { rerender } = render(
+      <PatientImageReview item={image('A', [vote('A', 'abnormal', 'saved')])} targetLabel={LABEL_A} />
+    );
+    rerender(<PatientImageReview item={image('A')} targetLabel={LABEL_A} />);
+    expect(radio('Normal').checked).toBe(true);
+    expect(radio('Abnormal').checked).toBe(false);
+    expect(commentField().value).toBe('');
   });
 
   it('changes an existing vote of the image the form belongs to', async () => {

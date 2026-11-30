@@ -23,6 +23,7 @@ import { ReviewSidePanel } from './review/ReviewSidePanel';
 import { ReviewProgress } from './review/ReviewProgress';
 import { ReviewContextMenu, type ReviewWorkspace } from './review/ReviewContextMenu';
 import { ReviewDraftsContext, type ReviewDrafts } from './review/reviewDrafts';
+import { ReviewSyncContext, useCanonicalSync } from './review/reviewSync';
 import { SliceReviewFilter } from './review/SliceReviewFilter';
 import {
   countByFilter,
@@ -334,12 +335,17 @@ export const SeriesImages: FC<SeriesImagesProps> = ({ data }) => {
   const [fetchSeries] = useLazyGetPatientSeriesQuery();
   const patientId = data.patient.id;
   const seriesId = data.series.id;
-  // A fresh request (never the cached copy): the server's vote right before
-  // a context-menu vote. It refreshes the page's data too.
-  const fetchCanonical = useCallback(
-    () => fetchSeries({ patientId, seriesId }).unwrap(),
+  // Reconciliation with the Series as the server has it (a read never
+  // joins a request started earlier without reading again).
+  const readSeries = useCallback(
+    () => fetchSeries({ patientId, seriesId }),
     [fetchSeries, patientId, seriesId]
   );
+  const sync = useCanonicalSync(readSeries, data);
+  // A fresh request (never the cached copy, nor one started before): the
+  // server's vote right before a context-menu vote. It refreshes the page's
+  // data too.
+  const fetchCanonical = useCallback(async () => (await sync.read(Date.now())).data, [sync]);
   // The review as it is now (the latest render), for checks right before a
   // vote is sent; null once this review is closed.
   const workspace: ReviewWorkspace = {
@@ -460,37 +466,39 @@ export const SeriesImages: FC<SeriesImagesProps> = ({ data }) => {
 
   return (
     <ReviewDraftsContext.Provider value={drafts}>
-      <Stack spacing={2}>
-        {/*
-          The panels take their own room on both sides of the viewer (no
-          overlay), so a collapsed panel gives its width to the viewport. Below
-          SIDE_BY_SIDE_BREAKPOINT they are stacked under the viewer. The review
-          panel is always the viewer's leading panel (it never moves to another
-          parent, so it is never remounted). The Series' review actions end the
-          viewer's toolbar: one row less above the image, and at hand in focus
-          mode with both panels.
-        */}
-        <Box data-testid="series-review-workspace" data-layout={stacked ? 'stacked' : 'side'}>
-          {sources.length ? (
-            <DicomViewer
-              list={sources}
-              getRequestHeaders={keycloakAuthHeaders}
-              onCurrentItemChange={onCurrentItemChange}
-              onLoadResult={setLoadResult}
-              leadingPanel={reviewPanel}
-              renderSidebar={renderSidebar}
-              sidebarPlacement={stacked ? 'below' : 'beside'}
-              toolbar={reviewActions}
-              renderContextActions={renderContextActions}
-            />
-          ) : (
-            <Stack spacing={2}>
-              {reviewActions}
-              {reviewPanel}
-            </Stack>
-          )}
-        </Box>
-      </Stack>
+      <ReviewSyncContext.Provider value={sync}>
+        <Stack spacing={2}>
+          {/*
+            The panels take their own room on both sides of the viewer (no
+            overlay), so a collapsed panel gives its width to the viewport. Below
+            SIDE_BY_SIDE_BREAKPOINT they are stacked under the viewer. The review
+            panel is always the viewer's leading panel (it never moves to another
+            parent, so it is never remounted). The Series' review actions end the
+            viewer's toolbar: one row less above the image, and at hand in focus
+            mode with both panels.
+          */}
+          <Box data-testid="series-review-workspace" data-layout={stacked ? 'stacked' : 'side'}>
+            {sources.length ? (
+              <DicomViewer
+                list={sources}
+                getRequestHeaders={keycloakAuthHeaders}
+                onCurrentItemChange={onCurrentItemChange}
+                onLoadResult={setLoadResult}
+                leadingPanel={reviewPanel}
+                renderSidebar={renderSidebar}
+                sidebarPlacement={stacked ? 'below' : 'beside'}
+                toolbar={reviewActions}
+                renderContextActions={renderContextActions}
+              />
+            ) : (
+              <Stack spacing={2}>
+                {reviewActions}
+                {reviewPanel}
+              </Stack>
+            )}
+          </Box>
+        </Stack>
+      </ReviewSyncContext.Provider>
     </ReviewDraftsContext.Provider>
   );
 };

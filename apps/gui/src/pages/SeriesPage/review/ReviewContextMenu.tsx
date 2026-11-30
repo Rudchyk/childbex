@@ -21,6 +21,7 @@ import { getErrorMessage } from '../../../utils';
 import { bulkVoteOrder, opinionLabels, opinionOf } from './reviewOpinions';
 import { aggregateDescription } from './aggregateReview';
 import { useImageVote } from './useImageVote';
+import { unsyncedMessage } from './PatientImageVote';
 import { draftKey, type ReviewDrafts } from './reviewDrafts';
 
 type SavedVote = SeriesImage['votes'][number];
@@ -140,11 +141,11 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
     ? data.images.find((item) => item.id === target.patientImageId && !item.isBroken)
     : undefined;
   const label = slice && image ? labelOf(slice, image) : undefined;
-  const { isSaving, running, exclusive, save } = useImageVote(
+  const { isSaving, running, unsynced, exclusive, save, settle, resync } = useImageVote(
     target?.patientImageId ?? '',
     target?.reviewerId
   );
-  const { notifyError, notifySuccess } = useNotifications();
+  const { notifyError, notifySuccess, notifyWarning } = useNotifications();
   const key = target ? draftKey(target.reviewerId, target.patientImageId) : '';
   const [, setDraftsSeen] = useState(0);
   const draft = target ? drafts?.get(key) : undefined;
@@ -219,7 +220,7 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
     const name = labelOf(stillShown ? now : requested, shown);
     try {
       ensureTarget(voteTarget);
-      const outcome = await exclusive(async () => {
+      const result = await exclusive(async () => {
         const fresh = await fetchCanonical();
         const freshImage = fresh.images.find(
           (item) => item.id === voteTarget.patientImageId && !item.isBroken
@@ -242,17 +243,17 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
         // while the Series was read. Once sent, the vote is not called off.
         ensureTarget(voteTarget);
         // The saved comment is sent again (a vote without one would erase it).
-        const result = await save({ vote, comment: saved?.comment ?? null, voteId: saved?.id });
-        // Held until the saved vote is read back, so the form shows it
-        // before it can be edited again.
-        await fetchCanonical().catch(() => undefined);
-        return result;
+        const stored = await save({ vote, comment: saved?.comment ?? null, voteId: saved?.id });
+        // Held until the review shows the vote as saved (or explicitly
+        // unsynced), so the form shows it before it can be edited again.
+        return { outcome: stored.outcome, sync: await settle(stored.since) };
       });
-      notifySuccess(
-        outcome === 'kept'
-          ? `Vote unchanged: ${name} is already ${opinionLabels[vote]}`
-          : `Vote ${outcome}: ${name} — ${opinionLabels[vote]}`
-      );
+      if (result === 'kept') {
+        notifySuccess(`Vote unchanged: ${name} is already ${opinionLabels[vote]}`);
+        return;
+      }
+      notifySuccess(`Vote ${result.outcome}: ${name} — ${opinionLabels[vote]}`);
+      if (!result.sync.synced) notifyWarning(unsyncedMessage(name, result.sync.error));
     } catch (error) {
       notifyError(`Vote not saved (${name}): ${getErrorMessage(error)}`);
     }
@@ -266,6 +267,16 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
     }
     draft?.discard();
     setDraftsSeen((value) => value + 1);
+  };
+
+  // Only a read: the vote is saved and is never sent again.
+  const readAgain = async () => {
+    onClose();
+    try {
+      await resync();
+    } catch (error) {
+      notifyWarning(unsyncedMessage(label ?? 'the image', error));
+    }
   };
 
   return (
@@ -309,6 +320,17 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
       <Divider />
       {!target || !image ? (
         <MenuItem disabled>Voting is not available for this image</MenuItem>
+      ) : unsynced ? (
+        [
+          <MenuNote key="unsynced">
+            <Typography variant="body2" color="warning.main" data-testid="context-unsynced">
+              Your vote is saved, but the votes shown were not refreshed.
+            </Typography>
+          </MenuNote>,
+          <MenuItem key="read" disabled={isSaving} onClick={readAgain}>
+            Read the votes again
+          </MenuItem>,
+        ]
       ) : hasDraft ? (
         [
           <MenuNote key="draft">

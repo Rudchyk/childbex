@@ -23,6 +23,7 @@ import {
   SIDE_BY_SIDE_BREAKPOINT,
   SLICE_PANEL_WIDTH,
 } from './SeriesImages';
+import { resetVoteLocksForTests } from './review/useImageVote';
 
 type ViewerProps = {
   list: string[];
@@ -67,6 +68,9 @@ const mockComplete = jest.fn();
 const mockBulk = jest.fn();
 const mockNotifyError = jest.fn();
 const mockNotifySuccess = jest.fn();
+const mockNotifyWarning = jest.fn();
+/** The Series rendered by `renderSeries` (what a fresh read returns). */
+let mockShownSeries: PatientSeriesResponse | undefined;
 
 jest.mock('../../components', () => ({
   // The viewer stand-in renders the slice list it is given (slice i = list[i]).
@@ -112,7 +116,18 @@ jest.mock('../../store/apis', () => ({
   useBulkReviewVoteMutation: () => [mockBulk, { isLoading: false }],
   useGetPatientSeriesQuery: () => mockSeriesQuery,
   // The context menu's fresh read before a vote (not used here).
-  useLazyGetPatientSeriesQuery: () => [() => ({ unwrap: () => Promise.resolve(undefined) })],
+  // A fresh read of the Series: the one shown (as RTK Query reports it).
+  useLazyGetPatientSeriesQuery: () => [
+    () => {
+      const state = {
+        isSuccess: true,
+        isError: false,
+        data: mockSeriesQuery.currentData ?? mockShownSeries,
+        startedTimeStamp: Date.now(),
+      };
+      return Object.assign(Promise.resolve(state), { unwrap: () => Promise.resolve(state.data) });
+    },
+  ],
   useGetPatientQuery: () => ({ currentData: undefined }),
   // The real review panel's vote form (when rendered).
   useAddPatientImageReviewVoteMutation: () => [mockAddVote, { isLoading: false }],
@@ -135,7 +150,7 @@ jest.mock('../../modules/archiveUpload/httpTransport', () => ({
   keycloakAuthHeaders: async () => ({ authorization: 'Bearer t' }),
 }));
 jest.mock('../../modules/notifications', () => ({
-  useNotifications: () => ({ notifyError: mockNotifyError, notifySuccess: mockNotifySuccess }),
+  useNotifications: () => ({ notifyError: mockNotifyError, notifySuccess: mockNotifySuccess, notifyWarning: mockNotifyWarning }),
 }));
 jest.mock('./LLMCheckItems', () => ({ LLMCheckItems: () => null }));
 jest.mock('./review/PatientImageReview', () => {
@@ -232,8 +247,10 @@ const response = (
 });
 
 const url = (id: string) => `/api/v1/patients/${PATIENT}/images/${id}/file`;
-const renderSeries = (data: PatientSeriesResponse) =>
-  render(<SeriesContent data={data} isLoading={false} isError={false} />);
+const renderSeries = (data: PatientSeriesResponse) => {
+  mockShownSeries = data;
+  return render(<SeriesContent data={data} isLoading={false} isError={false} />);
+};
 const completeButton = () =>
   screen.getByRole('button', { name: /complete review/i }) as HTMLButtonElement;
 /** Rows in list order (top = last slice). */
@@ -263,6 +280,7 @@ const responseB = (): PatientSeriesResponse => ({
 });
 
 beforeEach(() => {
+  resetVoteLocksForTests();
   mockViewerProps = undefined;
   mockViewerMounts = 0;
   mockCurrentUid = undefined;

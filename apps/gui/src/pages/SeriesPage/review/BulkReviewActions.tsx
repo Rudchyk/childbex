@@ -1,12 +1,23 @@
-import { FC } from 'react';
+import { FC, useContext } from 'react';
 import { Button, Stack, Typography } from '@mui/material';
 import pluralize from 'pluralize';
 import { PatientImageReviewVoteTypes } from '@libs/schemas';
 import { useNotifications } from '../../../modules/notifications';
-import { useBulkReviewVoteMutation, useLazyGetPatientSeriesQuery } from '../../../store/apis';
+import { useBulkReviewVoteMutation } from '../../../store/apis';
 import { useAuth } from '../../../auth/useAuth';
 import { getErrorMessage } from '../../../utils';
-import { NoReviewerError, runExclusive, useVotesRunning, voteKey, VoteBusyError } from './useImageVote';
+import {
+  NoReviewerError,
+  reconcile,
+  resyncVotes,
+  runExclusive,
+  useVotesRunning,
+  useVotesUnsynced,
+  voteKey,
+  VoteBusyError,
+} from './useImageVote';
+import { ReviewSyncContext } from './reviewSync';
+import { draftKey, ReviewDraftsContext } from './reviewDrafts';
 import { bulkVoteOrder, opinionLabels } from './reviewOpinions';
 
 interface BulkReviewActionsProps {
@@ -24,12 +35,16 @@ const buttonColor: Record<PatientImageReviewVoteTypes, 'success' | 'error' | 'wa
   [PatientImageReviewVoteTypes.UNCERTAIN]: 'warning',
 };
 
+/** Refused before anything was sent. */
+class BulkRefused extends Error {}
+
 /**
  * Normal / Abnormal / Not sure for every selected slice: one atomic request
  * (the server changes only the current doctor's votes). On failure nothing
  * is shown as saved and the selection stays for a retry. Never while another
- * vote of this doctor on a selected slice runs (form or context menu); those
- * wait for it, until the Series is read again.
+ * vote of this doctor on a selected slice runs (form or context menu), nor
+ * over unsaved review form input of a selected slice; the slices stay locked
+ * until the review shows the saved votes (or explicitly not synced).
  */
 export const BulkReviewActions: FC<BulkReviewActionsProps> = ({
   patientId,
@@ -38,19 +53,29 @@ export const BulkReviewActions: FC<BulkReviewActionsProps> = ({
   onSaved,
 }) => {
   const [bulkReviewVote, { isLoading }] = useBulkReviewVoteMutation();
-  const [fetchSeries] = useLazyGetPatientSeriesQuery();
+  const sync = useContext(ReviewSyncContext);
+  const drafts = useContext(ReviewDraftsContext);
   const { userId } = useAuth();
-  const { notifyError, notifySuccess } = useNotifications();
+  const { notifyError, notifySuccess, notifyWarning } = useNotifications();
   const keys = selectedIds.map((id) => voteKey(userId, id));
   const running = useVotesRunning(keys);
+  const unsynced = useVotesUnsynced(keys);
 
   if (!selectedIds.length) return null;
+
+  const what = `${selectedIds.length} selected ${pluralize('slice', selectedIds.length)}`;
 
   const onVote = async (vote: PatientImageReviewVoteTypes) => {
     try {
       if (!userId) throw new NoReviewerError();
       const subject = userId;
       const result = await runExclusive(keys, async () => {
+        // The form's unsaved input is never replaced by a bulk vote.
+        if (selectedIds.some((id) => drafts?.get(draftKey(subject, id))?.dirty)) {
+          throw new BulkRefused(
+            'the review form has unsaved changes for a selected slice. Save or discard them first'
+          );
+        }
         const saved = await bulkReviewVote({
           patientId,
           seriesId,
@@ -58,23 +83,39 @@ export const BulkReviewActions: FC<BulkReviewActionsProps> = ({
           vote,
           subject,
         }).unwrap();
-        // Held until the saved votes are read back, so a form shows them
-        // before it can be edited again.
-        await fetchSeries({ patientId, seriesId }).unwrap().catch(() => undefined);
-        return saved;
+        // Held until the review shows the saved votes (or explicitly not
+        // synced), so a form shows them before it can be edited again.
+        return { saved, sync: await reconcile(keys, Date.now(), sync) };
       });
       notifySuccess(
-        `${opinionLabels[vote]} saved for ${result.requested} ${pluralize('slice', result.requested)}` +
-          ` (${result.created} new, ${result.changed} changed, ${result.unchanged} unchanged).`
+        `${opinionLabels[vote]} saved for ${result.saved.requested} ${pluralize('slice', result.saved.requested)}` +
+          ` (${result.saved.created} new, ${result.saved.changed} changed, ${result.saved.unchanged} unchanged).`
       );
+      if (!result.sync.synced) {
+        notifyWarning(
+          `Votes not refreshed (${what}): ${getErrorMessage(result.sync.error) || 'unknown error'}. ` +
+            'The votes are saved; read the votes again before editing.'
+        );
+      }
       onSaved();
     } catch (error) {
       notifyError(
         error instanceof VoteBusyError
           ? 'Not saved: a vote on one of the selected slices is already being saved.'
-          : error instanceof NoReviewerError
+          : error instanceof NoReviewerError || error instanceof BulkRefused
             ? `Not saved: ${getErrorMessage(error)}.`
             : error
+      );
+    }
+  };
+
+  // Only a read: the votes are saved and are never sent again.
+  const readAgain = async () => {
+    try {
+      await resyncVotes(keys);
+    } catch (error) {
+      notifyWarning(
+        `Votes not refreshed (${what}): ${getErrorMessage(error) || 'unknown error'}.`
       );
     }
   };
@@ -85,10 +126,7 @@ export const BulkReviewActions: FC<BulkReviewActionsProps> = ({
       sx={{ p: 1, borderBottom: '1px solid', borderColor: 'divider' }}
       data-testid="bulk-review-actions"
     >
-      <Typography variant="caption">
-        Your vote for {selectedIds.length} selected{' '}
-        {pluralize('slice', selectedIds.length)}:
-      </Typography>
+      <Typography variant="caption">Your vote for {what}:</Typography>
       <Stack direction="row" spacing={0.5}>
         {bulkVoteOrder.map((vote) => (
           <Button
@@ -103,6 +141,16 @@ export const BulkReviewActions: FC<BulkReviewActionsProps> = ({
           </Button>
         ))}
       </Stack>
+      {unsynced && (
+        <Stack direction="row" spacing={0.5} alignItems="center" data-testid="bulk-unsynced">
+          <Typography variant="caption" color="warning.main">
+            Saved, but the votes shown were not refreshed.
+          </Typography>
+          <Button size="small" onClick={readAgain}>
+            Read again
+          </Button>
+        </Stack>
+      )}
     </Stack>
   );
 };

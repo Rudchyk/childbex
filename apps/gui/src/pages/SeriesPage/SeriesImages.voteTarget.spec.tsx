@@ -11,6 +11,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { PatientSeriesResponse, SeriesImage } from '@libs/schemas';
 import { SeriesImages } from './SeriesImages';
+import { resetVoteLocksForTests } from './review/useImageVote';
 
 /** One fake dwv App per viewer mount: its listeners, by event. */
 interface MockApp {
@@ -38,17 +39,43 @@ let mockAuth = {
 };
 const mockNotifyError = jest.fn();
 const mockNotifySuccess = jest.fn();
+const mockNotifyWarning = jest.fn();
 /**
  * The server's copy of the Series when the context menu reads it right
  * before a vote (undefined: the request fails).
  */
 let mockCanonical: unknown;
-const mockFetchSeries = jest.fn((_args: unknown): MockRequest => ({
-  unwrap: () =>
-    mockCanonical
-      ? Promise.resolve(mockCanonical)
-      : Promise.reject({ status: 'FETCH_ERROR', error: 'TypeError: Failed to fetch' }),
-}));
+/** The Series the review renders: the server's copy once voted. */
+let mockShown: unknown;
+/** What RTK Query's lazy trigger returns: the read's final state (+ unwrap). */
+type MockReadState = {
+  isSuccess: boolean;
+  isError: boolean;
+  data?: unknown;
+  error?: unknown;
+  startedTimeStamp: number;
+};
+const mockRead = (data: Promise<unknown>) => {
+  const startedTimeStamp = Date.now();
+  const state = data.then(
+    (value): MockReadState => ({ isSuccess: true, isError: false, data: value, startedTimeStamp }),
+    (error): MockReadState => ({ isSuccess: false, isError: true, error, startedTimeStamp })
+  );
+  return Object.assign(state, {
+    unwrap: () => state.then((read) => (read.isError ? Promise.reject(read.error) : read.data)),
+  });
+};
+const mockFetchSeries = jest.fn((_args: unknown) => {
+  // After a vote, the server's copy is what the review shows (it is not
+  // re-rendered with another object here).
+  const voted = mockAddVote.mock.calls.length + mockUpdateVote.mock.calls.length > 0;
+  const data = voted && mockShown ? mockShown : mockCanonical;
+  return mockRead(
+    data
+      ? Promise.resolve(data)
+      : Promise.reject({ status: 'FETCH_ERROR', error: 'TypeError: Failed to fetch' })
+  );
+});
 
 jest.mock('dwv', () => {
   class Style {
@@ -160,8 +187,23 @@ jest.mock('../../modules/archiveUpload/httpTransport', () => ({
   keycloakAuthHeaders: async () => ({ authorization: 'Bearer t' }),
 }));
 jest.mock('../../modules/notifications', () => ({
-  useNotifications: () => ({ notifyError: mockNotifyError, notifySuccess: mockNotifySuccess }),
+  useNotifications: () => ({
+    notifyError: mockNotifyError,
+    notifySuccess: mockNotifySuccess,
+    notifyWarning: mockNotifyWarning,
+  }),
 }));
+// The real reconciliation; records the Series the review renders.
+jest.mock('./review/reviewSync', () => {
+  const actual = jest.requireActual('./review/reviewSync');
+  return {
+    ...actual,
+    useCanonicalSync: (read: never, data: unknown) => {
+      mockShown = data;
+      return actual.useCanonicalSync(read, data);
+    },
+  };
+});
 jest.mock('./LLMCheckItems', () => ({ LLMCheckItems: () => null }));
 // The table of every reviewer's votes is not under test.
 jest.mock('./review/PatientImageVotes', () => ({ PatientImageVotes: () => null }));
@@ -262,11 +304,16 @@ const activeRow = () =>
     .filter((row) => within(row).queryByRole('button', { current: true }))
     .map((row) => row.getAttribute('data-image-id'));
 
+// Every saved vote here is reconciled (never left unsynced).
+afterEach(() => expect(mockNotifyWarning).not.toHaveBeenCalled());
+
 beforeEach(() => {
+  resetVoteLocksForTests();
   mockApps.length = 0;
   mockUids = [];
   mockShownIndex = 0;
   mockCanonical = undefined;
+  mockShown = undefined;
   mockAuth = { userId: 'sub-me', isDoctor: true, isAdmin: false, roles: ['doctor'], hasRole: () => true };
   jest.clearAllMocks();
   window.requestAnimationFrame = jest.fn((frame: FrameRequestCallback) => {
@@ -577,6 +624,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
   /** Renders the review of `data` and loads it, dwv showing `volume[shown]`. */
   const review = async (data: PatientSeriesResponse, shown = 0) => {
     mockCanonical = data;
+    mockShown = data;
     const view = render(<SeriesImages key={data.series.id} data={data} />);
     const volume = [...data.images].reverse().map(({ id }) => id);
     await loadVolume(app(), data.images.map(({ id }) => id), volume, shown);
@@ -1005,7 +1053,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
     /** The Series read before the vote waits until the test answers it. */
     const holdRead = () => {
       const read = deferred();
-      mockFetchSeries.mockImplementationOnce(() => ({ unwrap: () => read.promise }));
+      mockFetchSeries.mockImplementationOnce(() => mockRead(read.promise));
       return read;
     };
     /** Slice 1 of 3 on screen; Abnormal chosen; the Series read pending. */
