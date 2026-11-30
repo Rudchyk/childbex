@@ -9,15 +9,13 @@ import {
   Stack,
   TextField,
 } from '@mui/material';
-import { FC, useEffect, useState } from 'react';
+import { FC, useEffect, useRef, useState } from 'react';
 import { useNotifications } from '../../../modules/notifications';
-import {
-  useUpdatePatientImageReviewVoteMutation,
-  useAddPatientImageReviewVoteMutation,
-} from '../../../store/apis';
 import { getErrorMessage } from '../../../utils';
 import { useAuth } from '../../../auth/useAuth';
 import { opinionLabels } from './reviewOpinions';
+import { useImageVote } from './useImageVote';
+import { draftKey, useRegisterReviewDraft } from './reviewDrafts';
 
 interface PatientImageVoteProps {
   patientImageId: string;
@@ -43,37 +41,23 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
   );
   const [comment, setComment] = useState(userVote?.comment ?? '');
   const { userId } = useAuth();
-  // Per reviewer and image, shared by every mount of its form: a vote still
-  // being saved is shown as pending when the image is shown again, never to
-  // another reviewer and never on another image.
-  const fixedCacheKey = `review-vote:${userId ?? 'anonymous'}:${patientImageId}`;
-  const [updatePatientImageReviewVote, updatePatientImageReviewVoteState] =
-    useUpdatePatientImageReviewVoteMutation({ fixedCacheKey });
-  const [addPatientImageReviewVote, addPatientImageReviewVoteState] =
-    useAddPatientImageReviewVoteMutation({ fixedCacheKey });
-  const isSaving =
-    updatePatientImageReviewVoteState.isLoading ||
-    addPatientImageReviewVoteState.isLoading;
+  // Per reviewer and image, shared by every mount of its form and by the
+  // context menu: a vote still being saved is shown as pending when the
+  // image is shown again, never to another reviewer and never on another
+  // image, and only one request runs at a time.
+  const { isSaving, exclusive, save } = useImageVote(patientImageId);
   const { notifyError, notifySuccess } = useNotifications();
+  const commentRef = useRef<HTMLTextAreaElement | null>(null);
 
   const onSubmit = async () => {
     // Fixed at the click: this form's image, whichever image is shown when
     // the request ends.
     const label = targetLabel ?? 'the image';
-    const data = {
-      id: patientImageId,
-      vote,
-      comment,
-    };
-    const voteId = userVote?.id;
     try {
-      if (voteId) {
-        await updatePatientImageReviewVote({ voteId, ...data }).unwrap();
-        notifySuccess(`Vote updated: ${label}`);
-      } else {
-        await addPatientImageReviewVote(data).unwrap();
-        notifySuccess(`Vote added: ${label}`);
-      }
+      const outcome = await exclusive(() =>
+        save({ vote, comment, voteId: userVote?.id })
+      );
+      notifySuccess(`Vote ${outcome}: ${label}`);
     } catch (error) {
       notifyError(`Vote not saved (${label}): ${getErrorMessage(error)}`);
     }
@@ -89,6 +73,17 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
     setVote(savedVote ?? PatientImageReviewVoteTypes.NORMAL);
     setComment(savedComment);
   }, [savedVoteId, savedVote, savedComment]);
+
+  // Unsaved input, which other review actions must never overwrite silently.
+  useRegisterReviewDraft(draftKey(userId, patientImageId), {
+    dirty:
+      vote !== (savedVote ?? PatientImageReviewVoteTypes.NORMAL) || comment !== savedComment,
+    discard: () => {
+      setVote(savedVote ?? PatientImageReviewVoteTypes.NORMAL);
+      setComment(savedComment);
+    },
+    focus: () => commentRef.current?.focus(),
+  });
 
   return (
     <Stack sx={{ px: 2 }} spacing={1}>
@@ -115,6 +110,7 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
         fullWidth
         multiline
         rows={3}
+        inputRef={commentRef}
         onChange={(e) => setComment(e.target.value)}
       />
       <Button

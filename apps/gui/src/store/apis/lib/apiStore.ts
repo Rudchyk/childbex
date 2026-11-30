@@ -243,6 +243,7 @@ export const {
   useGetPatientStudiesQuery,
   useGetStudySeriesQuery,
   useGetPatientSeriesQuery,
+  useLazyGetPatientSeriesQuery,
   useCompleteSeriesReviewMutation,
   useBulkReviewVoteMutation,
   useLlmServiceHealthMutation,

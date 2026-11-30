@@ -111,6 +111,8 @@ jest.mock('../../store/apis', () => ({
   useCompleteSeriesReviewMutation: () => [mockComplete, { isLoading: false }],
   useBulkReviewVoteMutation: () => [mockBulk, { isLoading: false }],
   useGetPatientSeriesQuery: () => mockSeriesQuery,
+  // The context menu's fresh read before a vote (not used here).
+  useLazyGetPatientSeriesQuery: () => [jest.fn()],
   useGetPatientQuery: () => ({ currentData: undefined }),
   // The real review panel's vote form (when rendered).
   useAddPatientImageReviewVoteMutation: () => [mockAddVote, { isLoading: false }],

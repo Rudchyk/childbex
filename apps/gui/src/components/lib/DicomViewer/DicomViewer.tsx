@@ -81,6 +81,30 @@ export interface DicomSlicePosition {
   loadedCount: number;
 }
 
+/**
+ * The slice dwv shows, read from dwv itself (its view position, not the
+ * viewer's state): its SOP Instance UID, the `list` entry (or file name)
+ * this load reported for that UID, and its position in the loaded volume.
+ */
+export interface DicomShownSlice {
+  imageUid: string;
+  source: string;
+  index: number;
+  loadedCount: number;
+}
+
+/** What context actions on the slice on screen get from the viewer. */
+export interface DicomContextActionsProps {
+  /** Where the request was made (the pointer, or the viewport's centre). */
+  anchorPosition: { top: number; left: number };
+  /** The slice on screen at the request; null when none is confirmed. */
+  slice: DicomShownSlice | null;
+  /** The slice on screen now: to check again right before acting. */
+  getShownSlice: () => DicomShownSlice | null;
+  /** Ends the request (the actions are unmounted). */
+  onClose: () => void;
+}
+
 /** The outcome of loading `list`. */
 export interface DicomLoadResult {
   /** Slices in the loaded volume. */
@@ -138,6 +162,14 @@ interface DicomViewerProps {
    * (to tell whether everything in `list` is actually shown).
    */
   onLoadResult?: (result: DicomLoadResult) => void;
+  /**
+   * Actions on the slice on screen (e.g. a menu), requested with a right
+   * click on the viewport or Shift+F10 / the Menu key on the focused
+   * viewport. The viewer knows nothing of what they do. Only with it does
+   * the viewer take the right button from dwv's tools; without it the
+   * browser's own context menu stays.
+   */
+  renderContextActions?: (props: DicomContextActionsProps) => ReactNode;
 }
 
 /** The viewer's tools: dwv tools, and the two Draw shapes as their own tools. */
@@ -312,6 +344,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   leadingPanel,
   sidebarPlacement = 'beside',
   onLoadResult,
+  renderContextActions,
 }) => {
   /** The whole viewer (laid out over the page in focus mode). */
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -553,6 +586,104 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       vc.setCurrentIndex(new Index(vals), false);
     }
   }, []);
+
+  /**
+   * The slice on screen now, from dwv itself (never from React state, which
+   * may not have caught up with dwv's last event): the current load's
+   * shown stack, a valid position inside it, its SOP Instance UID and the
+   * entry this load reported for that UID. Null when any is missing.
+   */
+  const getShownSlice = useCallback((): DicomShownSlice | null => {
+    const app = appRef.current;
+    const dataId = shownDataIdRef.current;
+    if (!app || !dataId || activeDataIdRef.current !== dataId || invalidPositionRef.current) {
+      return null;
+    }
+    const image = app.getData(dataId)?.image;
+    const vc = app.getViewLayersByDataId(dataId)?.[0]?.getViewController();
+    if (!image || !vc) return null;
+    const loadedCount = image.getGeometry().getSize().get(2);
+    const vals = vc.getCurrentIndex().getValues();
+    const index = vals[2];
+    if (!Number.isInteger(index) || index < 0 || index >= loadedCount) return null;
+    const imageUid = image.getImageUid(new Index(vals));
+    const source = imageUid ? itemSourcesRef.current[imageUid] : undefined;
+    return imageUid && source ? { imageUid, source, index, loadedCount } : null;
+  }, []);
+
+  /** An open request for context actions (one at a time). */
+  const [contextRequest, setContextRequest] = useState<{
+    id: number;
+    anchorPosition: { top: number; left: number };
+    slice: DicomShownSlice | null;
+  } | null>(null);
+  const contextRequestIdRef = useRef(0);
+  const hasContextActions = !!renderContextActions;
+  const closeContextActions = useCallback(() => setContextRequest(null), []);
+  const openContextActions = (anchorPosition: { top: number; left: number }) => {
+    contextRequestIdRef.current += 1;
+    setContextRequest({
+      id: contextRequestIdRef.current,
+      anchorPosition,
+      slice: getShownSlice(),
+    });
+  };
+  const viewportCentre = () => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    return rect
+      ? { top: rect.top + rect.height / 2, left: rect.left + rect.width / 2 }
+      : { top: 0, left: 0 };
+  };
+  const onViewportContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    // No actions (e.g. the standalone viewer): the browser's own menu.
+    if (!hasContextActions) return;
+    // A long press on a touch screen is dwv's (touch tools), not a request.
+    if ((event.nativeEvent as PointerEvent).pointerType === 'touch') return;
+    event.preventDefault();
+    // From the keyboard (no pointer position): the viewport's centre.
+    const fromKeyboard = event.clientX === 0 && event.clientY === 0;
+    openContextActions(
+      fromKeyboard ? viewportCentre() : { top: event.clientY, left: event.clientX }
+    );
+  };
+  const onViewportKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!hasContextActions) return;
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      event.preventDefault();
+      openContextActions(viewportCentre());
+    }
+  };
+  // Only ever about the slice it was requested on: closed once the viewer
+  // reports another slice (or none) on screen. (Reporting the requested
+  // slice itself, e.g. dwv's event handled after the request, keeps it.)
+  useEffect(() => {
+    setContextRequest((request) =>
+      request && request.slice?.imageUid === currentImageId ? request : null
+    );
+  }, [currentImageId]);
+  // And with the load (Clean, a replacement).
+  useEffect(() => {
+    setContextRequest(null);
+  }, [isDataLoaded]);
+  // dwv 0.35 takes every mouse button for the primary one: a right click
+  // would pan, change the window/level, scroll, or start, select or move a
+  // drawing. With context actions the right button only requests them:
+  // stopped at the viewport before dwv's (and Konva's) own listeners, the
+  // left button untouched. Without them nothing changes.
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!hasContextActions || !viewport) return;
+    const stopRightButton = (event: MouseEvent) => {
+      if (event.button === 2) event.stopPropagation();
+    };
+    const names = ['mousedown', 'mouseup', 'click', 'auxclick', 'dblclick', 'pointerdown', 'pointerup'];
+    for (const name of names) viewport.addEventListener(name, stopRightButton as EventListener, true);
+    return () => {
+      for (const name of names) {
+        viewport.removeEventListener(name, stopRightButton as EventListener, true);
+      }
+    };
+  }, [hasContextActions]);
 
   // High-DPI container: sized before dwv first fits the image, and on
   // every viewport resize or pixel-ratio change.
@@ -1072,7 +1203,18 @@ export const DicomViewer: FC<DicomViewerProps> = ({
             <Box
               ref={viewportRef}
               data-testid="dicom-viewport"
+              onContextMenu={onViewportContextMenu}
+              onKeyDown={onViewportKeyDown}
+              // With context actions, the keyboard reaches them too.
+              tabIndex={hasContextActions ? 0 : undefined}
+              aria-haspopup={hasContextActions ? 'menu' : undefined}
+              aria-label={
+                hasContextActions
+                  ? 'DICOM image. Shift+F10 or the Menu key: actions on this slice'
+                  : undefined
+              }
               sx={{
+                '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
                 position: 'relative',
                 height: viewportHeight ?? VIEWPORT_HEIGHT_UNMEASURED,
                 width: '100%',
@@ -1126,6 +1268,23 @@ export const DicomViewer: FC<DicomViewerProps> = ({
           )}
         </Stack>
         <DicomViewerFooter />
+        {!!contextRequest && !!renderContextActions && (
+          // One mount per request (it captures its slice when it mounts).
+          // Keys pressed in the actions never reach dwv's tools (they listen
+          // on the window: e.g. Delete would remove a selected drawing).
+          <Box
+            key={contextRequest.id}
+            onKeyDown={(event) => event.stopPropagation()}
+            sx={{ display: 'contents' }}
+          >
+            {renderContextActions({
+              anchorPosition: contextRequest.anchorPosition,
+              slice: contextRequest.slice,
+              getShownSlice,
+              onClose: closeContextActions,
+            })}
+          </Box>
+        )}
       </Stack>
     </Box>
   );

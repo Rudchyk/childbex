@@ -21,8 +21,31 @@ const mockApps: MockApp[] = [];
 /** The dwv volume (slice order) and the slice its view shows. */
 let mockUids: string[] = [];
 let mockShownIndex = 0;
-const mockAddVote = jest.fn(() => ({ unwrap: () => Promise.resolve({}) }));
-const mockUpdateVote = jest.fn(() => ({ unwrap: () => Promise.resolve({}) }));
+/** A vote request: the API's answer (default: saved). */
+type MockRequest = { unwrap: () => Promise<unknown> };
+const mockAddVote = jest.fn((_body: unknown): MockRequest => ({ unwrap: () => Promise.resolve({}) }));
+const mockUpdateVote = jest.fn((_body: unknown): MockRequest => ({ unwrap: () => Promise.resolve({}) }));
+/** The signed-in user (Doctor by default). */
+let mockAuth = {
+  userId: 'sub-me' as string | undefined,
+  isDoctor: true,
+  isAdmin: false,
+  roles: ['doctor'],
+  hasRole: () => true,
+};
+const mockNotifyError = jest.fn();
+const mockNotifySuccess = jest.fn();
+/**
+ * The server's copy of the Series when the context menu reads it right
+ * before a vote (undefined: the request fails).
+ */
+let mockCanonical: unknown;
+const mockFetchSeries = jest.fn((_args: unknown): MockRequest => ({
+  unwrap: () =>
+    mockCanonical
+      ? Promise.resolve(mockCanonical)
+      : Promise.reject({ status: 'FETCH_ERROR', error: 'TypeError: Failed to fetch' }),
+}));
 
 jest.mock('dwv', () => {
   class Style {
@@ -124,23 +147,21 @@ jest.mock('../../store/apis', () => ({
   useBulkReviewVoteMutation: () => [jest.fn(), { isLoading: false }],
   useAddPatientImageReviewVoteMutation: () => [mockAddVote, { isLoading: false }],
   useUpdatePatientImageReviewVoteMutation: () => [mockUpdateVote, { isLoading: false }],
+  // The context menu's fresh read of the Series right before a vote.
+  useLazyGetPatientSeriesQuery: () => [mockFetchSeries],
 }));
 jest.mock('../../auth/useAuth', () => ({
-  useAuth: () => ({
-    userId: 'sub-me',
-    isDoctor: true,
-    isAdmin: false,
-    roles: ['doctor'],
-    hasRole: () => true,
-  }),
+  useAuth: () => mockAuth,
 }));
 jest.mock('../../modules/archiveUpload/httpTransport', () => ({
   keycloakAuthHeaders: async () => ({ authorization: 'Bearer t' }),
 }));
 jest.mock('../../modules/notifications', () => ({
-  useNotifications: () => ({ notifyError: jest.fn(), notifySuccess: jest.fn() }),
+  useNotifications: () => ({ notifyError: mockNotifyError, notifySuccess: mockNotifySuccess }),
 }));
 jest.mock('./LLMCheckItems', () => ({ LLMCheckItems: () => null }));
+// The table of every reviewer's votes is not under test.
+jest.mock('./review/PatientImageVotes', () => ({ PatientImageVotes: () => null }));
 
 const PATIENT = '11111111-1111-4111-8111-111111111111';
 
@@ -242,6 +263,8 @@ beforeEach(() => {
   mockApps.length = 0;
   mockUids = [];
   mockShownIndex = 0;
+  mockCanonical = undefined;
+  mockAuth = { userId: 'sub-me', isDoctor: true, isAdmin: false, roles: ['doctor'], hasRole: () => true };
   jest.clearAllMocks();
   window.requestAnimationFrame = jest.fn((frame: FrameRequestCallback) => {
     frame(0);
@@ -497,5 +520,475 @@ describe('Series review in focus mode (Issue #69)', () => {
     expect(viewer().dataset.focusMode).toBe('false');
     vote('Normal');
     expect(mockAddVote).toHaveBeenCalledWith({ id: 'a3', vote: 'normal', comment: '' });
+  });
+});
+
+/**
+ * Issue #70: voting from the viewport's context menu. The menu's target is
+ * the image dwv shows (read from dwv when it opens and again before the
+ * request), never a list row, a checked slice or the last loaded one.
+ */
+describe('Series review: context menu voting (Issue #70)', () => {
+  type SavedVote = SeriesImage['votes'][number];
+  const savedVote = (imageId: string, reviewerId: string, voteValue: string, comment: string | null, id = `v-${reviewerId}-${imageId}`): SavedVote =>
+    ({
+      id,
+      patientImageId: imageId,
+      reviewerId,
+      reviewerName: reviewerId === 'sub-me' ? 'Dr Me' : 'Dr Other',
+      vote: voteValue,
+      comment,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }) as SavedVote;
+  /** `data` with `change` applied to image `id` (a copy). */
+  const withImage = (data: PatientSeriesResponse, id: string, change: Partial<SeriesImage>): PatientSeriesResponse => ({
+    ...data,
+    images: data.images.map((item) => (item.id === id ? { ...item, ...change } : item)),
+  });
+  const viewport = () => screen.getByTestId('dicom-viewport');
+  const openMenu = () => fireEvent.contextMenu(viewport(), { clientX: 120, clientY: 80 });
+  const contextMenu = () => screen.queryByTestId('review-context-menu');
+  const menuTarget = () => screen.getByTestId('context-target').textContent;
+  const option = (opinion: 'Normal' | 'Abnormal' | 'Not sure') =>
+    screen.getByRole('menuitemradio', { name: new RegExp(`^${opinion}`) });
+  /** Chooses an opinion and lets the checks and the request settle. */
+  const choose = async (opinion: 'Normal' | 'Abnormal' | 'Not sure') => {
+    fireEvent.click(option(opinion));
+    await act(async () => undefined);
+    await act(async () => undefined);
+  };
+  const deferred = () => {
+    let resolve: (value?: unknown) => void = () => undefined;
+    let reject: (error: unknown) => void = () => undefined;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+  const mutations = () => mockAddVote.mock.calls.length + mockUpdateVote.mock.calls.length;
+  /** Renders the review of `data` and loads it, dwv showing `volume[shown]`. */
+  const review = async (data: PatientSeriesResponse, shown = 0) => {
+    mockCanonical = data;
+    const view = render(<SeriesImages key={data.series.id} data={data} />);
+    const volume = [...data.images].reverse().map(({ id }) => id);
+    await loadVolume(app(), data.images.map(({ id }) => id), volume, shown);
+    return view;
+  };
+
+  it.each([
+    ['Normal', 'normal'],
+    ['Abnormal', 'abnormal'],
+    ['Not sure', 'uncertain'],
+  ] as const)('%s: one request for the slice on screen, right after the load (no navigation)', async (opinion, value) => {
+    const data = series(SERIES_A, 'a', 3);
+    await review(data, 1);
+    openMenu();
+    expect(menuTarget()).toBe('Slice 2 / 3 loaded · Instance #2');
+    expect(mutations()).toBe(0);
+
+    await choose(opinion);
+
+    // The server's copy is read first (concurrent changes), then one vote.
+    expect(mockFetchSeries).toHaveBeenCalledWith({ patientId: PATIENT, seriesId: SERIES_A });
+    expect(mockAddVote).toHaveBeenCalledTimes(1);
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: value, comment: null });
+    expect(mockUpdateVote).not.toHaveBeenCalled();
+    expect(mockNotifySuccess).toHaveBeenCalledWith(
+      `Vote added: Slice 2 / 3 loaded · Instance #2 — ${opinion}`
+    );
+    expect(contextMenu()).toBeNull();
+  });
+
+  it('opening, Escape and a click outside send nothing', async () => {
+    await review(series(SERIES_A, 'a', 3));
+    expect(openMenu()).toBe(false); // the browser's own menu is replaced
+    expect(contextMenu()).not.toBeNull();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    openMenu();
+    fireEvent.click(document.querySelector('.MuiBackdrop-root') as Element);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(mockFetchSeries).not.toHaveBeenCalled();
+    expect(mutations()).toBe(0);
+  });
+
+  it('shows the own opinion apart from the reviewers\' aggregate state, and the own vote as current', async () => {
+    const base = series(SERIES_A, 'a', 3);
+    const data = withImage(base, 'a1', {
+      votes: [savedVote('a1', 'sub-me', 'abnormal', null), savedVote('a1', 'sub-other', 'normal', null)],
+      reviewState: 'CONFLICTED' as SeriesImage['reviewState'],
+      reviewStateSource: 'VOTES' as SeriesImage['reviewStateSource'],
+    });
+    await review(data, 0);
+    openMenu();
+    expect(screen.getByTestId('context-my-opinion').textContent).toBe('Your opinion: Abnormal');
+    expect(screen.getByTestId('context-aggregate').textContent).toMatch(/^All reviewers: Conflicted/);
+    expect(option('Abnormal').getAttribute('aria-checked')).toBe('true');
+    expect(option('Abnormal').getAttribute('aria-disabled')).toBe('true');
+    expect(option('Normal').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('keeps the saved comment and changes only the own vote (its id read from the server)', async () => {
+    const data = withImage(series(SERIES_A, 'a', 3), 'a1', {
+      votes: [savedVote('a1', 'sub-me', 'normal', 'saved note', 'vote-mine'), savedVote('a1', 'sub-other', 'normal', 'theirs', 'vote-theirs')],
+    });
+    await review(data, 0);
+    openMenu();
+    await choose('Abnormal');
+    expect(mockUpdateVote).toHaveBeenCalledWith({ id: 'a1', voteId: 'vote-mine', vote: 'abnormal', comment: 'saved note' });
+    expect(mockAddVote).not.toHaveBeenCalled();
+    expect(mockNotifySuccess).toHaveBeenCalledWith('Vote updated: Slice 1 / 3 loaded · Instance #1 — Abnormal');
+  });
+
+  it('another radiologist\'s vote stays theirs: a new own vote is added', async () => {
+    const data = withImage(series(SERIES_A, 'a', 3), 'a1', {
+      votes: [savedVote('a1', 'sub-other', 'abnormal', 'their note', 'vote-theirs')],
+    });
+    await review(data, 0);
+    openMenu();
+    expect(screen.getByTestId('context-my-opinion').textContent).toBe('Your opinion: not marked');
+    await choose('Normal');
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'normal', comment: null });
+    expect(mockUpdateVote).not.toHaveBeenCalled();
+  });
+
+  it('a completed review (implicit Normal) can be made explicit, as with the form', async () => {
+    const data = withImage(series(SERIES_A, 'a', 3), 'a1', {
+      implicitNormals: [{ reviewerId: 'sub-me', reviewerName: 'Dr Me', completedAt: '2026-01-03T00:00:00.000Z' }],
+    });
+    await review(data, 0);
+    openMenu();
+    expect(screen.getByTestId('context-my-opinion').textContent).toBe(
+      'Your opinion: Normal (by default: your completed review)'
+    );
+    expect(option('Normal').getAttribute('aria-disabled')).not.toBe('true');
+    await choose('Normal');
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'normal', comment: null });
+  });
+
+  it('dwv moved without its event reaching the review yet: the menu names (and votes on) dwv\'s slice', async () => {
+    const data = series(SERIES_A, 'a', 3);
+    await review(data, 0);
+    expect(header()).toBe('Review — Slice 1 / 3 loaded · Instance #1');
+    // dwv shows slice 3; its positionchange is not handled yet.
+    mockShownIndex = 2;
+    openMenu();
+    expect(menuTarget()).toBe('Slice 3 / 3 loaded · Instance #3');
+    await choose('Abnormal');
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a3', vote: 'abnormal', comment: null });
+  });
+
+  it('opened right after a positionchange: the new slice', async () => {
+    await review(series(SERIES_A, 'a', 3), 0);
+    act(() => {
+      mockShownIndex = 1;
+      app().listeners.positionchange({ dataid: '0', valid: true, data: { imageUid: sopOf('a2') } });
+      fireEvent.contextMenu(viewport(), { clientX: 10, clientY: 10 });
+    });
+    expect(menuTarget()).toBe('Slice 2 / 3 loaded · Instance #2');
+    await choose('Normal');
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: 'normal', comment: null });
+  });
+
+  it('closes on a slice change, and a change before the request is caught: nothing sent', async () => {
+    await review(series(SERIES_A, 'a', 3), 0);
+    openMenu();
+    act(() => {
+      mockShownIndex = 1;
+      app().listeners.positionchange({ dataid: '0', valid: true, data: { imageUid: sopOf('a2') } });
+    });
+    expect(contextMenu()).toBeNull();
+
+    // dwv moves after the menu opened, before its event: refused.
+    openMenu();
+    mockShownIndex = 2;
+    await choose('Abnormal');
+    expect(mutations()).toBe(0);
+    expect(mockFetchSeries).not.toHaveBeenCalled();
+    expect(mockNotifyError).toHaveBeenCalledWith(
+      // Named after its target (not the slice now on screen).
+      expect.stringMatching(/^Vote not saved \(Slice 2 \/ 3 loaded · Instance #2\): the slice on screen changed/)
+    );
+  });
+
+  it('never targets checked slices, the list order or a filter: only the slice on screen', async () => {
+    const data = series(SERIES_A, 'a', 5);
+    await review(data, 3);
+    // Several checked slices (the list shows the last slice first).
+    for (const id of ['a1', 'a2', 'a5']) {
+      fireEvent.click(within(screen.getAllByTestId('slice-row').find((row) => row.getAttribute('data-image-id') === id) as HTMLElement).getByRole('checkbox'));
+    }
+    // The list filtered down to no slice at all.
+    fireEvent.click(
+      within(screen.getByLabelText("Filter slices by all reviewers' review state")).getByRole(
+        'button',
+        { name: /^Abnormal/ }
+      )
+    );
+    openMenu();
+    expect(menuTarget()).toBe('Slice 4 / 5 loaded · Instance #4');
+    await choose('Not sure');
+    expect(mockAddVote).toHaveBeenCalledTimes(1);
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a4', vote: 'uncertain', comment: null });
+  });
+
+  it('no vote for an image that is not confirmed (no image, or not this Series\' file)', async () => {
+    const data = series(SERIES_A, 'a', 3);
+    await review(data, 0);
+    fire(app(), 'positionchange', { dataid: '0', valid: false });
+    openMenu();
+    expect(menuTarget()).toBe('No confirmed image on screen');
+    expect(screen.queryAllByRole('menuitemradio')).toHaveLength(0);
+    expect(screen.getByText('Voting is not available for this image')).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+
+    // A partial load: dwv shows a file that is no image of this Series.
+    render(<SeriesImages key="other" data={series(SERIES_B, 'b', 2)} />);
+    const other = app();
+    await waitFor(() => expect(other.loadURLs).toHaveBeenCalled());
+    mockUids = [sopOf('b1'), sopOf('x9')];
+    mockShownIndex = 1;
+    act(() => {
+      other.listeners.loadstart({ dataid: '0' });
+      other.listeners.loaditem({ dataid: '0', source: fileOf('b1'), data: { '00080018': { value: [sopOf('b1')] } } });
+      other.listeners.loaditem({ dataid: '0', source: '/api/v1/elsewhere/x9', data: { '00080018': { value: [sopOf('x9')] } } });
+      other.listeners.loadend({ dataid: '0' });
+    });
+    fireEvent.contextMenu(screen.getAllByTestId('dicom-viewport')[1], { clientX: 5, clientY: 5 });
+    expect(screen.queryAllByRole('menuitemradio')).toHaveLength(0);
+    expect(mutations()).toBe(0);
+  });
+
+  it('a stale event of a replaced load changes nothing; another Series closes the menu', async () => {
+    const a = series(SERIES_A, 'a', 3);
+    const { rerender } = await review(a, 0);
+    openMenu();
+    fire(app(), 'positionchange', { dataid: 'old', data: { imageUid: sopOf('a3') } });
+    expect(menuTarget()).toBe('Slice 1 / 3 loaded · Instance #1');
+
+    rerender(<SeriesImages key={SERIES_B} data={series(SERIES_B, 'b', 3)} />);
+    expect(contextMenu()).toBeNull();
+    expect(mutations()).toBe(0);
+  });
+
+  it('closes when the signed-in user changes', async () => {
+    const data = series(SERIES_A, 'a', 3);
+    const { rerender } = await review(data, 0);
+    openMenu();
+    mockAuth = { ...mockAuth, userId: 'sub-someone-else' };
+    rerender(<SeriesImages key={SERIES_A} data={{ ...data }} />);
+    await waitFor(() => expect(contextMenu()).toBeNull());
+    expect(mutations()).toBe(0);
+  });
+
+  it('one vote at a time: no duplicate from the menu or the form while one is saved', async () => {
+    const pending = deferred();
+    mockAddVote.mockImplementationOnce(() => ({ unwrap: () => pending.promise }));
+    await review(series(SERIES_A, 'a', 3), 0);
+    openMenu();
+    await choose('Abnormal');
+    expect(mockAddVote).toHaveBeenCalledTimes(1);
+
+    // The menu again: its choices are disabled while the vote is saved.
+    openMenu();
+    expect(option('Normal').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    // The form: refused, nothing sent.
+    fireEvent.click(voteButton() as HTMLElement);
+    await act(async () => undefined);
+    expect(mockAddVote).toHaveBeenCalledTimes(1);
+    expect(mockNotifyError).toHaveBeenCalledWith(
+      'Vote not saved (Slice 1 / 3 loaded · Instance #1): a vote on this image is already being saved'
+    );
+
+    await act(async () => pending.resolve({}));
+    expect(mockNotifySuccess).toHaveBeenCalledWith('Vote added: Slice 1 / 3 loaded · Instance #1 — Abnormal');
+  });
+
+  it('names the image it saved, even when another slice is shown when it ends', async () => {
+    const pending = deferred();
+    mockAddVote.mockImplementationOnce(() => ({ unwrap: () => pending.promise }));
+    await review(series(SERIES_A, 'a', 3), 0);
+    openMenu();
+    await choose('Not sure');
+    fire(app(), 'positionchange', { dataid: '0', data: { imageUid: sopOf('a3') } });
+    await act(async () => pending.resolve({}));
+    expect(mockNotifySuccess).toHaveBeenCalledWith('Vote added: Slice 1 / 3 loaded · Instance #1 — Not sure');
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'uncertain', comment: null });
+  });
+
+  it('never overwrites an unsaved draft: discard it explicitly, or go to the form', async () => {
+    jest.useFakeTimers();
+    try {
+      const data = withImage(series(SERIES_A, 'a', 3), 'a1', {
+        votes: [savedVote('a1', 'sub-me', 'normal', 'saved note', 'vote-mine')],
+      });
+      await review(data, 0);
+      fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'unsaved words' } });
+      openMenu();
+      expect(screen.getByTestId('context-draft')).toBeTruthy();
+      expect(screen.queryAllByRole('menuitemradio')).toHaveLength(0);
+
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Show the review form' }));
+      act(() => {
+        jest.runOnlyPendingTimers();
+      });
+      expect(contextMenu()).toBeNull();
+      expect(document.activeElement).toBe(screen.getByLabelText('Comment'));
+      expect((screen.getByLabelText('Comment') as HTMLTextAreaElement).value).toBe('unsaved words');
+
+      openMenu();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Discard the unsaved changes' }));
+      expect((screen.getByLabelText('Comment') as HTMLTextAreaElement).value).toBe('saved note');
+      expect(mutations()).toBe(0);
+      fireEvent.click(option('Abnormal'));
+    } finally {
+      jest.useRealTimers();
+    }
+    await act(async () => undefined);
+    await act(async () => undefined);
+    expect(mockUpdateVote).toHaveBeenCalledWith({ id: 'a1', voteId: 'vote-mine', vote: 'abnormal', comment: 'saved note' });
+  });
+
+  it('a vote changed meanwhile (another session) is not overwritten', async () => {
+    const data = withImage(series(SERIES_A, 'a', 3), 'a1', {
+      votes: [savedVote('a1', 'sub-me', 'normal', 'old note', 'vote-mine')],
+    });
+    await review(data, 0);
+    openMenu();
+    mockCanonical = withImage(data, 'a1', {
+      votes: [savedVote('a1', 'sub-me', 'abnormal', 'newer note', 'vote-mine')],
+    });
+    await choose('Not sure');
+    expect(mutations()).toBe(0);
+    expect(mockNotifyError).toHaveBeenCalledWith(
+      expect.stringMatching(/your vote on it changed meanwhile \(nothing was overwritten\)/)
+    );
+  });
+
+  it.each([
+    ['freeze', { status: 409, data: { message: 'Review is frozen while a dataset snapshot exists.' } }, 'Review is frozen while a dataset snapshot exists.'],
+    ['403', { status: 403, data: { message: 'Forbidden' } }, 'Forbidden'],
+    ['network', { status: 'FETCH_ERROR', error: 'TypeError: Failed to fetch' }, 'TypeError: Failed to fetch'],
+  ])('%s: reported for the image, no success', async (_, error, message) => {
+    mockAddVote.mockImplementationOnce(() => ({ unwrap: () => Promise.reject(error) }));
+    await review(series(SERIES_A, 'a', 3), 2);
+    openMenu();
+    await choose('Abnormal');
+    expect(mockAddVote).toHaveBeenCalledTimes(1);
+    expect(mockNotifySuccess).not.toHaveBeenCalled();
+    expect(mockNotifyError).toHaveBeenCalledWith(`Vote not saved (Slice 3 / 3 loaded · Instance #3): ${message}`);
+  });
+
+  it('the server cannot be read before the vote: nothing sent', async () => {
+    await review(series(SERIES_A, 'a', 3), 0);
+    mockCanonical = undefined;
+    openMenu();
+    await choose('Normal');
+    expect(mutations()).toBe(0);
+    expect(mockNotifyError).toHaveBeenCalledWith('Vote not saved (Slice 1 / 3 loaded · Instance #1): TypeError: Failed to fetch');
+  });
+
+  it('an image gone from the Series (now broken) closes the menu; a refused vote sends nothing', async () => {
+    const data = series(SERIES_A, 'a', 3);
+    const { rerender } = await review(data, 0);
+    openMenu();
+    mockCanonical = withImage(data, 'a1', { isBroken: true });
+    await choose('Abnormal');
+    expect(mutations()).toBe(0);
+    expect(mockNotifyError).toHaveBeenCalledWith(
+      expect.stringMatching(/the image is no longer part of this Series/)
+    );
+    openMenu();
+    rerender(<SeriesImages key={SERIES_A} data={withImage(data, 'a1', { isBroken: true })} />);
+    await waitFor(() => expect(contextMenu()).toBeNull());
+  });
+
+  it('works in focus mode', async () => {
+    await review(series(SERIES_A, 'a', 3), 1);
+    fireEvent.click(screen.getByRole('button', { name: 'Focus mode' }));
+    expect(screen.getByTestId('dicom-viewer').dataset.focusMode).toBe('true');
+    openMenu();
+    // The menu is rendered in body (above the viewer), not in the page under it.
+    expect(screen.getByRole('menu').closest('[inert]')).toBeNull();
+    await choose('Abnormal');
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: 'abnormal', comment: null });
+    expect(screen.getByTestId('dicom-viewer').dataset.focusMode).toBe('true');
+  });
+
+  it('from the keyboard: Shift+F10 on the focused viewport', async () => {
+    await review(series(SERIES_A, 'a', 3), 0);
+    expect(viewport().getAttribute('tabindex')).toBe('0');
+    viewport().focus();
+    fireEvent.keyDown(viewport(), { key: 'F10', shiftKey: true });
+    expect(menuTarget()).toBe('Slice 1 / 3 loaded · Instance #1');
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    fireEvent.keyDown(viewport(), { key: 'ContextMenu' });
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(mutations()).toBe(0);
+
+    // The keyboard starts on the first action (not on the information
+    // rows), arrows move between actions and Enter votes.
+    await waitFor(() => expect(document.activeElement).toBe(option('Normal')));
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(option('Abnormal'));
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Enter' });
+    fireEvent.click(document.activeElement as Element); // what Enter does in a browser
+    await act(async () => undefined);
+    await act(async () => undefined);
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'abnormal', comment: null });
+  });
+
+  it('from the keyboard, the own vote (disabled) is skipped: focus starts on the next action', async () => {
+    const data = withImage(series(SERIES_A, 'a', 3), 'a1', {
+      votes: [savedVote('a1', 'sub-me', 'normal', null)],
+    });
+    await review(data, 0);
+    viewport().focus();
+    fireEvent.keyDown(viewport(), { key: 'F10', shiftKey: true });
+    await waitFor(() => expect(document.activeElement).toBe(option('Abnormal')));
+  });
+
+  it.each([
+    ['a user without Doctor or Admin', { isDoctor: false, isAdmin: false }],
+    ['signed out', { userId: undefined, isDoctor: false, isAdmin: false }],
+  ])('%s: no menu (the browser\'s own), no right-button capture, no request', async (_, auth) => {
+    mockAuth = { ...mockAuth, ...auth };
+    await review(series(SERIES_A, 'a', 3), 0);
+    expect(openMenu()).toBe(true); // not prevented
+    expect(contextMenu()).toBeNull();
+    expect(viewport().getAttribute('tabindex')).toBeNull();
+    expect(mockFetchSeries).not.toHaveBeenCalled();
+    expect(mutations()).toBe(0);
+  });
+
+  it('Admin may vote too (the existing role policy)', async () => {
+    mockAuth = { ...mockAuth, isDoctor: false, isAdmin: true, roles: ['admin'] };
+    await review(series(SERIES_A, 'a', 3), 0);
+    openMenu();
+    await choose('Normal');
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'normal', comment: null });
+  });
+
+  it('a large Series: the vote goes to the slice dwv shows (320 slices)', async () => {
+    const data = series(SERIES_A, 'a', 320);
+    await review(data, 0);
+    /** dwv shows slice `shown` and reports it. */
+    const show = (shown: number) =>
+      act(() => {
+        mockShownIndex = shown;
+        app().listeners.positionchange({ dataid: '0', valid: true, data: { imageUid: sopOf(`a${shown + 1}`) } });
+      });
+    for (const shown of [0, 159, 318, 47]) {
+      show(shown);
+      openMenu();
+      expect(menuTarget()).toBe(`Slice ${shown + 1} / 320 loaded · Instance #${shown + 1}`);
+      await choose('Abnormal');
+      expect(mockAddVote).toHaveBeenLastCalledWith({ id: `a${shown + 1}`, vote: 'abnormal', comment: null });
+    }
+    expect(mockAddVote).toHaveBeenCalledTimes(4);
   });
 });

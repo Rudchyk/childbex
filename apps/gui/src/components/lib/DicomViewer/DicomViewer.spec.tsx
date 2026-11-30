@@ -5,7 +5,7 @@
  * ratio. dwv itself (canvas rendering) is replaced by a fake App.
  */
 import { ReactNode, useState } from 'react';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DicomViewer, type DicomViewerSidebarRenderProps } from './DicomViewer';
 
 const mockLoadURLs = jest.fn();
@@ -2216,5 +2216,180 @@ describe('DicomViewer', () => {
       render(<DicomViewer list={urls} toolbar={<div data-testid="custom-actions" />} />);
       expect(screen.getByTestId('viewer-tools').contains(screen.getByTestId('custom-actions'))).toBe(true);
     });
+  });
+});
+
+/**
+ * Issue #70: the shared viewer's optional context actions. It knows nothing
+ * of what they do; it resolves the slice on screen from dwv itself, takes
+ * the right button from dwv's tools only when they are given, and keeps the
+ * browser's own menu (and dwv's behaviour) otherwise, e.g. on public /dwv.
+ */
+describe('DicomViewer context actions (Issue #70)', () => {
+  const sources = ['/files/0', '/files/1', '/files/2'];
+  /** Three slices (slice i = source i), dwv showing `shown`. */
+  const loadThree = (shown = 0) => {
+    mockImage = mockImageWithSlices(3);
+    mockShownIndex = shown;
+    act(() => {
+      mockListeners.loadstart({ dataid: '0' });
+      sources.forEach((source, i) =>
+        mockListeners.loaditem({ source, data: sopUid(`uid-${i}`), dataid: '0' })
+      );
+      mockListeners.loadend({ dataid: '0' });
+    });
+    runFrames();
+  };
+  type Request = {
+    anchorPosition: { top: number; left: number };
+    slice: unknown;
+    getShownSlice: () => unknown;
+    onClose: () => void;
+  };
+  let requests: Request[] = [];
+  const renderActions = (props: Request) => {
+    requests.push(props);
+    return (
+      <div data-testid="context-actions">
+        <button type="button" onClick={props.onClose}>
+          Close
+        </button>
+      </div>
+    );
+  };
+  const viewport = () => screen.getByTestId('dicom-viewport');
+  const layerGroup = () => document.getElementById('layerGroup0') as HTMLElement;
+  /** A pointer event on dwv's layer container (what dwv listens to). */
+  const press = (type: string, button: number) =>
+    layerGroup().dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button }));
+
+  beforeEach(() => {
+    requests = [];
+  });
+
+  it("public viewer (no actions): the browser's own menu, and dwv still gets every button", () => {
+    render(<DicomViewer isClean />);
+    const dwvListener = jest.fn();
+    layerGroup().addEventListener('mousedown', dwvListener);
+    expect(fireEvent.contextMenu(viewport(), { clientX: 10, clientY: 10 })).toBe(true);
+    expect(viewport().getAttribute('tabindex')).toBeNull();
+    expect(viewport().getAttribute('aria-haspopup')).toBeNull();
+    press('mousedown', 2);
+    press('mousedown', 0);
+    expect(dwvListener).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(viewport(), { key: 'F10', shiftKey: true });
+    expect(screen.queryByTestId('context-actions')).toBeNull();
+  });
+
+  it('with actions: the right button never reaches dwv (nor Konva); the left one does', () => {
+    render(<DicomViewer list={sources} renderContextActions={renderActions} />);
+    const dwvListener = jest.fn();
+    for (const type of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'dblclick', 'click', 'auxclick']) {
+      layerGroup().addEventListener(type, dwvListener);
+      press(type, 2);
+    }
+    expect(dwvListener).not.toHaveBeenCalled();
+    press('mousedown', 0);
+    press('mouseup', 0);
+    expect(dwvListener).toHaveBeenCalledTimes(2);
+  });
+
+  it('a right click asks for the actions with the slice dwv shows (read from dwv, not state)', () => {
+    render(<DicomViewer list={sources} renderContextActions={renderActions} />);
+    loadThree(1);
+    // dwv moved; its event has not come (yet).
+    mockShownIndex = 2;
+    expect(fireEvent.contextMenu(viewport(), { clientX: 40, clientY: 30 })).toBe(false);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].anchorPosition).toEqual({ top: 30, left: 40 });
+    expect(requests[0].slice).toEqual({ imageUid: 'uid-2', source: '/files/2', index: 2, loadedCount: 3 });
+    // Read again before acting: what dwv shows then.
+    mockShownIndex = 0;
+    expect(requests[0].getShownSlice()).toEqual({ imageUid: 'uid-0', source: '/files/0', index: 0, loadedCount: 3 });
+  });
+
+  it('no slice while nothing is loaded, dwv shows no image, or the UID was not reported by this load', () => {
+    render(<DicomViewer list={sources} renderContextActions={renderActions} />);
+    fireEvent.contextMenu(viewport(), { clientX: 1, clientY: 1 });
+    expect(requests.at(-1)?.slice).toBeNull();
+
+    loadThree(0);
+    act(() => mockListeners.positionchange({ dataid: '0', valid: false }));
+    fireEvent.contextMenu(viewport(), { clientX: 1, clientY: 1 });
+    expect(requests.at(-1)?.slice).toBeNull();
+
+    act(() => mockListeners.positionchange({ dataid: '0', valid: true, data: { imageUid: 'uid-1' } }));
+    mockShownIndex = 1;
+    mockImage = mockImageWithUids(['uid-0', 'uid-unknown', 'uid-2']);
+    fireEvent.contextMenu(viewport(), { clientX: 1, clientY: 1 });
+    expect(requests.at(-1)?.slice).toBeNull();
+  });
+
+  it('stays open while the requested slice is on screen; closes on another slice', () => {
+    render(<DicomViewer list={sources} renderContextActions={renderActions} />);
+    loadThree(0);
+    mockShownIndex = 1;
+    fireEvent.contextMenu(viewport(), { clientX: 1, clientY: 1 });
+    // dwv's event for the requested slice itself (handled late): kept.
+    act(() => mockListeners.positionchange({ dataid: '0', valid: true, data: { imageUid: 'uid-1' } }));
+    expect(screen.getByTestId('context-actions')).toBeTruthy();
+    // A stale event of a replaced load: kept.
+    act(() => mockListeners.positionchange({ dataid: 'old', valid: true, data: { imageUid: 'uid-2' } }));
+    expect(screen.getByTestId('context-actions')).toBeTruthy();
+    act(() => mockListeners.positionchange({ dataid: '0', valid: true, data: { imageUid: 'uid-2' } }));
+    expect(screen.queryByTestId('context-actions')).toBeNull();
+
+    mockShownIndex = 2;
+    fireEvent.contextMenu(viewport(), { clientX: 1, clientY: 1 });
+    expect(screen.getByTestId('context-actions')).toBeTruthy();
+    act(() => mockListeners.positionchange({ dataid: '0', valid: false }));
+    expect(screen.queryByTestId('context-actions')).toBeNull();
+  });
+
+  it('closes on its own onClose and with the load (Clean)', () => {
+    render(<DicomViewer isClean renderContextActions={renderActions} />);
+    act(() => {
+      mockDropboxProps?.onLoadFiles([new File([new Uint8Array(4)], 'IM1')]);
+    });
+    loadThree(0);
+    fireEvent.contextMenu(viewport(), { clientX: 1, clientY: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('context-actions')).toBeNull();
+    fireEvent.contextMenu(viewport(), { clientX: 1, clientY: 1 });
+    expect(screen.getByTestId('context-actions')).toBeTruthy();
+    act(() => mockToolsProps?.onClean?.());
+    expect(screen.queryByTestId('context-actions')).toBeNull();
+  });
+
+  it("keys pressed in the actions never reach dwv's tools (they listen on the window)", () => {
+    render(<DicomViewer list={sources} renderContextActions={renderActions} />);
+    loadThree(0);
+    fireEvent.contextMenu(viewport(), { clientX: 1, clientY: 1 });
+    const dwvKeys = jest.fn();
+    window.addEventListener('keydown', dwvKeys);
+    try {
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Close' }), { key: 'Delete' });
+      expect(dwvKeys).not.toHaveBeenCalled();
+      // Elsewhere, dwv still gets them.
+      fireEvent.keyDown(document.body, { key: 'Delete' });
+      expect(dwvKeys).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('keydown', dwvKeys);
+    }
+  });
+
+  it('from the keyboard: Shift+F10 or the Menu key on the focusable viewport', () => {
+    render(<DicomViewer list={sources} renderContextActions={renderActions} />);
+    loadThree(0);
+    expect(viewport().getAttribute('tabindex')).toBe('0');
+    expect(viewport().getAttribute('aria-haspopup')).toBe('menu');
+    fireEvent.keyDown(viewport(), { key: 'F10', shiftKey: true });
+    fireEvent.keyDown(viewport(), { key: 'ContextMenu' });
+    fireEvent.keyDown(viewport(), { key: 'F10' });
+    expect(requests).toHaveLength(2);
+    expect(requests[0].slice).toEqual({ imageUid: 'uid-0', source: '/files/0', index: 0, loadedCount: 3 });
+    // A keyboard-made contextmenu event (no pointer position).
+    fireEvent.contextMenu(viewport(), { clientX: 0, clientY: 0 });
+    expect(requests).toHaveLength(3);
   });
 });
