@@ -403,6 +403,83 @@ other reviewers' votes and existing comments untouched; 400
 `GET /review/freeze`, `POST /review/freeze` `{reason}` and
 `POST /review/unfreeze` (`dashboard:admin`).
 
+### Vote revisions: optimistic concurrency (issue #76)
+
+A stale request never overwrites a newer vote or comment of the same
+reviewer (another tab, device or session).
+`patient_image_review_votes.revision` (migration
+`202611300000-review-vote-revision`): 1 when a vote is cast, +1 on every
+change of its value or comment, by every writer (single, update, bulk); a
+no-op (same value and comment) changes nothing. Never reused: a vote changed
+and changed back has a newer revision (no ABA). Timestamps are not used.
+The Series endpoint returns it with every vote (`votes[].revision`).
+
+Every vote write names the reviewer's own vote **as seen** (`expected`):
+
+- `POST /patients/images/:id/review-votes`
+  `{vote, comment, expected: {voteId: null, revision: null}}` casts a vote
+  (no own vote may exist), or with `expected: {voteId, revision}` changes
+  that own vote at that revision;
+- `PATCH .../review-votes/:voteId` `{vote, comment, expected: {voteId,
+  revision}}` (`voteId` must be the URL's);
+- bulk `{imageIds, vote, expected: [{imageId, voteId, revision}, ...]}`:
+  exactly one entry per selected image.
+
+The comparison runs in the write's transaction, after the freeze guard and
+under the image row locks (bulk: all selected rows, in id order), before any
+write, history event or cache recomputation. Any other state (a newer
+revision, an own vote where none was expected or none where one was, another
+vote id) is **409 `VOTE_CONFLICT`**, distinct from `REVIEW_LOCKED` /
+`REVIEW_FROZEN`; nothing changes, and a bulk vote changes no image at all. The
+response carries only `{message, code}` (no stored vote, nothing of other
+reviewers). Missing `expected` (or `null`): **428
+`VOTE_PRECONDITION_REQUIRED`**; malformed (`voteId` without a revision, a
+revision < 1, not a UUID, a PATCH naming another vote, a bulk list not naming
+each selected image exactly once): **400 `INVALID_VOTE_PRECONDITION`** or 400
+invalid request. There is no write path without a precondition (no fallback
+for old clients). A frozen review answers `REVIEW_FROZEN` first. Other
+reviewers' votes never conflict. Complete review writes no vote and changes
+no revision. Dataset snapshots do not store revisions; finalized snapshots
+are unchanged.
+
+The GUI sends the version the reviewer actually saw: the form, the version
+its unsaved input is based on (kept when a refetch brings another one); the
+context menu, the version at opening (its fresh read only detects a change,
+never replaces it); a bulk vote, the versions the list showed at the click.
+On `VOTE_CONFLICT` it keeps the draft, reads the Series again and shows the
+current vote; the reviewer applies their changes to it or discards them
+explicitly. Nothing is retried automatically.
+
+**Compatibility.** An old GUI (no `expected`) gets 428 on every vote write
+from the new backend (fails closed: nothing is written). The new GUI against
+an old backend would be **unsafe**: the old single-vote body schema accepts
+and ignores `expected` (unguarded write), and the old bulk schema rejects it
+(400). So the old backend must never serve the new GUI.
+
+**Deployment order** (owner-controlled; no migration is run on development or
+production by agents):
+
+1. `POST /review/freeze {reason}` (no vote is written during the change; reads
+   continue).
+2. Run the migration (`nx run be:migrate`), deploy the new backend (it refuses
+   to start while a migration is pending), then the new GUI.
+3. Users reload (a GUI loaded before the deployment cannot vote: 428).
+4. `POST /review/unfreeze`.
+
+**Rollback.** Freeze; roll back the GUI and the backend **together** (never
+the backend alone: see above); `nx run be:migrate-down` drops only the
+column (votes, comments and history stay; the previous backend neither reads
+nor writes it; keeping the column is also harmless to it); unfreeze. Before
+deploying the new backend again after any period in which an older backend
+wrote votes, run once
+`UPDATE patient_image_review_votes SET revision = revision + 1` (the
+column must exist): every version a client read before is then stale, so
+nothing read before that period can match a vote changed during it. Then
+freeze, deploy as above, unfreeze. Re-applying the migration after
+`migrate-down` starts every vote at revision 1 again: run the same
+`UPDATE` right after it (still frozen, before the new backend serves
+anyone), so a revision 1 read before the rollback can never match.
+
 ### Rollout: `audit review-state` / `backfill review-state`
 
 Three migrations: `202609302000-review-status-uncertain` (enum value, no data

@@ -186,22 +186,55 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
   };
 
   const reviewer = (name: string) => ({ id: `sub-${name}`, name: `Reviewer ${name}` });
+  // Votes as a client that has just read the Series: every write names the
+  // reviewer's own vote as stored now (optimistic concurrency, issue #76).
+  const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const seenOwnVote = async (imageId: string, reviewerId: string) => {
+    const [own] = UUID_PATTERN.test(imageId)
+      ? await sequelize.query<{ id: string; revision: number }>(
+          `SELECT id, revision FROM patient_image_review_votes
+           WHERE "patientImageId" = $1 AND "reviewerId" = $2`,
+          { bind: [imageId, reviewerId], type: QueryTypes.SELECT }
+        )
+      : [];
+    return own ? { voteId: own.id, revision: own.revision } : { voteId: null, revision: null };
+  };
+  const seenOwnVotes = (imageIds: readonly string[], reviewerId: string) =>
+    Promise.all(
+      [...new Set(imageIds)].map(async (imageId) => ({
+        imageId,
+        ...(await seenOwnVote(imageId, reviewerId)),
+      }))
+    );
+  const castVote = async (
+    imageId: string,
+    who: { id: string; name: string },
+    input: { vote: Vote; comment?: string | null }
+  ) => review.castVote(imageId, who, { ...input, expected: await seenOwnVote(imageId, who.id) });
+  const castBulkVote = async (
+    patientId: string,
+    seriesId: string,
+    who: { id: string; name: string },
+    imageIds: string[],
+    value: Vote
+  ) =>
+    review.castBulkVote(patientId, seriesId, who, imageIds, value, await seenOwnVotes(imageIds, who.id));
 
   const applyState = async ({ n, state, patient, series }: ImageSpec) => {
     const image = imageId(n);
     switch (state) {
       case 'NORMAL_VOTE':
-        return review.castVote(image, reviewer('a'), { vote: Vote.NORMAL });
+        return castVote(image, reviewer('a'), { vote: Vote.NORMAL });
       case 'ABNORMAL_VOTE':
-        return review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL });
+        return castVote(image, reviewer('a'), { vote: Vote.ABNORMAL });
       case 'RESOLVED_ABNORMAL':
-        await review.castVote(image, reviewer('a'), { vote: Vote.NORMAL });
+        await castVote(image, reviewer('a'), { vote: Vote.NORMAL });
         return review.setResolution(image, ADMIN, { label: ReviewResolutionLabel.ABNORMAL });
       case 'UNCERTAIN':
-        return review.castVote(image, reviewer('a'), { vote: Vote.UNCERTAIN });
+        return castVote(image, reviewer('a'), { vote: Vote.UNCERTAIN });
       case 'CONFLICTED':
-        await review.castVote(image, reviewer('a'), { vote: Vote.NORMAL });
-        return review.castVote(image, reviewer('b'), { vote: Vote.ABNORMAL });
+        await castVote(image, reviewer('a'), { vote: Vote.NORMAL });
+        return castVote(image, reviewer('b'), { vote: Vote.ABNORMAL });
       case 'FINISH': {
         const s = seriesId(series ?? patient);
         const ids = images.filter((i) => (i.series ?? i.patient) === (series ?? patient) && !i.broken).map((i) => imageId(i.n));
@@ -332,7 +365,7 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
     ]);
     // Neither frozen nor locked afterwards.
     expect(await review.getReviewFreezeState()).toMatchObject({ frozen: false });
-    await review.castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL });
+    await castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL });
   });
 
   it('re-hashes every included file: same-size modified bytes are excluded (FILE_HASH_MISMATCH)', async () => {
@@ -480,12 +513,24 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
     const before = await membership(snapshot.id);
     await review.unfreezeReview(ADMIN);
 
-    await review.castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL }); // now CONFLICTED
+    await castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL }); // now CONFLICTED
     await review.setResolution(imageId(6), ADMIN, { label: ReviewResolutionLabel.NORMAL });
     await review.removeResolution(imageId(9), ADMIN);
     await addImage({ n: 40, patient: 1, state: 'NORMAL_VOTE' }); // a new image in an included series
-    await review.castVote(imageId(40), reviewer('a'), { vote: Vote.NORMAL });
+    await castVote(imageId(40), reviewer('a'), { vote: Vote.NORMAL });
     await sequelize.query(`UPDATE patients SET "deletedAt" = now() WHERE id = $1`, { bind: [patientId(3)] });
+    // A captured vote changed later is a new revision of it (issue #76).
+    const [captured] = await sequelize.query<{ revision: number }>(
+      `SELECT revision FROM patient_image_review_votes WHERE "patientImageId" = $1 AND "reviewerId" = 'sub-a'`,
+      { bind: [imageId(1)], type: QueryTypes.SELECT }
+    );
+    await castVote(imageId(1), reviewer('a'), { vote: Vote.UNCERTAIN, comment: 'changed after the snapshot' });
+    expect(
+      await sequelize.query(
+        `SELECT revision FROM patient_image_review_votes WHERE "patientImageId" = $1 AND "reviewerId" = 'sub-a'`,
+        { bind: [imageId(1)], type: QueryTypes.SELECT }
+      )
+    ).toEqual([{ revision: captured.revision + 1 }]);
 
     expect(await membership(snapshot.id)).toEqual(before);
   });
@@ -559,7 +604,7 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
 
   it('while frozen a review mutation is refused outright', async () => {
     await review.freezeReview(ADMIN, 'dataset');
-    await expect(review.castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL })).rejects.toMatchObject({
+    await expect(castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL })).rejects.toMatchObject({
       code: 'REVIEW_FROZEN',
     });
   });
@@ -571,9 +616,9 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
     await pause.reached.opened; // capture point: exclusive lock held
 
     const locked = { code: 'REVIEW_LOCKED', status: 409 };
-    await expect(review.castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL })).rejects.toMatchObject(locked);
+    await expect(castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL })).rejects.toMatchObject(locked);
     await expect(
-      review.castBulkVote(patientId(1), seriesId(1), reviewer('z'), [imageId(2), imageId(3)], Vote.ABNORMAL)
+      castBulkVote(patientId(1), seriesId(1), reviewer('z'), [imageId(2), imageId(3)], Vote.ABNORMAL)
     ).rejects.toMatchObject(locked);
     await expect(
       review.completeSeriesReview(patientId(6), seriesId(6), reviewer('z'), [imageId(15), imageId(16)])
@@ -588,7 +633,7 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
     pause.restore();
 
     // Released immediately after the snapshot was captured.
-    await review.castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL });
+    await castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL });
     expect(await rows(`SELECT "reviewState" FROM patients_images WHERE id = $1`, [imageId(1)])).toEqual([
       { reviewState: 'CONFLICTED' },
     ]);
@@ -604,10 +649,10 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
     const finalizing = snapshots.finalizeSnapshot(snapshot.id, ADMIN);
     await pause.reached.opened;
 
-    const accepted = review.castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL });
+    const accepted = castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL });
     expect(await settlesWithin(accepted, 5000)).toBe(true);
     await accepted;
-    await review.castBulkVote(patientId(6), seriesId(6), reviewer('z'), [imageId(15)], Vote.UNCERTAIN);
+    await castBulkVote(patientId(6), seriesId(6), reviewer('z'), [imageId(15)], Vote.UNCERTAIN);
 
     pause.release.open();
     await expect(finalizing).resolves.toMatchObject({ status: 'FINALIZED', totalImages: 16 });
@@ -647,7 +692,7 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
     const finalizing = snapshots.finalizeSnapshot(snapshot.id, ADMIN);
     expect(await settlesWithin(finalizing, 1500)).toBe(false); // waits for the mutation
     // While the capture waits, new label mutations are refused (no starvation).
-    await expect(review.castVote(imageId(2), reviewer('z'), { vote: Vote.ABNORMAL })).rejects.toMatchObject({
+    await expect(castVote(imageId(2), reviewer('z'), { vote: Vote.ABNORMAL })).rejects.toMatchObject({
       code: 'REVIEW_LOCKED',
     });
 
@@ -673,7 +718,7 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
     expect(await count('dataset_snapshot_exclusions')).toBe(0);
     expect(await count('review_freezes')).toBe(0);
     // Not locked: a vote goes through at once.
-    await review.castVote(imageId(2), reviewer('z'), { vote: Vote.NORMAL });
+    await castVote(imageId(2), reviewer('z'), { vote: Vote.NORMAL });
 
     await expect(snapshots.finalizeSnapshot(snapshot.id, ADMIN)).resolves.toMatchObject({ status: 'FINALIZED' });
   });
@@ -723,7 +768,7 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
       await captureAwaitsReviewLock();
       // While the capture waits, a new label mutation is refused at once (not queued).
       const refused = Date.now();
-      await expect(review.castVote(imageId(2), reviewer('z'), { vote: Vote.ABNORMAL })).rejects.toMatchObject({
+      await expect(castVote(imageId(2), reviewer('z'), { vote: Vote.ABNORMAL })).rejects.toMatchObject({
         code: 'REVIEW_LOCKED',
       });
       const refusalMs = Date.now() - refused;
@@ -744,7 +789,7 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
       expect(await count('dataset_snapshot_items')).toBe(0);
       expect(await count('review_freezes')).toBe(0);
       expect(await reviewFreezeLocks('true')).toEqual([{ mode: 'ShareLock', granted: true }]);
-      const vote = review.castVote(imageId(2), reviewer('z'), { vote: Vote.NORMAL });
+      const vote = castVote(imageId(2), reviewer('z'), { vote: Vote.NORMAL });
       expect(await settlesWithin(vote, 1000)).toBe(true);
       await vote;
     } finally {
@@ -772,7 +817,7 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
     // Observed, not guaranteed: no upper bound is asserted.
     expect(captureMs).toBeGreaterThanOrEqual(0);
     expect(captureMs).toBeLessThanOrEqual(totalMs);
-    const vote = review.castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL });
+    const vote = castVote(imageId(1), reviewer('z'), { vote: Vote.ABNORMAL });
     expect(await settlesWithin(vote, 1000)).toBe(true);
     await vote;
     console.info(
@@ -783,7 +828,7 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
 
   it('provenance: conflicts are excluded with both opinions recorded, never turned into a clean label', async () => {
     // Case A: f completed patient 2's series (implicit NORMAL); b marks image 4 ABNORMAL.
-    await review.castVote(imageId(4), reviewer('b'), { vote: Vote.ABNORMAL });
+    await castVote(imageId(4), reviewer('b'), { vote: Vote.ABNORMAL });
     const snapshot = await draft(SEED);
     await snapshots.finalizeSnapshot(snapshot.id, ADMIN);
     const exclusion = async (n: number) =>

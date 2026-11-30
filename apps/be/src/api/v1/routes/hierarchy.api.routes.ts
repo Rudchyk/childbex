@@ -23,7 +23,11 @@ import {
   getNotFoundError,
   readJsonBody,
 } from '../lib/helpers';
-import { getAuthorizedReviewer, runReviewAction } from '../lib/review.helpers';
+import {
+  getAuthorizedReviewer,
+  requireVotePrecondition,
+  runReviewAction,
+} from '../lib/review.helpers';
 import {
   getPatientSeries,
   getPatientStudies,
@@ -142,7 +146,7 @@ router
   // The current reviewer's vote on many images of a series
   .route({
     description:
-      "Set the current reviewer's own vote on many images of a Series in one transaction (all or nothing; other reviewers' votes are untouched; repeating is a no-op). Every id must be a non-broken image of this Series of this patient (400 IMAGES_NOT_IN_SERIES / IMAGES_NOT_REVIEWABLE / INVALID_IMAGE_IDS); 404 for another patient's or an unknown Series; 409 REVIEW_LOCKED while a dataset snapshot is captured (retry), 409 REVIEW_FROZEN while frozen.",
+      "Set the current reviewer's own vote on many images of a Series in one transaction (all or nothing; other reviewers' votes are untouched; repeating is a no-op). Every id must be a non-broken image of this Series of this patient (400 IMAGES_NOT_IN_SERIES / IMAGES_NOT_REVIEWABLE / INVALID_IMAGE_IDS); 404 for another patient's or an unknown Series; 409 REVIEW_LOCKED while a dataset snapshot is captured (retry), 409 REVIEW_FROZEN while frozen. expected names the reviewer's own vote on each selected image as seen (id and revision, or both null); if any differs, 409 VOTE_CONFLICT and nothing is changed on any image; 428 VOTE_PRECONDITION_REQUIRED without expected; 400 INVALID_VOTE_PRECONDITION when it does not name each selected image exactly once.",
     method: 'POST',
     path: apiRoutes.patientSeriesReviewVotes,
     tags,
@@ -162,12 +166,13 @@ router
       const { patientId, seriesId } = request.params;
       const reviewer = getAuthorizedReviewer(ctx as Ctx);
       const body = await readJsonBody(request);
+      requireVotePrecondition(body);
       if (!Value.Check(BulkReviewVoteRequestBodySchema, body)) {
         throw getInvalidRequestError();
       }
       return Response.json(
         await runReviewAction(() =>
-          castBulkVote(patientId, seriesId, reviewer, body.imageIds, body.vote)
+          castBulkVote(patientId, seriesId, reviewer, body.imageIds, body.vote, body.expected)
         )
       );
     },

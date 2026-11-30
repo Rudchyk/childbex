@@ -70,9 +70,14 @@ export type ReviewErrorCode =
   | 'SERIES_NOT_FULLY_REVIEWABLE'
   | 'SERIES_CHANGED'
   | 'NO_ACTIVE_RESOLUTION'
-  | 'NOTHING_TO_UPDATE';
+  | 'NOTHING_TO_UPDATE'
+  | 'VOTE_CONFLICT'
+  | 'VOTE_PRECONDITION_REQUIRED'
+  | 'INVALID_VOTE_PRECONDITION';
 
-const errorStatus: Record<ReviewErrorCode, 400 | 404 | 409> = {
+type ReviewErrorStatus = 400 | 404 | 409 | 428;
+
+const errorStatus: Record<ReviewErrorCode, ReviewErrorStatus> = {
   REVIEW_FROZEN: 409,
   REVIEW_LOCKED: 409,
   INVALID_IMAGE_IDS: 400,
@@ -87,10 +92,15 @@ const errorStatus: Record<ReviewErrorCode, 400 | 404 | 409> = {
   SERIES_CHANGED: 409,
   NO_ACTIVE_RESOLUTION: 404,
   NOTHING_TO_UPDATE: 400,
+  // The reviewer's own vote is not the version they saw: nothing changed.
+  VOTE_CONFLICT: 409,
+  // A vote write without the version the reviewer saw (e.g. an old client).
+  VOTE_PRECONDITION_REQUIRED: 428,
+  INVALID_VOTE_PRECONDITION: 400,
 };
 
 export class ReviewError extends Error {
-  readonly status: 400 | 404 | 409;
+  readonly status: ReviewErrorStatus;
 
   constructor(readonly code: ReviewErrorCode, message: string) {
     super(message);
@@ -282,11 +292,70 @@ const lockImage = async (imageId: string, transaction: Transaction) => {
 };
 
 // --- Votes -----------------------------------------------------------------
+//
+// Optimistic concurrency (issue #76): every vote write names the reviewer's
+// own vote as they saw it (`expected`: none, or a vote id and its revision).
+// It is compared with the stored own vote under the image row lock, in the
+// same transaction, before anything is written: any other state refuses the
+// write (409 VOTE_CONFLICT) with no vote, history or cache change. Every
+// actual change of a vote's value or comment increments its revision, so a
+// stale request never overwrites a newer vote or comment, also after a
+// change and its reversal (ABA). There is no write path without `expected`.
+
+/** The reviewer's own vote as seen: none (both null), or a vote id and revision. */
+export interface VotePrecondition {
+  voteId: string | null;
+  revision: number | null;
+}
 
 export interface VoteInput {
   vote: PatientImageReviewVoteTypes;
   comment?: string | null;
+  /** Required (428 VOTE_PRECONDITION_REQUIRED when missing). */
+  expected?: VotePrecondition | null;
 }
+
+/** Checks the form of a precondition (before any lock is taken). */
+const checkPrecondition = (expected: VotePrecondition | null | undefined): VotePrecondition => {
+  if (expected === undefined || expected === null) {
+    throw new ReviewError(
+      'VOTE_PRECONDITION_REQUIRED',
+      'The vote you saw is required (expected); reload the series and vote again.'
+    );
+  }
+  const { voteId, revision } = expected;
+  const none = voteId === null && revision === null;
+  const seen =
+    typeof voteId === 'string' &&
+    UUID.test(voteId) &&
+    typeof revision === 'number' &&
+    Number.isInteger(revision) &&
+    revision >= 1;
+  if (!none && !seen) {
+    throw new ReviewError(
+      'INVALID_VOTE_PRECONDITION',
+      'expected must be { voteId: null, revision: null } or a vote id and its revision.'
+    );
+  }
+  return { voteId, revision };
+};
+
+/** Whether the stored own vote (or its absence) is the version that was seen. */
+const isExpected = (
+  stored: Pick<PatientImageReviewVote, 'id' | 'revision'> | null | undefined,
+  expected: VotePrecondition
+) =>
+  expected.voteId === null
+    ? !stored
+    : !!stored && stored.id === expected.voteId && stored.revision === expected.revision;
+
+const voteConflict = (images = 1) =>
+  new ReviewError(
+    'VOTE_CONFLICT',
+    images > 1
+      ? `Your vote on ${images} of the selected images changed since you saw it; nothing was saved. Reload the series and vote again.`
+      : 'Your vote on this image changed since you saw it; nothing was saved. Reload the series and vote again.'
+  );
 
 const changeVote = async (
   existing: PatientImageReviewVote,
@@ -310,7 +379,7 @@ const changeVote = async (
     { transaction }
   );
   await existing.update(
-    { vote, comment, reviewerName: reviewer.name },
+    { vote, comment, reviewerName: reviewer.name, revision: existing.revision + 1 },
     { transaction }
   );
   await recomputeReviewCaches([existing.patientImageId], transaction);
@@ -318,16 +387,19 @@ const changeVote = async (
 };
 
 /**
- * Casts the reviewer's vote on an image, or changes it (one vote per
- * reviewer and image; repeating the same vote changes nothing).
+ * Casts the reviewer's vote on an image (`expected` none), or changes it
+ * (`expected` that vote and revision). One vote per reviewer and image; the
+ * same value and comment again changes nothing (no history, same revision).
  */
-export const castVote = (imageId: string, reviewer: Reviewer, input: VoteInput) =>
-  reviewMutation(async (transaction) => {
+export const castVote = async (imageId: string, reviewer: Reviewer, input: VoteInput) => {
+  const expected = checkPrecondition(input.expected);
+  return reviewMutation(async (transaction) => {
     await lockImage(imageId, transaction);
     const existing = await PatientImageReviewVote.findOne({
       where: { patientImageId: imageId, reviewerId: reviewer.id },
       transaction,
     });
+    if (!isExpected(existing, expected)) throw voteConflict();
     if (existing) {
       await changeVote(existing, reviewer, input, transaction);
       return existing;
@@ -360,18 +432,31 @@ export const castVote = (imageId: string, reviewer: Reviewer, input: VoteInput) 
     await recomputeReviewCaches([imageId], transaction);
     return vote;
   });
+};
 
 /**
  * Changes a vote: only the reviewer's own vote on that image (any other
- * vote, of another reviewer or another image, is "not found").
+ * vote, of another reviewer or another image, is "not found"), and only at
+ * the revision that was seen (`expected`, naming this vote).
  */
-export const changeOwnVote = (
+export const changeOwnVote = async (
   imageId: string,
   voteId: string,
   reviewer: Reviewer,
   input: VoteInput
-) =>
-  reviewMutation(async (transaction) => {
+) => {
+  // A vote id that cannot exist is "not found", as before preconditions.
+  if (!UUID.test(voteId)) {
+    throw new ReviewError('VOTE_NOT_FOUND', 'The vote does not exist.');
+  }
+  const expected = checkPrecondition(input.expected);
+  if (expected.voteId !== voteId) {
+    throw new ReviewError(
+      'INVALID_VOTE_PRECONDITION',
+      'expected must name the vote being changed and its revision.'
+    );
+  }
+  return reviewMutation(async (transaction) => {
     await lockImage(imageId, transaction);
     const existing = UUID.test(voteId)
       ? await PatientImageReviewVote.findOne({
@@ -386,11 +471,13 @@ export const changeOwnVote = (
     if (!existing) {
       throw new ReviewError('VOTE_NOT_FOUND', 'The vote does not exist.');
     }
+    if (!isExpected(existing, expected)) throw voteConflict();
     if (!(await changeVote(existing, reviewer, input, transaction))) {
       throw new ReviewError('NOTHING_TO_UPDATE', 'Nothing to update.');
     }
     return existing;
   });
+};
 
 // --- Resolutions -----------------------------------------------------------
 
@@ -502,21 +589,58 @@ const lockSeriesImages = async (
  * reviewers' votes are never read for writing. Repeating the same vote
  * changes nothing (idempotent). An existing comment is kept: a bulk action
  * never discards a reviewer's free text.
+ *
+ * `expected` names the reviewer's own vote on every one of `imageIds` as
+ * seen (exactly one entry per image). Compared on the locked rows before any
+ * write: if any image's own vote is another version, nothing is changed on
+ * any image (409 VOTE_CONFLICT).
  */
-export const castBulkVote = (
+export const castBulkVote = async (
   patientId: string,
   seriesId: string,
   reviewer: Reviewer,
   imageIds: readonly string[],
-  vote: PatientImageReviewVoteTypes
-): Promise<BulkReviewVoteResponse> =>
-  reviewMutation(async (transaction) => {
+  vote: PatientImageReviewVoteTypes,
+  expected?: readonly (VotePrecondition & { imageId: string })[] | null
+): Promise<BulkReviewVoteResponse> => {
+  if (expected === undefined || expected === null) {
+    throw new ReviewError(
+      'VOTE_PRECONDITION_REQUIRED',
+      'The votes you saw are required (expected); reload the series and vote again.'
+    );
+  }
+  const expectedByImage = new Map<string, VotePrecondition>();
+  for (const entry of expected) {
+    if (!entry || typeof entry.imageId !== 'string' || expectedByImage.has(entry.imageId)) {
+      throw new ReviewError(
+        'INVALID_VOTE_PRECONDITION',
+        'expected must name each selected image exactly once.'
+      );
+    }
+    expectedByImage.set(entry.imageId, checkPrecondition(entry));
+  }
+  const selected = new Set(imageIds);
+  if (
+    expectedByImage.size !== selected.size ||
+    [...selected].some((imageId) => !expectedByImage.has(imageId))
+  ) {
+    throw new ReviewError(
+      'INVALID_VOTE_PRECONDITION',
+      'expected must name each selected image exactly once.'
+    );
+  }
+  return reviewMutation(async (transaction) => {
     const ids = await lockSeriesImages(patientId, seriesId, imageIds, transaction);
     const existing = await PatientImageReviewVote.findAll({
       where: { patientImageId: ids, reviewerId: reviewer.id },
       transaction,
     });
     const byImage = new Map(existing.map((row) => [row.patientImageId, row]));
+    // All or nothing: checked for every image before anything is written.
+    const conflicts = ids.filter(
+      (id) => !isExpected(byImage.get(id), expectedByImage.get(id) as VotePrecondition)
+    );
+    if (conflicts.length) throw voteConflict(conflicts.length);
     const toCreate = ids.filter((id) => !byImage.has(id));
     const toChange = existing.filter((row) => row.vote !== vote);
     const createdAt = new Date();
@@ -535,7 +659,12 @@ export const castBulkVote = (
     }
     if (toChange.length) {
       await PatientImageReviewVote.update(
-        { vote, reviewerName: reviewer.name },
+        {
+          vote,
+          reviewerName: reviewer.name,
+          // Every changed vote is a new version (rows locked above).
+          revision: sequelize.literal('revision + 1') as unknown as number,
+        },
         { where: { id: toChange.map(({ id }) => id) }, transaction }
       );
     }
@@ -577,6 +706,7 @@ export const castBulkVote = (
       unchanged: ids.length - toCreate.length - toChange.length,
     };
   });
+};
 
 /**
  * "Complete review" of a DICOM Series by a reviewer: "I reviewed every image

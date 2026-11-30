@@ -54,6 +54,28 @@ export const getAuthorizedReviewer = (ctx: Ctx): Reviewer => {
   return getReviewer(ctx);
 };
 
+/**
+ * Refuses a vote write without the version the reviewer saw (`expected`),
+ * e.g. from a client older than optimistic concurrency (issue #76): 428
+ * VOTE_PRECONDITION_REQUIRED, before the body is validated (a malformed
+ * `expected` is a 400). Never a write without a precondition.
+ */
+export const requireVotePrecondition = (body: unknown) => {
+  if (
+    body !== null &&
+    typeof body === 'object' &&
+    // Absent or null: no version named.
+    (body as { expected?: unknown }).expected == null
+  ) {
+    throw getReviewHttpError(
+      new ReviewError(
+        'VOTE_PRECONDITION_REQUIRED',
+        'The vote you saw is required (expected); reload the series and vote again.'
+      )
+    );
+  }
+};
+
 /** Runs a review action, mapping review errors to HTTP errors. */
 export const runReviewAction = async <T>(action: () => Promise<T>) => {
   try {

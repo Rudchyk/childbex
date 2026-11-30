@@ -62,6 +62,7 @@ import {
 import {
   getAuthorizedReviewer,
   getReviewer,
+  requireVotePrecondition,
   runReviewAction,
 } from '../lib/review.helpers';
 
@@ -77,7 +78,10 @@ const withImageCounts = async (
   }));
 };
 
-/** The vote request body; an empty body is an invalid request. */
+/**
+ * The vote request body; an empty body is an invalid request, a body
+ * without `expected` (the vote the reviewer saw) a 428.
+ */
 const readVoteBody = async (request: {
   headers: Headers;
   json(): Promise<PatientImageReviewVoteRequestBody>;
@@ -87,10 +91,9 @@ const readVoteBody = async (request: {
   if (contentLength && +contentLength > 2) {
     body = await request.json();
   }
-  if (
-    !Object.keys(body).length ||
-    !Value.Check(PatientImageReviewVoteRequestBodySchema, body)
-  ) {
+  if (!Object.keys(body).length) throw getInvalidRequestError();
+  requireVotePrecondition(body);
+  if (!Value.Check(PatientImageReviewVoteRequestBodySchema, body)) {
     throw getInvalidRequestError();
   }
   return body;
@@ -447,7 +450,7 @@ router
   // Cast (or change) the own review vote on an image
   .route({
     description:
-      "Cast the reviewer's vote on an image, or change it (one vote per reviewer and image)",
+      "Cast the reviewer's vote on an image (expected: { voteId: null, revision: null }), or change it (expected: the own vote's id and revision as seen). One vote per reviewer and image. 409 VOTE_CONFLICT when the own vote is not the expected version (nothing changed); 428 VOTE_PRECONDITION_REQUIRED without expected; 400 INVALID_VOTE_PRECONDITION when malformed.",
     method: 'POST',
     path: apiRoutes.patientImagesReviewsVotes,
     tags: [Tags.PATIENTS],
@@ -474,7 +477,7 @@ router
   // Change the own review vote
   .route({
     description:
-      "Change the reviewer's own vote on this image (any other vote: 404)",
+      "Change the reviewer's own vote on this image (any other vote: 404), only at the revision seen (expected: this vote's id and revision; 409 VOTE_CONFLICT otherwise, nothing changed; 428 without expected).",
     method: 'PATCH',
     path: apiRoutes.patientImageReviewVote,
     tags: [Tags.PATIENTS],

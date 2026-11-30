@@ -90,7 +90,9 @@ export const getReviewHttpError = (error: ReviewError) =>
       ? 'Not found'
       : error.status === 409
         ? 'Conflict'
-        : 'Invalid request',
+        : error.status === 428
+          ? 'Precondition required'
+          : 'Invalid request',
     {},
     { message: error.message, code: error.code }
   );
