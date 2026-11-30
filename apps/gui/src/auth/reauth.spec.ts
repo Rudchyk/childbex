@@ -9,6 +9,9 @@ import {
   createReauthBaseQuery,
   createTokenRefresher,
   keycloakRefresher,
+  SUBJECT_CHANGED,
+  tokenSubject,
+  type SubjectBoundArgs,
   type TokenSource,
 } from './reauth';
 
@@ -180,5 +183,129 @@ describe('API re-authentication', () => {
     await expect(keycloakRefresher.recover('token-1')).resolves.toBe(false);
     expect(keycloak.clearToken).toHaveBeenCalledTimes(1);
     expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+/** A signed token of `sub` (only the payload is read by the client). */
+const jwt = (sub: string, generation: number) =>
+  `header.${Buffer.from(JSON.stringify({ sub, generation })).toString('base64url')}.signature`;
+
+/** keycloak-js whose refresh may return a token of another user. */
+class Session implements TokenSource {
+  generation = 1;
+  token: string | undefined = jwt('sub-a', 1);
+  expiresIn = 300;
+  /** The user a refresh signs in (normally the same one). */
+  nextSubject = 'sub-a';
+  refreshCalls = 0;
+
+  async updateToken(minValidity: number) {
+    if (minValidity !== -1 && this.expiresIn > minValidity) return false;
+    this.refreshCalls++;
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    this.token = jwt(this.nextSubject, ++this.generation);
+    this.expiresIn = 300;
+    return true;
+  }
+}
+
+describe('requests bound to the user they were prepared for', () => {
+  let session: Session;
+  let sent: { args: unknown; subject: string | undefined }[];
+  let rejected: Set<string | undefined>;
+  let bound: ReturnType<typeof createReauthBaseQuery>;
+
+  beforeEach(() => {
+    session = new Session();
+    sent = [];
+    rejected = new Set();
+    const baseQuery = jest.fn(async (args: unknown): Promise<Result> => {
+      const token = session.token; // what prepareHeaders would send
+      sent.push({ args, subject: tokenSubject(token) });
+      return rejected.has(token)
+        ? { error: { status: 401, data: { code: 'UNAUTHENTICATED' } } }
+        : { data: { ok: true } };
+    });
+    bound = createReauthBaseQuery(baseQuery, {
+      getAuth: () => session,
+      refresher: createTokenRefresher(() => session, jest.fn()),
+    });
+  });
+
+  const vote = () =>
+    bound(
+      { url: '/votes', method: 'POST', body: { vote: 'normal' }, subject: 'sub-a' } as SubjectBoundArgs,
+      api,
+      {}
+    );
+
+  it('reads the subject of a token', () => {
+    expect(tokenSubject(jwt('sub-a', 1))).toBe('sub-a');
+    // base64url characters (- and _) and no padding.
+    expect(tokenSubject(jwt('ü?>~ü', 1))).toBe('ü?>~ü');
+    expect(tokenSubject(undefined)).toBeUndefined();
+    expect(tokenSubject('not-a-jwt')).toBeUndefined();
+    expect(tokenSubject('h.!!!.s')).toBeUndefined();
+    expect(tokenSubject(`h.${Buffer.from('{"sub":7}').toString('base64url')}.s`)).toBeUndefined();
+  });
+
+  it('is sent as that user; the subject itself is never sent', async () => {
+    await expect(vote()).resolves.toEqual({ data: { ok: true } });
+    expect(sent).toEqual([
+      { args: { url: '/votes', method: 'POST', body: { vote: 'normal' } }, subject: 'sub-a' },
+    ]);
+  });
+
+  it('a token of the same user refreshed before sending: sent', async () => {
+    session.expiresIn = 10;
+    await expect(vote()).resolves.toEqual({ data: { ok: true } });
+    expect(session.refreshCalls).toBe(1);
+    expect(sent.map(({ subject }) => subject)).toEqual(['sub-a']);
+  });
+
+  it('401, then a token of the same user: retried once', async () => {
+    rejected.add(session.token);
+    await expect(vote()).resolves.toEqual({ data: { ok: true } });
+    expect(sent.map(({ subject }) => subject)).toEqual(['sub-a', 'sub-a']);
+  });
+
+  it('another user signed in before sending: not sent', async () => {
+    session.token = jwt('sub-b', 2);
+    const result = await vote();
+    expect(sent).toEqual([]);
+    expect(result.error).toEqual({
+      status: 'CUSTOM_ERROR',
+      error: 'the signed-in user changed, so it was not sent',
+      data: { code: SUBJECT_CHANGED },
+    });
+  });
+
+  it('the refresh before sending signs in another user: not sent', async () => {
+    session.expiresIn = 10;
+    session.nextSubject = 'sub-b';
+    const result = await vote();
+    expect(sent).toEqual([]);
+    expect(result.error).toMatchObject({ data: { code: SUBJECT_CHANGED } });
+  });
+
+  it('401, then the refresh signs in another user: the retry is not sent', async () => {
+    rejected.add(session.token);
+    session.nextSubject = 'sub-b';
+    const result = await vote();
+    expect(sent.map(({ subject }) => subject)).toEqual(['sub-a']);
+    expect(result.error).toMatchObject({ data: { code: SUBJECT_CHANGED } });
+  });
+
+  it('signed out (no token): not sent', async () => {
+    session.token = undefined;
+    const result = await vote();
+    expect(sent).toEqual([]);
+    expect(result.error).toMatchObject({ data: { code: SUBJECT_CHANGED } });
+  });
+
+  it('requests not bound to a user are sent as before', async () => {
+    session.token = jwt('sub-b', 2);
+    await expect(bound('/patients', api, {})).resolves.toEqual({ data: { ok: true } });
+    expect(sent).toEqual([{ args: '/patients', subject: 'sub-b' }]);
   });
 });

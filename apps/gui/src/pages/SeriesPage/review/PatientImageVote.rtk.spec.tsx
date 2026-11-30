@@ -21,7 +21,7 @@ import type {
 } from '@libs/schemas';
 import { PatientImageReview, type ReviewPanelImage } from './PatientImageReview';
 
-type Request = { url: string; method: string; body: unknown };
+type Request = { url: string; method: string; body: unknown; subject: string };
 /** Requests sent to the (fake) server, each answered by the test. */
 const mockNetwork: {
   request: Request;
@@ -47,23 +47,25 @@ const mockApi = createApi({
   endpoints: (builder) => ({
     addPatientImageReviewVote: builder.mutation<
       void,
-      IDProperty & PatientImageReviewVoteRequestBody
+      IDProperty & PatientImageReviewVoteRequestBody & { subject: string }
     >({
-      query: ({ id, ...body }) => ({
+      query: ({ id, subject, ...body }) => ({
         url: generatePath(apiRoutes.patientImagesReviewsVotes, { id }),
         method: 'POST',
         body,
+        subject,
       }),
       invalidatesTags: ['patient'],
     }),
     updatePatientImageReviewVote: builder.mutation<
       void,
-      PatientImageReviewVoteParams & PatientImageReviewVoteRequestBody
+      PatientImageReviewVoteParams & PatientImageReviewVoteRequestBody & { subject: string }
     >({
-      query: ({ id, voteId, ...body }) => ({
+      query: ({ id, voteId, subject, ...body }) => ({
         url: generatePath(apiRoutes.patientImageReviewVote, { id, voteId }),
         method: 'PATCH',
         body,
+        subject,
       }),
       invalidatesTags: ['patient'],
     }),
@@ -143,6 +145,8 @@ describe('PatientImageVote with RTK Query', () => {
       url: `/patients/images/${IMAGE_A}/review-votes`,
       method: 'POST',
       body: { vote: 'abnormal', comment: '' },
+      // Sent only as this reviewer (checked against the token, not sent).
+      subject: 'reviewer-1',
     });
     expect(voteButton().disabled).toBe(true);
 

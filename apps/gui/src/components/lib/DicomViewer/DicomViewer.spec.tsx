@@ -2308,6 +2308,15 @@ describe('DicomViewer context actions (Issue #70)', () => {
     expect(requests[0].getShownSlice()).toEqual({ imageUid: 'uid-0', source: '/files/0', index: 0, loadedCount: 3 });
   });
 
+  it('read again after the viewer is gone (unmounted): no slice', () => {
+    const { unmount } = render(<DicomViewer list={sources} renderContextActions={renderActions} />);
+    loadThree(1);
+    fireEvent.contextMenu(viewport(), { clientX: 1, clientY: 1 });
+    expect(requests[0].getShownSlice()).toEqual({ imageUid: 'uid-1', source: '/files/1', index: 1, loadedCount: 3 });
+    unmount();
+    expect(requests[0].getShownSlice()).toBeNull();
+  });
+
   it('no slice while nothing is loaded, dwv shows no image, or the UID was not reported by this load', () => {
     render(<DicomViewer list={sources} renderContextActions={renderActions} />);
     fireEvent.contextMenu(viewport(), { clientX: 1, clientY: 1 });

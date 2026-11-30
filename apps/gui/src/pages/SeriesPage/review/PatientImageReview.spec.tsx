@@ -105,7 +105,7 @@ describe('PatientImageReview vote form', () => {
 
     fireEvent.click(voteButton());
     expect(mockAdd).toHaveBeenCalledTimes(1);
-    expect(mockAdd).toHaveBeenCalledWith({ id: 'B', vote: 'normal', comment: '' });
+    expect(mockAdd).toHaveBeenCalledWith({ id: 'B', vote: 'normal', comment: '', subject: 'sub-me' });
   });
 
   it('A -> B with different votes: each image shows its own vote', () => {
@@ -177,14 +177,14 @@ describe('PatientImageReview vote form', () => {
     // A new vote is a POST again (no stale vote id).
     fireEvent.click(voteButton());
     expect(mockUpdate).not.toHaveBeenCalled();
-    expect(mockAdd).toHaveBeenCalledWith({ id: 'A', vote: 'uncertain', comment: '' });
+    expect(mockAdd).toHaveBeenCalledWith({ id: 'A', vote: 'uncertain', comment: '', subject: 'sub-me' });
   });
 
   it('changes an existing vote of the image the form belongs to', async () => {
     render(<PatientImageReview item={image('A', [vote('A', 'abnormal', 'x')])} targetLabel={LABEL_A} />);
     fireEvent.click(radio('Not sure'));
     fireEvent.click(voteButton());
-    expect(mockUpdate).toHaveBeenCalledWith({ voteId: 'v-A', id: 'A', vote: 'uncertain', comment: 'x' });
+    expect(mockUpdate).toHaveBeenCalledWith({ voteId: 'v-A', id: 'A', vote: 'uncertain', comment: 'x', subject: 'sub-me' });
     expect(mockAdd).not.toHaveBeenCalled();
     await waitFor(() => expect(mockNotifySuccess).toHaveBeenCalledWith(`Vote updated: ${LABEL_A}`));
   });
@@ -195,7 +195,7 @@ describe('PatientImageReview vote form', () => {
     const { rerender } = render(<PatientImageReview item={image('A')} targetLabel={LABEL_A} />);
     fireEvent.click(radio('Abnormal'));
     fireEvent.click(voteButton());
-    expect(mockAdd).toHaveBeenCalledWith({ id: 'A', vote: 'abnormal', comment: '' });
+    expect(mockAdd).toHaveBeenCalledWith({ id: 'A', vote: 'abnormal', comment: '', subject: 'sub-me' });
 
     rerender(<PatientImageReview item={image('B')} targetLabel={LABEL_B} />);
     await act(async () => request.settle().resolve());

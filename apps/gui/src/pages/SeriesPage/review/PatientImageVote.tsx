@@ -45,7 +45,11 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
   // context menu: a vote still being saved is shown as pending when the
   // image is shown again, never to another reviewer and never on another
   // image, and only one request runs at a time.
-  const { isSaving, exclusive, save } = useImageVote(patientImageId);
+  const { isSaving, running, exclusive, save } = useImageVote(patientImageId);
+  // Read-only while any vote on this image by this reviewer runs (the
+  // context menu's checks, a bulk vote): no input typed meanwhile is lost
+  // when the saved vote it brings is shown.
+  const busy = isSaving || running;
   const { notifyError, notifySuccess } = useNotifications();
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -100,6 +104,7 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
               value={value}
               control={<Radio />}
               label={opinionLabels[value]}
+              disabled={busy}
             />
           ))}
         </RadioGroup>
@@ -111,10 +116,11 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
         multiline
         rows={3}
         inputRef={commentRef}
+        slotProps={{ input: { readOnly: busy } }}
         onChange={(e) => setComment(e.target.value)}
       />
       <Button
-        loading={isSaving}
+        loading={busy}
         variant="contained"
         onClick={onSubmit}
       >

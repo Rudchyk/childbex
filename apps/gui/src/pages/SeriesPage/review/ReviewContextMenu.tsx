@@ -60,6 +60,21 @@ const sameSavedVote = (a: VoteTarget['savedVote'], b: SavedVote | undefined) =>
   (a?.vote ?? null) === (b?.vote ?? null) &&
   (a?.comment ?? null) === (b?.comment ?? null);
 
+/**
+ * The Series review as it is now (read when needed, never from a render's
+ * props): null once it is closed.
+ */
+export interface ReviewWorkspace {
+  patientId: string;
+  seriesId: string;
+  /** Viewer source (file URL) -> presented image of this Series. */
+  imagesBySource: Record<string, SeriesImage>;
+  /** The signed-in reviewer. */
+  reviewerId: string | undefined;
+  /** The signed-in user may vote (Doctor or Admin). */
+  canVote: boolean;
+}
+
 export interface ReviewContextMenuProps extends DicomContextActionsProps {
   data: PatientSeriesResponse;
   /** Viewer source (file URL) -> presented image of this Series. */
@@ -71,6 +86,8 @@ export interface ReviewContextMenuProps extends DicomContextActionsProps {
   /** The Series as the server has it now (a fresh request). */
   fetchCanonical: () => Promise<PatientSeriesResponse>;
   drafts: ReviewDrafts | null;
+  /** The review as it is now, for the checks right before a vote is sent. */
+  getWorkspace: () => ReviewWorkspace | null;
   /** Shows the review form of the image (unsaved input to resolve). */
   onShowForm: (key: string) => void;
 }
@@ -80,11 +97,15 @@ export interface ReviewContextMenuProps extends DicomContextActionsProps {
  * review only). Its target is fixed when it opens: the image dwv shows (its
  * SOP Instance UID and the file loaded for it, i.e. this Series'
  * PatientImage), the reviewer and their saved vote. Before anything is sent,
- * the slice on screen (read from dwv again), the reviewer, the form's
- * unsaved input and the server's current vote are checked: on any change
- * nothing is sent. Opening or closing it changes nothing. A saved comment is
- * kept (sent again with the vote); only one vote request runs at a time per
- * reviewer and image, shared with the review form.
+ * the server's current vote is read and then, from the live state (never
+ * this menu's props: it is closed by then), the review and its Series, the
+ * signed-in reviewer and their role, the slice on screen (read from dwv
+ * again) and the form's unsaved input are checked: on any change nothing is
+ * sent. A request already sent is never called off. The request itself is
+ * sent only with this reviewer's token (also when retried after a refresh).
+ * Opening or closing it changes nothing. A saved comment is kept (sent again
+ * with the vote); one vote operation at a time per reviewer and image,
+ * shared with the review form and bulk votes, until the result is read back.
  */
 export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
   anchorPosition,
@@ -97,6 +118,7 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
   labelOf,
   fetchCanonical,
   drafts,
+  getWorkspace,
   onShowForm,
 }) => {
   const [target] = useState<VoteTarget | null>(() => {
@@ -118,7 +140,10 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
     ? data.images.find((item) => item.id === target.patientImageId && !item.isBroken)
     : undefined;
   const label = slice && image ? labelOf(slice, image) : undefined;
-  const { isSaving, isRunning, exclusive, save } = useImageVote(target?.patientImageId ?? '');
+  const { isSaving, running, exclusive, save } = useImageVote(
+    target?.patientImageId ?? '',
+    target?.reviewerId
+  );
   const { notifyError, notifySuccess } = useNotifications();
   const key = target ? draftKey(target.reviewerId, target.patientImageId) : '';
   const [, setDraftsSeen] = useState(0);
@@ -139,12 +164,44 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
 
   const opinion = image ? opinionOf(image, target?.reviewerId) : null;
   const explicitVote = opinion?.source === 'explicit' ? opinion.vote : undefined;
-  const busy = isSaving || isRunning();
+  const busy = isSaving || running;
 
   const choose = (vote: PatientImageReviewVoteTypes) => {
     onClose();
     if (!target || !slice || !image) return;
     void submit(target, slice, image, vote);
+  };
+
+  /**
+   * Why a vote on the target may not be sent now, from the live state (the
+   * viewer's dwv, the review, the signed-in user, the form): this menu is
+   * closed by then and the request runs on its own.
+   */
+  const whyRefused = (voteTarget: VoteTarget): string | undefined => {
+    const workspace = getWorkspace();
+    if (!workspace) return 'the Series review was closed';
+    if (workspace.reviewerId !== voteTarget.reviewerId) return 'the signed-in user changed';
+    if (!workspace.canVote) return 'you may no longer vote';
+    if (
+      workspace.patientId !== voteTarget.patientId ||
+      workspace.seriesId !== voteTarget.seriesId
+    ) {
+      return 'another Series is shown now';
+    }
+    const now = getShownSlice();
+    if (!now || now.imageUid !== voteTarget.imageUid || now.source !== voteTarget.source) {
+      return 'the slice on screen changed. Open the menu again';
+    }
+    const image = workspace.imagesBySource[voteTarget.source];
+    if (image?.id !== voteTarget.patientImageId || image.isBroken) {
+      return 'the image is no longer part of this Series';
+    }
+    if (drafts?.get(key)?.dirty) return 'the review form has unsaved changes for this slice';
+    return undefined;
+  };
+  const ensureTarget = (voteTarget: VoteTarget) => {
+    const reason = whyRefused(voteTarget);
+    if (reason) throw new VoteRefused(reason);
   };
 
   const submit = async (
@@ -161,12 +218,7 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
     // is shown.
     const name = labelOf(stillShown ? now : requested, shown);
     try {
-      if (!stillShown) {
-        throw new VoteRefused('the slice on screen changed. Open the menu again');
-      }
-      if (drafts?.get(key)?.dirty) {
-        throw new VoteRefused('the review form has unsaved changes for this slice');
-      }
+      ensureTarget(voteTarget);
       const outcome = await exclusive(async () => {
         const fresh = await fetchCanonical();
         const freshImage = fresh.images.find(
@@ -186,8 +238,15 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
           );
         }
         if (saved?.vote === vote) return 'kept' as const;
+        // Checked again right before sending: anything may have changed
+        // while the Series was read. Once sent, the vote is not called off.
+        ensureTarget(voteTarget);
         // The saved comment is sent again (a vote without one would erase it).
-        return save({ vote, comment: saved?.comment ?? null, voteId: saved?.id });
+        const result = await save({ vote, comment: saved?.comment ?? null, voteId: saved?.id });
+        // Held until the saved vote is read back, so the form shows it
+        // before it can be edited again.
+        await fetchCanonical().catch(() => undefined);
+        return result;
       });
       notifySuccess(
         outcome === 'kept'

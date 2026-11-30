@@ -112,7 +112,7 @@ jest.mock('../../store/apis', () => ({
   useBulkReviewVoteMutation: () => [mockBulk, { isLoading: false }],
   useGetPatientSeriesQuery: () => mockSeriesQuery,
   // The context menu's fresh read before a vote (not used here).
-  useLazyGetPatientSeriesQuery: () => [jest.fn()],
+  useLazyGetPatientSeriesQuery: () => [() => ({ unwrap: () => Promise.resolve(undefined) })],
   useGetPatientQuery: () => ({ currentData: undefined }),
   // The real review panel's vote form (when rendered).
   useAddPatientImageReviewVoteMutation: () => [mockAddVote, { isLoading: false }],
@@ -627,6 +627,7 @@ describe('Series page', () => {
         seriesId: SERIES,
         imageIds: ['i3', 'i1'],
         vote: value,
+        subject: 'sub-me',
       });
       await waitFor(() => expect(screen.getByTestId('selection-count').textContent).toBe('3 slices'));
       expect(mockNotifySuccess).toHaveBeenCalled();
@@ -1439,6 +1440,7 @@ describe('aggregate review state in the slice list', () => {
       seriesId: SERIES,
       imageIds: ['a7', 'a6', 'a1'],
       vote: 'abnormal',
+      subject: 'sub-me',
     });
     await waitFor(() => expect(screen.getByTestId('selection-count').textContent).toBe('3 slices'));
   });
@@ -1841,6 +1843,7 @@ describe('slice position versus DICOM Instance Number', () => {
       seriesId: SERIES,
       imageIds: ['n461'],
       vote: 'abnormal',
+      subject: 'sub-me',
     });
     await waitFor(() =>
       expect(mockNotifySuccess).toHaveBeenCalledWith(

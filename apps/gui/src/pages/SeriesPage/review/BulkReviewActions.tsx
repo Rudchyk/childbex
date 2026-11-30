@@ -3,7 +3,10 @@ import { Button, Stack, Typography } from '@mui/material';
 import pluralize from 'pluralize';
 import { PatientImageReviewVoteTypes } from '@libs/schemas';
 import { useNotifications } from '../../../modules/notifications';
-import { useBulkReviewVoteMutation } from '../../../store/apis';
+import { useBulkReviewVoteMutation, useLazyGetPatientSeriesQuery } from '../../../store/apis';
+import { useAuth } from '../../../auth/useAuth';
+import { getErrorMessage } from '../../../utils';
+import { NoReviewerError, runExclusive, useVotesRunning, voteKey, VoteBusyError } from './useImageVote';
 import { bulkVoteOrder, opinionLabels } from './reviewOpinions';
 
 interface BulkReviewActionsProps {
@@ -24,7 +27,9 @@ const buttonColor: Record<PatientImageReviewVoteTypes, 'success' | 'error' | 'wa
 /**
  * Normal / Abnormal / Not sure for every selected slice: one atomic request
  * (the server changes only the current doctor's votes). On failure nothing
- * is shown as saved and the selection stays for a retry.
+ * is shown as saved and the selection stays for a retry. Never while another
+ * vote of this doctor on a selected slice runs (form or context menu); those
+ * wait for it, until the Series is read again.
  */
 export const BulkReviewActions: FC<BulkReviewActionsProps> = ({
   patientId,
@@ -33,25 +38,44 @@ export const BulkReviewActions: FC<BulkReviewActionsProps> = ({
   onSaved,
 }) => {
   const [bulkReviewVote, { isLoading }] = useBulkReviewVoteMutation();
+  const [fetchSeries] = useLazyGetPatientSeriesQuery();
+  const { userId } = useAuth();
   const { notifyError, notifySuccess } = useNotifications();
+  const keys = selectedIds.map((id) => voteKey(userId, id));
+  const running = useVotesRunning(keys);
 
   if (!selectedIds.length) return null;
 
   const onVote = async (vote: PatientImageReviewVoteTypes) => {
     try {
-      const result = await bulkReviewVote({
-        patientId,
-        seriesId,
-        imageIds: selectedIds,
-        vote,
-      }).unwrap();
+      if (!userId) throw new NoReviewerError();
+      const subject = userId;
+      const result = await runExclusive(keys, async () => {
+        const saved = await bulkReviewVote({
+          patientId,
+          seriesId,
+          imageIds: selectedIds,
+          vote,
+          subject,
+        }).unwrap();
+        // Held until the saved votes are read back, so a form shows them
+        // before it can be edited again.
+        await fetchSeries({ patientId, seriesId }).unwrap().catch(() => undefined);
+        return saved;
+      });
       notifySuccess(
         `${opinionLabels[vote]} saved for ${result.requested} ${pluralize('slice', result.requested)}` +
           ` (${result.created} new, ${result.changed} changed, ${result.unchanged} unchanged).`
       );
       onSaved();
     } catch (error) {
-      notifyError(error);
+      notifyError(
+        error instanceof VoteBusyError
+          ? 'Not saved: a vote on one of the selected slices is already being saved.'
+          : error instanceof NoReviewerError
+            ? `Not saved: ${getErrorMessage(error)}.`
+            : error
+      );
     }
   };
 
@@ -72,7 +96,7 @@ export const BulkReviewActions: FC<BulkReviewActionsProps> = ({
             size="small"
             variant="contained"
             color={buttonColor[vote]}
-            disabled={isLoading}
+            disabled={isLoading || running}
             onClick={() => onVote(vote)}
           >
             {opinionLabels[vote]}

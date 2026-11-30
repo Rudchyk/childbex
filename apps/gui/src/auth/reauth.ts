@@ -87,11 +87,44 @@ type ApiBaseQuery = BaseQueryFn<
   FetchBaseQueryError
 >;
 
+/** The authenticated subject (JWT `sub`) of a token; undefined if unreadable. */
+export const tokenSubject = (token: string | undefined): string | undefined => {
+  const payload = token?.split('.')[1];
+  if (!payload) return undefined;
+  try {
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const binary = atob(base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '='));
+    // UTF-8, as keycloak-js decodes it (tokenParsed.sub).
+    const json = new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+    const sub = (JSON.parse(json) as { sub?: unknown }).sub;
+    return typeof sub === 'string' && sub ? sub : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * A request prepared for one user: sent (and retried after a 401) only while
+ * the token is that user's. A refreshed token of the same user is fine.
+ */
+export interface SubjectBoundArgs extends FetchArgs {
+  subject: string;
+}
+
+export const SUBJECT_CHANGED = 'SUBJECT_CHANGED';
+
+const subjectChanged: FetchBaseQueryError = {
+  status: 'CUSTOM_ERROR',
+  error: 'the signed-in user changed, so it was not sent',
+  data: { code: SUBJECT_CHANGED },
+};
+
 /**
  * Wraps a base query: refreshes a token about to expire before sending, and
  * on 401 refreshes once and retries the original request once. A second 401,
  * network errors and failed refreshes are returned to the caller as they are
- * (no reloads, no redirect loops).
+ * (no reloads, no redirect loops). A request bound to a subject
+ * (`SubjectBoundArgs`) is never sent, nor retried, with another user's token.
  */
 export const createReauthBaseQuery = (
   baseQuery: ApiBaseQuery,
@@ -104,13 +137,26 @@ export const createReauthBaseQuery = (
   }
 ): ApiBaseQuery => {
   return async (args, api, extraOptions) => {
+    let request = args;
+    let subject: string | undefined;
+    if (typeof args === 'object' && 'subject' in args) {
+      // Never passed on to fetch.
+      ({ subject, ...request } = args as SubjectBoundArgs);
+    }
+    // Checked right before each send: prepareHeaders reads the same token
+    // synchronously when the base query starts.
+    const send = async () =>
+      subject !== undefined && tokenSubject(getAuth()?.token) !== subject
+        ? { error: subjectChanged }
+        : baseQuery(request, api, extraOptions);
+
     await ensureFreshToken(getAuth());
     // The token the request is sent with (prepareHeaders reads the same).
     const tokenUsed = getAuth()?.token;
-    const result = await baseQuery(args, api, extraOptions);
+    const result = await send();
     if (result.error?.status !== 401) return result;
     if (!(await refresher.recover(tokenUsed))) return result;
-    return baseQuery(args, api, extraOptions);
+    return send();
   };
 };
 

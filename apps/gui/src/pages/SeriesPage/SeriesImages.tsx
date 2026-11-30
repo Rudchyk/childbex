@@ -1,4 +1,4 @@
-import { FC, useCallback, useMemo, useState } from 'react';
+import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Divider, Stack, Typography, useMediaQuery, useTheme } from '@mui/material';
 import type { PatientSeriesResponse } from '@libs/schemas';
 import {
@@ -21,7 +21,7 @@ import { useSliceSelection } from './review/sliceSelection';
 import { completionOf, countOwnVotes, opinionOf } from './review/reviewOpinions';
 import { ReviewSidePanel } from './review/ReviewSidePanel';
 import { ReviewProgress } from './review/ReviewProgress';
-import { ReviewContextMenu } from './review/ReviewContextMenu';
+import { ReviewContextMenu, type ReviewWorkspace } from './review/ReviewContextMenu';
 import { ReviewDraftsContext, type ReviewDrafts } from './review/reviewDrafts';
 import { SliceReviewFilter } from './review/SliceReviewFilter';
 import {
@@ -340,6 +340,28 @@ export const SeriesImages: FC<SeriesImagesProps> = ({ data }) => {
     () => fetchSeries({ patientId, seriesId }).unwrap(),
     [fetchSeries, patientId, seriesId]
   );
+  // The review as it is now (the latest render), for checks right before a
+  // vote is sent; null once this review is closed.
+  const workspace: ReviewWorkspace = {
+    patientId,
+    seriesId,
+    imagesBySource: itemsMapping,
+    reviewerId: userId,
+    canVote,
+  };
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const getWorkspace = useCallback(
+    () => (mountedRef.current ? workspaceRef.current : null),
+    []
+  );
   const labelOf = useCallback(
     (slice: DicomShownSlice, image: SeriesImage) =>
       sliceLabel({ index: slice.index, loadedCount: slice.loadedCount }, image.instanceNumber),
@@ -359,11 +381,22 @@ export const SeriesImages: FC<SeriesImagesProps> = ({ data }) => {
               labelOf={labelOf}
               fetchCanonical={fetchCanonical}
               drafts={drafts}
+              getWorkspace={getWorkspace}
               onShowForm={showReviewForm}
             />
           )
         : undefined,
-    [canVote, data, itemsMapping, userId, labelOf, fetchCanonical, drafts, showReviewForm]
+    [
+      canVote,
+      data,
+      itemsMapping,
+      userId,
+      labelOf,
+      fetchCanonical,
+      drafts,
+      getWorkspace,
+      showReviewForm,
+    ]
   );
 
   const reviewPanel = (
