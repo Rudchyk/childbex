@@ -9,7 +9,7 @@
  * `import.meta.env`), so the endpoints used here are declared as there:
  * same routes, methods, bodies, tags; the vote endpoints carry the subject.
  */
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FC, useCallback, useMemo, useState } from 'react';
 import { configureStore } from '@reduxjs/toolkit';
 import { createApi, type BaseQueryFn } from '@reduxjs/toolkit/query/react';
@@ -28,9 +28,17 @@ const PATIENT = '11111111-1111-4111-8111-111111111111';
 const SERIES = '55555555-5555-4555-8555-555555555555';
 const IMAGE_A = 'aaaaaaaa-0000-4000-8000-00000000000a';
 const IMAGE_B = 'bbbbbbbb-0000-4000-8000-00000000000b';
+/** Another Series of the patient, with its own images. */
+const SERIES_B = '66666666-6666-4666-8666-666666666666';
+const IMAGE_C = 'cccccccc-0000-4000-8000-00000000000c';
+const IMAGE_D = 'dddddddd-0000-4000-8000-00000000000d';
 const ME = 'sub-me';
 const OTHER = 'sub-other';
-const ARGS = { patientId: PATIENT, seriesId: SERIES };
+/** The signed-in reviewer (another may sign in). */
+let mockUserId = ME;
+/** Reads of the Series, by the review instance (mount) that asked. */
+const mockReads: { review: number; seriesId: string }[] = [];
+let mockReviews = 0;
 const LABEL = 'Slice 1 / 2 loaded · Instance #1';
 
 type SavedVote = SeriesImage['votes'][number];
@@ -101,11 +109,11 @@ const imageOf = (id: string, instanceNumber: number): SeriesImage => ({
 });
 
 /** The Series as the server has it now (always a new object). */
-const snapshot = (): PatientSeriesResponse => ({
+const snapshot = (seriesId = SERIES): PatientSeriesResponse => ({
   patient: { id: PATIENT, slug: 'synthetic' },
   study: { id: '44444444-4444-4444-8444-444444444444', studyDate: '2026-01-02', studyTime: null },
   series: {
-    id: SERIES,
+    id: seriesId,
     studyId: '44444444-4444-4444-8444-444444444444',
     seriesNumber: 2,
     seriesDescription: 'AXIAL',
@@ -121,7 +129,10 @@ const snapshot = (): PatientSeriesResponse => ({
     geometryIncompleteCount: 0,
     reviewable: true,
   },
-  images: [imageOf(IMAGE_B, 2), imageOf(IMAGE_A, 1)],
+  images:
+    seriesId === SERIES
+      ? [imageOf(IMAGE_B, 2), imageOf(IMAGE_A, 1)]
+      : [imageOf(IMAGE_D, 2), imageOf(IMAGE_C, 1)],
   review: { imageSetRevision: 'rev', completions: [] },
 });
 
@@ -148,7 +159,7 @@ const fakeBaseQuery: BaseQueryFn<Args, unknown, { status: number; data: { messag
       entry.target = match[2];
       const fail = mockServer.failGets > 0;
       if (fail) mockServer.failGets -= 1;
-      const read = snapshot();
+      const read = snapshot(match[2]);
       const send = () =>
         answer(fail ? { error: { status: 503, data: { message: 'Service unavailable' } } } : { data: read });
       if (mockServer.holdGets) mockServer.held.push({ method, release: send });
@@ -196,7 +207,7 @@ const mockApi = createApi({
   baseQuery: fakeBaseQuery,
   tagTypes: ['patient'],
   endpoints: (builder) => ({
-    getPatientSeries: builder.query<PatientSeriesResponse, typeof ARGS>({
+    getPatientSeries: builder.query<PatientSeriesResponse, { patientId: string; seriesId: string }>({
       query: ({ patientId, seriesId }) => ({ url: generatePath(apiRoutes.patientSeries, { patientId, seriesId }) }),
       providesTags: ['patient'],
     }),
@@ -248,7 +259,7 @@ jest.mock('../../../store/apis', () => ({
   useBulkReviewVoteMutation: () => mockApi.useBulkReviewVoteMutation(),
 }));
 jest.mock('../../../auth/useAuth', () => ({
-  useAuth: () => ({ userId: 'sub-me', isDoctor: true, isAdmin: false }),
+  useAuth: () => ({ userId: mockUserId, isDoctor: true, isAdmin: false }),
 }));
 jest.mock('../../../modules/notifications', () => ({
   useNotifications: () => ({
@@ -260,38 +271,49 @@ jest.mock('../../../modules/notifications', () => ({
 
 const SLICE = { imageUid: 'uid-a', source: 'src-a', index: 0, loadedCount: 2 };
 
-/** The Series review's parts that vote, with its reconciliation. */
+/**
+ * The Series review's parts that vote, with its reconciliation: the form of
+ * the Series' first image, bulk votes on both, the context menu.
+ */
 const Review: FC<{ data: PatientSeriesResponse }> = ({ data }) => {
+  const [review] = useState(() => ++mockReviews);
+  const seriesId = data.series.id;
   const [fetchSeries] = mockApi.useLazyGetPatientSeriesQuery();
-  const read = useCallback(() => fetchSeries(ARGS), [fetchSeries]);
+  const read = useCallback(() => {
+    mockReads.push({ review, seriesId });
+    return fetchSeries({ patientId: PATIENT, seriesId });
+  }, [fetchSeries, review, seriesId]);
   const sync = useCanonicalSync(read, data);
   const [drafts] = useState<ReviewDrafts>(() => new Map());
   const [menuOpen, setMenuOpen] = useState(false);
   const imagesBySource = useMemo(
-    () => ({
-      'src-a': data.images.find(({ id }) => id === IMAGE_A) as SeriesImage,
-      'src-b': data.images.find(({ id }) => id === IMAGE_B) as SeriesImage,
-    }),
+    () => ({ 'src-a': data.images[1], 'src-b': data.images[0] }),
     [data]
   );
   const imageA = imagesBySource['src-a'];
+  const ME = mockUserId;
   return (
     <ReviewDraftsContext.Provider value={drafts}>
       <ReviewSyncContext.Provider value={sync}>
         <div data-testid="form">
           <PatientImageVote
-            key={`${ME}:${IMAGE_A}`}
-            patientImageId={IMAGE_A}
+            key={`${ME}:${imageA.id}`}
+            patientImageId={imageA.id}
             userVote={imageA.votes.find(({ reviewerId }) => reviewerId === ME)}
             targetLabel={LABEL}
           />
         </div>
-        <BulkReviewActions patientId={PATIENT} seriesId={SERIES} selectedIds={[IMAGE_A, IMAGE_B]} onSaved={() => undefined} />
+        <BulkReviewActions
+          patientId={PATIENT}
+          seriesId={seriesId}
+          selectedIds={data.images.map(({ id }) => id).reverse()}
+          onSaved={() => undefined}
+        />
         <button type="button" onClick={() => setMenuOpen(true)}>
           Open menu
         </button>
         {/* Another read of the Series by the review (same store dispatch). */}
-        <button type="button" onClick={() => void fetchSeries(ARGS)}>
+        <button type="button" onClick={() => void fetchSeries({ patientId: PATIENT, seriesId })}>
           Read now
         </button>
         {menuOpen && (
@@ -306,7 +328,7 @@ const Review: FC<{ data: PatientSeriesResponse }> = ({ data }) => {
             labelOf={() => LABEL}
             fetchCanonical={async () => (await sync.read(Date.now())).data}
             drafts={drafts}
-            getWorkspace={() => ({ patientId: PATIENT, seriesId: SERIES, imagesBySource, reviewerId: ME, canVote: true })}
+            getWorkspace={() => ({ patientId: PATIENT, seriesId, imagesBySource, reviewerId: ME, canVote: true })}
             onShowForm={() => undefined}
           />
         )}
@@ -315,10 +337,15 @@ const Review: FC<{ data: PatientSeriesResponse }> = ({ data }) => {
   );
 };
 
-/** The Series page: the subscribed query's current data. */
-const Page: FC = () => {
-  const { currentData } = mockApi.useGetPatientSeriesQuery(ARGS);
-  return currentData ? <Review data={currentData} /> : null;
+/**
+ * The Series page: the subscribed query's current data of the Series in the
+ * URL; another Series is another review (keyed, as SeriesPage does).
+ */
+const Page: FC<{ seriesId?: string }> = ({ seriesId = SERIES }) => {
+  const { currentData } = mockApi.useGetPatientSeriesQuery({ patientId: PATIENT, seriesId });
+  return currentData?.series.id === seriesId ? (
+    <Review key={`${PATIENT}/${seriesId}`} data={currentData} />
+  ) : null;
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -353,17 +380,43 @@ const createStore = () =>
     middleware: (getDefault) => getDefault().concat(mockApi.middleware),
   });
 
-const renderReview = async () => {
+let view: ReturnType<typeof render>;
+const renderReview = async (seriesId = SERIES) => {
   store = createStore();
-  render(
+  view = render(
     <Provider store={store}>
-      <Page />
+      <Page seriesId={seriesId} />
     </Provider>
   );
   await waitFor(() => expect(screen.getByTestId('form')).toBeTruthy());
   await settle();
   mockServer.log.length = 0;
 };
+/** Navigates to the review of `seriesId` (or away from any: null). */
+const navigate = async (seriesId: string | null) => {
+  view.rerender(
+    <Provider store={store}>{seriesId ? <Page seriesId={seriesId} /> : null}</Provider>
+  );
+  if (seriesId) await waitFor(() => expect(screen.getByTestId('form')).toBeTruthy());
+  await settle();
+};
+
+// Nothing outlives a test: components, requests still held (answered),
+// RTK Query's cache and its timers.
+afterEach(async () => {
+  cleanup();
+  mockServer.holdGets = false;
+  mockServer.holdMutations = false;
+  while (mockServer.held.length) {
+    const next = mockServer.held.shift();
+    await act(async () => next?.release());
+  }
+  if (store) {
+    act(() => {
+      store.dispatch(mockApi.util.resetApiState());
+    });
+  }
+});
 
 beforeEach(() => {
   resetVoteLocksForTests();
@@ -374,6 +427,8 @@ beforeEach(() => {
   mockServer.holdMutations = false;
   mockServer.failGets = 0;
   mockServer.held.length = 0;
+  mockUserId = ME;
+  mockReads.length = 0;
   jest.clearAllMocks();
 });
 
@@ -669,5 +724,185 @@ describe('reconciliation with the Series as the server has it (real RTK Query)',
     expect(mutations()).toEqual([
       { method: 'POST', endpoint: 'vote:add', target: IMAGE_A, subject: ME, status: 200 },
     ]);
+  });
+});
+
+describe('reconciliation scope: one reviewer, one patient\'s Series, its images', () => {
+  /** The form's vote is saved, its read-back fails: unsynced. */
+  const voteUnsynced = async (opinion: string) => {
+    mockServer.failGets = 1;
+    fireEvent.click(radio(opinion));
+    fireEvent.click(voteButton());
+    await settle();
+    await waitFor(() => expect(screen.getByTestId('vote-unsynced')).toBeTruthy());
+  };
+  const readAgain = () =>
+    fireEvent.click(within(screen.getByTestId('vote-unsynced')).getByRole('button', { name: 'Read again' }));
+
+  it('a successful read of Series B never clears Series A\'s unsynced vote', async () => {
+    await renderReview(SERIES);
+    await voteUnsynced('Abnormal');
+
+    await navigate(SERIES_B);
+    expect(screen.queryByTestId('vote-unsynced')).toBeNull();
+    expect(editable()).toBe(true);
+    fireEvent.click(radio('Not sure'));
+    fireEvent.click(voteButton());
+    await settle();
+    await waitFor(() => expect(editable()).toBe(true));
+    expect(mutations().map(({ target, status }) => [target, status])).toEqual([
+      [IMAGE_A, 200],
+      [IMAGE_C, 200],
+    ]);
+
+    // Back on A (its cached Series may be from before the vote): still
+    // unsynced, read-only.
+    await navigate(SERIES);
+    expect(screen.getByTestId('vote-unsynced')).toBeTruthy();
+    expect(editable()).toBe(false);
+    expect(mockNotifyWarning).toHaveBeenCalledTimes(1);
+  });
+
+  it('another reviewer\'s confirmed read of the same Series never clears my unsynced vote', async () => {
+    await renderReview(SERIES);
+    await voteUnsynced('Abnormal');
+
+    // Another reviewer signs in: not locked by my vote, and votes.
+    mockUserId = OTHER;
+    await navigate(SERIES);
+    expect(screen.queryByTestId('vote-unsynced')).toBeNull();
+    expect(editable()).toBe(true);
+    fireEvent.click(radio('Not sure'));
+    fireEvent.click(voteButton());
+    await settle();
+    await waitFor(() => expect(editable()).toBe(true));
+    expect(mutations().map(({ target, subject }) => [target, subject])).toEqual([
+      [IMAGE_A, ME],
+      [IMAGE_A, OTHER],
+    ]);
+
+    mockUserId = ME;
+    await navigate(SERIES);
+    expect(screen.getByTestId('vote-unsynced')).toBeTruthy();
+    expect(editable()).toBe(false);
+  });
+
+  it('failed read-back -> navigation -> reopen -> Read again: read by the review shown now; never a second vote', async () => {
+    await renderReview(SERIES);
+    const first = mockReviews;
+    await voteUnsynced('Abnormal');
+
+    await navigate(null);
+    await navigate(SERIES_B);
+    await navigate(SERIES);
+    const reopened = mockReviews;
+    expect(reopened).toBeGreaterThan(first);
+    expect(screen.getByTestId('vote-unsynced')).toBeTruthy();
+
+    mockReads.length = 0;
+    readAgain();
+    await settle();
+    await waitFor(() => expect(editable()).toBe(true));
+    expect(screen.queryByTestId('vote-unsynced')).toBeNull();
+    expect(radio('Abnormal').checked).toBe(true);
+    // Only the review shown now read the Series (never the closed one).
+    expect(mockReads.length).toBeGreaterThan(0);
+    expect(mockReads.every(({ review, seriesId }) => review === reopened && seriesId === SERIES)).toBe(true);
+    expect(mutations()).toHaveLength(1);
+  });
+
+  /** Advances fake time by `ms` (requests and timers of the review included). */
+  const tick = (ms: number) =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  /** As `navigate`, under fake timers. */
+  const goTo = async (seriesId: string | null) => {
+    view.rerender(
+      <Provider store={store}>{seriesId ? <Page seriesId={seriesId} /> : null}</Provider>
+    );
+    await tick(50);
+  };
+
+  it('a GET that never answers: unsynced in time (vote saved, one POST), then Read again', async () => {
+    await renderReview(SERIES);
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+    try {
+      fireEvent.click(radio('Abnormal'));
+      mockServer.holdGets = true;
+      fireEvent.click(voteButton());
+      await tick(10);
+      expect(mutations()).toHaveLength(1);
+      expect(editable()).toBe(false);
+
+      // The read-back never answers: unsynced once the time is up.
+      await tick(15000);
+      expect(screen.getByTestId('vote-unsynced')).toBeTruthy();
+      expect(mockNotifySuccess).toHaveBeenCalledWith(`Vote added: ${LABEL}`);
+      expect(mockNotifyWarning).toHaveBeenCalledWith(
+        `Votes not refreshed (${LABEL}): the Series could not be read in time. The vote is saved; read the votes again before editing.`
+      );
+      expect(mockNotifyError).not.toHaveBeenCalled();
+
+      // Its late answer changes nothing; Read again does.
+      mockServer.holdGets = false;
+      while (mockServer.held.length) {
+        const next = mockServer.held.shift();
+        next?.release();
+        await tick(10);
+      }
+      expect(screen.getByTestId('vote-unsynced')).toBeTruthy();
+      readAgain();
+      await tick(200);
+      expect(screen.queryByTestId('vote-unsynced')).toBeNull();
+      expect(editable()).toBe(true);
+      expect(radio('Abnormal').checked).toBe(true);
+      expect(mutations()).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('closed during the read-back, which then never answers: unsynced (no lock left running), one POST', async () => {
+    await renderReview(SERIES);
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+    try {
+      fireEvent.click(radio('Abnormal'));
+      mockServer.holdGets = true;
+      fireEvent.click(voteButton());
+      await tick(10);
+      expect(mutations()).toHaveLength(1);
+      await goTo(null);
+      await tick(15000);
+      mockServer.holdGets = false;
+      await goTo(SERIES);
+      expect(screen.getByTestId('vote-unsynced')).toBeTruthy();
+      expect(editable()).toBe(false);
+
+      // The hung request is RTK Query's, shared, never aborted: while it
+      // runs, Read again waits for it, then gives up in time (unsynced).
+      readAgain();
+      await tick(200);
+      expect(editable()).toBe(false);
+      await tick(15000);
+      expect(screen.getByTestId('vote-unsynced')).toBeTruthy();
+      expect(mockNotifyWarning).toHaveBeenLastCalledWith(
+        `Votes not refreshed (${LABEL}): the Series could not be read in time. The vote is saved; read the votes again before editing.`
+      );
+
+      // Once it has ended, Read again reads.
+      while (mockServer.held.length) {
+        const next = mockServer.held.shift();
+        next?.release();
+        await tick(10);
+      }
+      readAgain();
+      await tick(200);
+      expect(editable()).toBe(true);
+      expect(radio('Abnormal').checked).toBe(true);
+      expect(mutations()).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

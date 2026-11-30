@@ -1,5 +1,15 @@
 import { act, renderHook } from '@testing-library/react';
-import { runExclusive, useVotesRunning, voteKey, VoteBusyError } from './useImageVote';
+import {
+  reconcile,
+  resetVoteLocksForTests,
+  resyncVotes,
+  runExclusive,
+  useVotesRunning,
+  useVotesUnsynced,
+  voteKey,
+  VoteBusyError,
+} from './useImageVote';
+import type { VoteSync } from './reviewSync';
 
 jest.mock('../../../store/apis', () => ({}));
 jest.mock('../../../auth/useAuth', () => ({}));
@@ -73,5 +83,109 @@ describe('vote operations: one at a time per reviewer and image', () => {
       await running;
     });
     expect(result.current).toBe(false);
+  });
+});
+
+describe('unsynced votes: cleared only by a read of their own Series, for their reviewer', () => {
+  const NOW = 1_000;
+  /** A review of `seriesId`: its read fails, or confirms `imageIds` (started at `started`). */
+  const review = (seriesId: string, outcome: { fails: true } | { imageIds: string[]; started?: number }): VoteSync => ({
+    scope: { patientId: 'p1', seriesId },
+    read: jest.fn(),
+    confirm: jest.fn(async () => {
+      if ('fails' in outcome) throw new Error('503');
+      return {
+        patientId: 'p1',
+        seriesId,
+        startedTimeStamp: outcome.started ?? NOW + 100,
+        imageIds: new Set(outcome.imageIds),
+      };
+    }),
+  });
+  /** `reviewer`'s saved vote on `imageId` whose read-back failed. */
+  const leaveUnsynced = (reviewer: string, imageId: string, seriesId: string) =>
+    runExclusive([voteKey(reviewer, imageId)], () =>
+      reconcile(reviewer, [imageId], NOW, review(seriesId, { fails: true }))
+    );
+  /** Reads a hook once (unmounted at once: no later updates). */
+  const readOnce = (hook: () => boolean) => {
+    const { result, unmount } = renderHook(hook);
+    const value = result.current;
+    unmount();
+    return value;
+  };
+  const unsynced = (reviewer: string, imageId: string) =>
+    readOnce(() => useVotesUnsynced([voteKey(reviewer, imageId)]));
+  const locked = (reviewer: string, imageId: string) =>
+    readOnce(() => useVotesRunning([voteKey(reviewer, imageId)]));
+
+  beforeEach(() => resetVoteLocksForTests());
+
+  it('a confirmed read clears its reviewer\'s votes in that Series on images it shows; nothing else', async () => {
+    await leaveUnsynced('me', 'a1', 'A'); // covered
+    await leaveUnsynced('me', 'a9', 'A'); // not in the read
+    await leaveUnsynced('me', 'b1', 'B'); // another Series
+    await leaveUnsynced('other', 'a1', 'A'); // another reviewer
+    // A running operation (another vote being saved).
+    const running = deferred();
+    const pending = runExclusive([voteKey('me', 'a3')], () => running.promise);
+
+    // My vote on a2 is saved and confirmed by a read of A showing a1..a3.
+    await expect(
+      runExclusive([voteKey('me', 'a2')], () =>
+        reconcile('me', ['a2'], NOW, review('A', { imageIds: ['a1', 'a2', 'a3'] }))
+      )
+    ).resolves.toEqual({ synced: true });
+
+    expect(unsynced('me', 'a1')).toBe(false);
+    expect(locked('me', 'a2')).toBe(false);
+    expect(unsynced('me', 'a9')).toBe(true);
+    expect(unsynced('me', 'b1')).toBe(true);
+    expect(unsynced('other', 'a1')).toBe(true);
+    expect(locked('me', 'a3')).toBe(true);
+    expect(unsynced('me', 'a3')).toBe(false);
+    running.resolve();
+    await pending;
+  });
+
+  it('a read started before the vote never clears it', async () => {
+    await leaveUnsynced('me', 'a1', 'A');
+    await runExclusive([voteKey('me', 'a2')], () =>
+      reconcile('me', ['a2'], NOW, review('A', { imageIds: ['a1', 'a2'], started: NOW - 1 }))
+    );
+    expect(unsynced('me', 'a1')).toBe(true);
+  });
+
+  it('Read again with another Series\' review reads nothing and changes nothing', async () => {
+    await leaveUnsynced('me', 'a1', 'A');
+    const other = review('B', { imageIds: ['a1'] });
+    await resyncVotes('me', ['a1'], other);
+    expect(other.confirm).not.toHaveBeenCalled();
+    expect(unsynced('me', 'a1')).toBe(true);
+  });
+
+  it('Read again with the review shown now: one read, the vote synced; failing again keeps it unsynced', async () => {
+    await leaveUnsynced('me', 'a1', 'A');
+    const failing = review('A', { fails: true });
+    await expect(resyncVotes('me', ['a1'], failing)).rejects.toThrow('503');
+    expect(unsynced('me', 'a1')).toBe(true);
+
+    const shown = review('A', { imageIds: ['a1', 'a2'] });
+    await resyncVotes('me', ['a1'], shown);
+    expect(shown.confirm).toHaveBeenCalledTimes(1);
+    expect(shown.confirm).toHaveBeenCalledWith(NOW);
+    expect(locked('me', 'a1')).toBe(false);
+  });
+
+  it('Read again of a Series no longer showing the image: stays unsynced', async () => {
+    await leaveUnsynced('me', 'a1', 'A');
+    await resyncVotes('me', ['a1'], review('A', { imageIds: ['a2'] }));
+    expect(unsynced('me', 'a1')).toBe(true);
+  });
+
+  it('without a review (sync null) nothing is read and nothing changes', async () => {
+    await leaveUnsynced('me', 'a1', 'A');
+    await resyncVotes('me', ['a1'], null);
+    expect(unsynced('me', 'a1')).toBe(true);
   });
 });

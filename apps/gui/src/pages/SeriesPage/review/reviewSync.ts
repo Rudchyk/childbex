@@ -16,30 +16,48 @@ export interface SeriesRead {
   startedTimeStamp?: number;
 }
 
-/** Reconciles the review with the Series as the server has it. */
+/** The Series a review reconciles. */
+export interface SyncScope {
+  patientId: string;
+  seriesId: string;
+}
+
+/** A read of the review's Series, started at `startedTimeStamp`, shown. */
+export interface SyncConfirmation extends SyncScope {
+  startedTimeStamp: number;
+  /** The images it presents. */
+  imageIds: Set<string>;
+}
+
+/** Reconciles one review (one patient's Series) with the server. */
 export interface VoteSync {
+  scope: SyncScope;
   /**
    * The Series as read by a request started at or after `since` (one
    * already running from before is joined, then read again). Rejects when
-   * it cannot be read.
+   * it cannot be read, also in time.
    */
   read: (since: number) => Promise<{ data: PatientSeriesResponse; startedTimeStamp: number }>;
   /**
    * Resolves once the review shows the Series read by a request started at
    * or after `since` (e.g. when a vote's response arrived): the store has
-   * it and the review has rendered it. Never sends a vote. Rejects when the
-   * Series cannot be read (then nothing is retried automatically).
-   * Resolves with that request's start.
+   * it and the review has rendered it (or the review was closed meanwhile).
+   * Never sends a vote. Rejects when the Series cannot be read, in time or
+   * at all (then nothing is retried automatically).
    */
-  confirm: (since: number) => Promise<number>;
+  confirm: (since: number) => Promise<SyncConfirmation>;
 }
 
 export const ReviewSyncContext = createContext<VoteSync | null>(null);
 
 /** Finished reads at most per call (a running request joined first). */
 const MAX_READS = 3;
-/** How long a call waits for reads it cannot join (another one running). */
-const READ_TIMEOUT_MS = 15000;
+/**
+ * How long a call may take to read the Series: every read it waits for,
+ * one that never answers included. A late answer is ignored (the request
+ * is never aborted: RTK Query shares it).
+ */
+export const READ_TIMEOUT_MS = 15000;
 const READ_POLL_MS = 50;
 /** How long the review may take to render a read Series. */
 const RENDER_TIMEOUT_MS = 5000;
@@ -51,13 +69,32 @@ export class SyncError extends Error {
   }
 }
 
+/** `work`, or a SyncError once `deadline` (ms) has passed. */
+const beforeDeadline = <T>(work: PromiseLike<T>, deadline: number) =>
+  new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(
+      () => reject(new SyncError('the Series could not be read in time')),
+      Math.max(0, deadline - Date.now())
+    );
+    Promise.resolve(work).then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+
 /**
  * The review's reconciliation with the canonical Series. `read` starts (or
  * joins: RTK Query lets a lazy query join a request already running for the
  * same Series, which may have started before the vote) a read; only a read
  * started at or after `since` counts, and a confirmation only once `data`
  * (what the review renders) is that read's data. Unmounted: nothing left to
- * show, so a pending confirmation ends.
+ * show, so a confirmation ends with the read.
  */
 export const useCanonicalSync = (
   read: () => PromiseLike<SeriesRead>,
@@ -66,6 +103,8 @@ export const useCanonicalSync = (
   const renderedRef = useRef(data);
   const mountedRef = useRef(true);
   const waitersRef = useRef(new Set<{ data: PatientSeriesResponse; done: () => void }>());
+  const patientId = data.patient.id;
+  const seriesId = data.series.id;
 
   // After the commit: the review and its form have these props.
   useEffect(() => {
@@ -111,12 +150,14 @@ export const useCanonicalSync = (
     async (since: number) => {
       const deadline = Date.now() + READ_TIMEOUT_MS;
       for (let reads = 0; reads < MAX_READS; ) {
-        const state = await read();
+        const state = await beforeDeadline(read(), deadline);
         if (state.isError) throw state.error ?? new SyncError('the Series could not be read');
         // Still running and not joined (RTK Query joins only requests it
         // started from the same dispatch): wait for it, then read again.
         if (state.isLoading) {
-          if (Date.now() > deadline) throw new SyncError('the Series could not be read in time');
+          if (Date.now() + READ_POLL_MS > deadline) {
+            throw new SyncError('the Series could not be read in time');
+          }
           await new Promise((resolve) => window.setTimeout(resolve, READ_POLL_MS));
           continue;
         }
@@ -137,13 +178,24 @@ export const useCanonicalSync = (
   );
 
   const confirm = useCallback(
-    async (since: number) => {
+    async (since: number): Promise<SyncConfirmation> => {
       const fresh = await readSince(since);
+      if (fresh.data.patient.id !== patientId || fresh.data.series.id !== seriesId) {
+        throw new SyncError('another Series was read');
+      }
       await rendered(fresh.data);
-      return fresh.startedTimeStamp;
+      return {
+        patientId,
+        seriesId,
+        startedTimeStamp: fresh.startedTimeStamp,
+        imageIds: new Set(fresh.data.images.map(({ id }) => id)),
+      };
     },
-    [readSince, rendered]
+    [readSince, rendered, patientId, seriesId]
   );
 
-  return useMemo(() => ({ read: readSince, confirm }), [readSince, confirm]);
+  return useMemo(
+    () => ({ scope: { patientId, seriesId }, read: readSince, confirm }),
+    [patientId, seriesId, readSince, confirm]
+  );
 };

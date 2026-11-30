@@ -5,7 +5,12 @@ import {
   useUpdatePatientImageReviewVoteMutation,
 } from '../../../store/apis';
 import { useAuth } from '../../../auth/useAuth';
-import { ReviewSyncContext, type VoteSync } from './reviewSync';
+import {
+  ReviewSyncContext,
+  SyncError,
+  type SyncConfirmation,
+  type VoteSync,
+} from './reviewSync';
 
 /** The request state of a reviewer's vote on one image (RTK fixedCacheKey). */
 export const voteKey = (reviewerId: string | undefined, patientImageId: string) =>
@@ -18,12 +23,21 @@ export const voteKey = (reviewerId: string | undefined, patientImageId: string) 
  * starting before it is rendered. Other reviewers' keys never collide.
  * - running: its checks, the request and the reconciliation after it;
  * - unsynced: saved, but the review could not be shown the Series as the
- *   server has it since; read again (`resyncVotes`) to go on editing.
+ *   server has it since; read again (`resyncVotes`) to go on editing. It
+ *   belongs to one reviewer, image, patient and Series: only a read of that
+ *   Series showing that image clears it.
  * The review form is read-only in both.
  */
-type VoteLock =
-  | { state: 'running' }
-  | { state: 'unsynced'; since: number; sync: VoteSync; error: unknown };
+type Unsynced = {
+  state: 'unsynced';
+  reviewerId: string | undefined;
+  imageId: string;
+  patientId: string;
+  seriesId: string;
+  since: number;
+  error: unknown;
+};
+type VoteLock = { state: 'running' } | Unsynced;
 const locks = new Map<string, VoteLock>();
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((listener) => listener());
@@ -60,11 +74,22 @@ export const runExclusive = async <T>(keys: string[], task: () => Promise<T>): P
   }
 };
 
-/** Votes saved before `readStart` are shown as the server has them now. */
-const syncedUpTo = (readStart: number) => {
+/** Whether `confirmed` shows the vote of `lock` as the server has it. */
+const covers = (confirmed: SyncConfirmation, lock: Unsynced) =>
+  lock.patientId === confirmed.patientId &&
+  lock.seriesId === confirmed.seriesId &&
+  confirmed.imageIds.has(lock.imageId) &&
+  lock.since <= confirmed.startedTimeStamp;
+
+/**
+ * The unsynced votes of `reviewerId` that `confirmed` (a read of one Series,
+ * shown) now shows as saved: only that reviewer's, in that patient's
+ * Series, on images it presents. Any other lock is left as it is.
+ */
+const syncedBy = (reviewerId: string | undefined, confirmed: SyncConfirmation) => {
   let any = false;
   locks.forEach((lock, key) => {
-    if (lock.state === 'unsynced' && lock.since <= readStart) {
+    if (lock.state === 'unsynced' && lock.reviewerId === reviewerId && covers(confirmed, lock)) {
       locks.delete(key);
       any = true;
     }
@@ -75,46 +100,70 @@ const syncedUpTo = (readStart: number) => {
 export type SyncOutcome = { synced: true } | { synced: false; error: unknown };
 
 /**
- * After a saved vote (inside its `runExclusive`): keeps `keys` locked until
- * the review shows the Series read after `since` (the response's arrival).
- * If that fails the vote stays saved: `keys` become unsynced (never retried
- * automatically, never sent again). Without a review to sync (`sync` null)
- * there is nothing to reconcile.
+ * After `reviewerId`'s saved vote on `imageIds` (inside its
+ * `runExclusive`): keeps them locked until the review (`sync`) shows the
+ * Series read after `since` (the response's arrival). If that fails the
+ * vote stays saved: they become unsynced in that review's Series (never
+ * retried automatically, never sent again). Without a review to sync
+ * (`sync` null) there is nothing to reconcile.
  */
 export const reconcile = async (
-  keys: string[],
+  reviewerId: string | undefined,
+  imageIds: string[],
   since: number,
   sync: VoteSync | null
 ): Promise<SyncOutcome> => {
   if (!sync) return { synced: true };
   try {
-    syncedUpTo(await sync.confirm(since));
+    syncedBy(reviewerId, await sync.confirm(since));
     return { synced: true };
   } catch (error) {
-    keys.forEach((key) => locks.set(key, { state: 'unsynced', since, sync, error }));
+    imageIds.forEach((imageId) =>
+      locks.set(voteKey(reviewerId, imageId), {
+        state: 'unsynced',
+        reviewerId,
+        imageId,
+        patientId: sync.scope.patientId,
+        seriesId: sync.scope.seriesId,
+        since,
+        error,
+      })
+    );
     changed();
     return { synced: false, error };
   }
 };
 
 /**
- * Reads the Series again for unsynced `keys` (only a read: the votes are
- * saved). Rejects, and they stay unsynced, when it fails again.
+ * Reads the Series again for `reviewerId`'s unsynced votes on `imageIds`,
+ * with the review shown now (`sync`, never one closed since): only a read,
+ * the votes are saved. Only votes of that review's patient and Series are
+ * read again. Rejects, and they stay unsynced, when it fails again.
  */
-export const resyncVotes = async (keys: string[]) => {
-  const pending = keys
-    .map((key) => [key, locks.get(key)] as const)
-    .filter((entry): entry is readonly [string, Extract<VoteLock, { state: 'unsynced' }>] =>
-      entry[1]?.state === 'unsynced'
+export const resyncVotes = async (
+  reviewerId: string | undefined,
+  imageIds: string[],
+  sync: VoteSync | null
+) => {
+  const pending = imageIds
+    .map((imageId) => [voteKey(reviewerId, imageId), locks.get(voteKey(reviewerId, imageId))] as const)
+    .filter(
+      (entry): entry is readonly [string, Unsynced] =>
+        entry[1]?.state === 'unsynced' &&
+        !!sync &&
+        entry[1].patientId === sync.scope.patientId &&
+        entry[1].seriesId === sync.scope.seriesId
     );
-  if (!pending.length) return;
+  if (!sync || !pending.length) return;
   pending.forEach(([key]) => locks.set(key, { state: 'running' }));
   changed();
   try {
-    const since = Math.max(...pending.map(([, lock]) => lock.since));
-    const readStart = await pending[0][1].sync.confirm(since);
-    pending.forEach(([key]) => locks.delete(key));
-    syncedUpTo(readStart);
+    const confirmed = await sync.confirm(Math.max(...pending.map(([, lock]) => lock.since)));
+    pending.forEach(([key, lock]) => {
+      if (covers(confirmed, lock)) locks.delete(key);
+      else locks.set(key, { ...lock, error: new SyncError('the image is not in this Series') });
+    });
+    syncedBy(reviewerId, confirmed);
     changed();
   } catch (error) {
     pending.forEach(([key, lock]) => locks.set(key, { ...lock, error }));
@@ -211,12 +260,15 @@ export const useImageVote = (patientImageId: string, reviewerId?: string) => {
 
   /** After `save`, inside `exclusive`: reconciles with the canonical Series. */
   const settle = useCallback(
-    (since: number) => reconcile([fixedCacheKey], since, sync),
-    [fixedCacheKey, sync]
+    (since: number) => reconcile(subject, [patientImageId], since, sync),
+    [subject, patientImageId, sync]
   );
 
   /** Reads the Series again after a failed reconciliation (never re-votes). */
-  const resync = useCallback(() => resyncVotes([fixedCacheKey]), [fixedCacheKey]);
+  const resync = useCallback(
+    () => resyncVotes(subject, [patientImageId], sync),
+    [subject, patientImageId, sync]
+  );
 
   return { isSaving, running, unsynced, exclusive, save, settle, resync };
 };

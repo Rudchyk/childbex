@@ -85,7 +85,7 @@ export const BulkReviewActions: FC<BulkReviewActionsProps> = ({
         }).unwrap();
         // Held until the review shows the saved votes (or explicitly not
         // synced), so a form shows them before it can be edited again.
-        return { saved, sync: await reconcile(keys, Date.now(), sync) };
+        return { saved, sync: await reconcile(subject, selectedIds, Date.now(), sync) };
       });
       notifySuccess(
         `${opinionLabels[vote]} saved for ${result.saved.requested} ${pluralize('slice', result.saved.requested)}` +
@@ -112,7 +112,7 @@ export const BulkReviewActions: FC<BulkReviewActionsProps> = ({
   // Only a read: the votes are saved and are never sent again.
   const readAgain = async () => {
     try {
-      await resyncVotes(keys);
+      await resyncVotes(userId, selectedIds, sync);
     } catch (error) {
       notifyWarning(
         `Votes not refreshed (${what}): ${getErrorMessage(error) || 'unknown error'}.`
