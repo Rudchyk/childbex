@@ -1,16 +1,18 @@
 import { FC, useContext } from 'react';
 import { Button, Stack, Typography } from '@mui/material';
 import pluralize from 'pluralize';
-import { PatientImageReviewVoteTypes } from '@libs/schemas';
+import { PatientImageReviewVoteTypes, type SeriesImage } from '@libs/schemas';
 import { useNotifications } from '../../../modules/notifications';
 import { useBulkReviewVoteMutation } from '../../../store/apis';
 import { useAuth } from '../../../auth/useAuth';
 import { getErrorMessage } from '../../../utils';
 import {
+  isVoteConflict,
   NoReviewerError,
   reconcile,
   resyncVotes,
   runExclusive,
+  seenVote,
   useVotesRunning,
   useVotesUnsynced,
   voteKey,
@@ -27,6 +29,11 @@ interface BulkReviewActionsProps {
   selectedIds: string[];
   /** After a saved bulk vote (clears the selection). */
   onSaved: () => void;
+  /**
+   * The reviewer's own vote on an image as the list shows it now (issue
+   * #76): what a bulk vote is based on, read at the click.
+   */
+  ownVoteOf: (imageId: string) => Pick<SeriesImage['votes'][number], 'id' | 'revision'> | undefined;
 }
 
 const buttonColor: Record<PatientImageReviewVoteTypes, 'success' | 'error' | 'warning'> = {
@@ -51,6 +58,7 @@ export const BulkReviewActions: FC<BulkReviewActionsProps> = ({
   seriesId,
   selectedIds,
   onSaved,
+  ownVoteOf,
 }) => {
   const [bulkReviewVote, { isLoading }] = useBulkReviewVoteMutation();
   const sync = useContext(ReviewSyncContext);
@@ -69,6 +77,8 @@ export const BulkReviewActions: FC<BulkReviewActionsProps> = ({
     try {
       if (!userId) throw new NoReviewerError();
       const subject = userId;
+      // The versions shown at the click, never newer ones read later.
+      const expected = selectedIds.map((imageId) => ({ imageId, ...seenVote(ownVoteOf(imageId)) }));
       const result = await runExclusive(keys, async () => {
         // The form's unsaved input is never replaced by a bulk vote.
         if (selectedIds.some((id) => drafts?.get(draftKey(subject, id))?.dirty)) {
@@ -76,13 +86,27 @@ export const BulkReviewActions: FC<BulkReviewActionsProps> = ({
             'the review form has unsaved changes for a selected slice. Save or discard them first'
           );
         }
-        const saved = await bulkReviewVote({
-          patientId,
-          seriesId,
-          imageIds: selectedIds,
-          vote,
-          subject,
-        }).unwrap();
+        let saved;
+        try {
+          saved = await bulkReviewVote({
+            patientId,
+            seriesId,
+            imageIds: selectedIds,
+            vote,
+            expected,
+            subject,
+          }).unwrap();
+        } catch (error) {
+          // A selected vote changed elsewhere: nothing was saved on any
+          // slice. Shown as it is now (the selection stays); never retried.
+          if (isVoteConflict(error)) {
+            await sync?.confirm(Date.now()).catch(() => undefined);
+            throw new BulkRefused(
+              'your vote on a selected slice was changed elsewhere since you saw it; nothing was saved. Check the selected slices and vote again'
+            );
+          }
+          throw error;
+        }
         // Held until the review shows the saved votes (or explicitly not
         // synced), so a form shows them before it can be edited again.
         return { saved, sync: await reconcile(subject, selectedIds, Date.now(), sync) };

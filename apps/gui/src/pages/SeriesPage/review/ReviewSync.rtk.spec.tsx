@@ -42,8 +42,19 @@ let mockReviews = 0;
 const LABEL = 'Slice 1 / 2 loaded · Instance #1';
 
 type SavedVote = SeriesImage['votes'][number];
-type Args = { url: string; method?: string; body?: { vote: string; comment?: string | null; imageIds?: string[] }; subject?: string };
-type Answer = { data: unknown } | { error: { status: number; data: { message: string } } };
+type Expected = { voteId: string | null; revision: number | null };
+type Args = {
+  url: string;
+  method?: string;
+  body?: {
+    vote: string;
+    comment?: string | null;
+    imageIds?: string[];
+    expected?: Expected | (Expected & { imageId: string })[] | null;
+  };
+  subject?: string;
+};
+type Answer = { data: unknown } | { error: { status: number; data: { message: string; code?: string } } };
 
 /** One request as the fake server saw it (no tokens, synthetic ids only). */
 interface Logged {
@@ -71,16 +82,21 @@ const mockServer = {
   /** The next this many GETs fail (503). */
   failGets: 0,
   held: [] as { method: string; release: () => void }[],
+  /** The precondition each vote request carried, in order. */
+  expected: [] as { endpoint: string; expected: unknown }[],
+  /** Runs when the next vote request arrives (another session meanwhile). */
+  beforeNextVote: null as null | (() => void),
 };
 
 const savedVote = (imageId: string, reviewerId: string, vote: string, comment: string | null): SavedVote =>
   ({
-    id: `v-${++mockServer.seq}`,
+    id: `aaaaaaaa-0000-4000-8000-${String(++mockServer.seq).padStart(12, '0')}`,
     patientImageId: imageId,
     reviewerId,
     reviewerName: reviewerId === ME ? 'Dr Me' : 'Dr Other',
     vote,
     comment,
+    revision: 1,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
   }) as SavedVote;
@@ -136,11 +152,31 @@ const snapshot = (seriesId = SERIES): PatientSeriesResponse => ({
   review: { imageSetRevision: 'rev', completions: [] },
 });
 
+/** Writes a vote as the backend does: a change is a new revision (issue #76). */
 const setVote = (imageId: string, reviewerId: string, vote: string, comment: string | null) => {
   const votes = mockServer.votes.get(imageId) ?? new Map<string, SavedVote>();
   const before = votes.get(reviewerId);
-  votes.set(reviewerId, before ? { ...before, vote, comment } as SavedVote : savedVote(imageId, reviewerId, vote, comment));
+  const changed = !before || before.vote !== vote || before.comment !== comment;
+  votes.set(
+    reviewerId,
+    before
+      ? ({ ...before, vote, comment, revision: before.revision + (changed ? 1 : 0) } as SavedVote)
+      : savedVote(imageId, reviewerId, vote, comment)
+  );
   mockServer.votes.set(imageId, votes);
+};
+/** Whether the stored own vote is the version the request names. */
+const isExpected = (imageId: string, reviewerId: string, expected: Expected) => {
+  const stored = mockServer.votes.get(imageId)?.get(reviewerId);
+  return expected.voteId === null
+    ? !stored
+    : !!stored && stored.id === expected.voteId && stored.revision === expected.revision;
+};
+const VOTE_CONFLICT: Answer = {
+  error: { status: 409, data: { message: 'Your vote on this image changed since you saw it.', code: 'VOTE_CONFLICT' } },
+};
+const PRECONDITION_REQUIRED: Answer = {
+  error: { status: 428, data: { message: 'The vote you saw is required.', code: 'VOTE_PRECONDITION_REQUIRED' } },
 };
 
 /** The server: a GET reads the state when it arrives; a vote is applied when answered. */
@@ -166,26 +202,39 @@ const fakeBaseQuery: BaseQueryFn<Args, unknown, { status: number; data: { messag
       else setTimeout(send, 0);
       return;
     }
+    // As the backend: the precondition is checked when the vote is applied
+    // (under the image lock there), before anything is written.
     const apply = (): Answer => {
       const body = args.body ?? { vote: '' };
+      const subject = args.subject ?? '';
+      if (body.expected == null) return PRECONDITION_REQUIRED;
       if ((match = args.url.match(UPDATE_PATH))) {
         entry.endpoint = 'vote:update';
         entry.target = match[1];
-        setVote(match[1], args.subject ?? '', body.vote, body.comment ?? null);
+        const expected = body.expected as Expected;
+        if (expected.voteId !== match[2] || !isExpected(match[1], subject, expected)) return VOTE_CONFLICT;
+        setVote(match[1], subject, body.vote, body.comment ?? null);
         return { data: null };
       }
       if ((match = args.url.match(ADD_PATH))) {
         entry.endpoint = 'vote:add';
         entry.target = match[1];
-        setVote(match[1], args.subject ?? '', body.vote, body.comment ?? null);
+        if (!isExpected(match[1], subject, body.expected as Expected)) return VOTE_CONFLICT;
+        setVote(match[1], subject, body.vote, body.comment ?? null);
         return { data: null };
       }
       if (args.url.match(BULK_PATH)) {
         entry.endpoint = 'vote:bulk';
-        entry.target = (body.imageIds ?? []).join(',');
-        (body.imageIds ?? []).forEach((id) => setVote(id, args.subject ?? '', body.vote, null));
-        const count = body.imageIds?.length ?? 0;
-        return { data: { requested: count, created: count, changed: 0, unchanged: 0 } };
+        const ids = body.imageIds ?? [];
+        entry.target = ids.join(',');
+        const expected = body.expected as (Expected & { imageId: string })[];
+        // All or nothing.
+        if (!ids.every((id) => isExpected(id, subject, expected.find((e) => e.imageId === id) ?? { voteId: null, revision: null }))) {
+          return VOTE_CONFLICT;
+        }
+        // A bulk vote keeps saved comments.
+        ids.forEach((id) => setVote(id, subject, body.vote, mockServer.votes.get(id)?.get(subject)?.comment ?? null));
+        return { data: { requested: ids.length, created: ids.length, changed: 0, unchanged: 0 } };
       }
       return { error: { status: 404, data: { message: 'not mocked' } } };
     };
@@ -197,6 +246,11 @@ const fakeBaseQuery: BaseQueryFn<Args, unknown, { status: number; data: { messag
         : BULK_PATH.test(args.url)
           ? 'vote:bulk'
           : '?';
+    mockServer.expected.push({ endpoint: entry.endpoint, expected: args.body?.expected });
+    // Another session changes a vote just before this request is handled.
+    const changeMeanwhile = mockServer.beforeNextVote;
+    mockServer.beforeNextVote = null;
+    changeMeanwhile?.();
     const send = () => answer(apply());
     if (mockServer.holdMutations) mockServer.held.push({ method, release: send });
     else setTimeout(send, 0);
@@ -211,7 +265,7 @@ const mockApi = createApi({
       query: ({ patientId, seriesId }) => ({ url: generatePath(apiRoutes.patientSeries, { patientId, seriesId }) }),
       providesTags: ['patient'],
     }),
-    addPatientImageReviewVote: builder.mutation<void, { id: string; vote: string; comment: string | null; subject: string }>({
+    addPatientImageReviewVote: builder.mutation<void, { id: string; vote: string; comment: string | null; expected: Expected; subject: string }>({
       query: ({ id, subject, ...body }) => ({
         url: generatePath(apiRoutes.patientImagesReviewsVotes, { id }),
         method: 'POST',
@@ -222,7 +276,7 @@ const mockApi = createApi({
     }),
     updatePatientImageReviewVote: builder.mutation<
       void,
-      { id: string; voteId: string; vote: string; comment: string | null; subject: string }
+      { id: string; voteId: string; vote: string; comment: string | null; expected: Expected; subject: string }
     >({
       query: ({ id, voteId, subject, ...body }) => ({
         url: generatePath(apiRoutes.patientImageReviewVote, { id, voteId }),
@@ -234,12 +288,12 @@ const mockApi = createApi({
     }),
     bulkReviewVote: builder.mutation<
       { requested: number; created: number; changed: number; unchanged: number },
-      { patientId: string; seriesId: string; imageIds: string[]; vote: string; subject: string }
+      { patientId: string; seriesId: string; imageIds: string[]; vote: string; expected: (Expected & { imageId: string })[]; subject: string }
     >({
-      query: ({ patientId, seriesId, imageIds, vote, subject }) => ({
+      query: ({ patientId, seriesId, imageIds, vote, expected, subject }) => ({
         url: generatePath(apiRoutes.patientSeriesReviewVotes, { patientId, seriesId }),
         method: 'POST',
-        body: { imageIds, vote },
+        body: { imageIds, vote, expected },
         subject,
       }),
       invalidatesTags: ['patient'],
@@ -308,6 +362,9 @@ const Review: FC<{ data: PatientSeriesResponse }> = ({ data }) => {
           seriesId={seriesId}
           selectedIds={data.images.map(({ id }) => id).reverse()}
           onSaved={() => undefined}
+          ownVoteOf={(imageId) =>
+            data.images.find(({ id }) => id === imageId)?.votes.find(({ reviewerId }) => reviewerId === ME)
+          }
         />
         <button type="button" onClick={() => setMenuOpen(true)}>
           Open menu
@@ -427,6 +484,8 @@ beforeEach(() => {
   mockServer.holdMutations = false;
   mockServer.failGets = 0;
   mockServer.held.length = 0;
+  mockServer.expected.length = 0;
+  mockServer.beforeNextVote = null;
   mockUserId = ME;
   mockReads.length = 0;
   jest.clearAllMocks();
@@ -904,5 +963,199 @@ describe('reconciliation scope: one reviewer, one patient\'s Series, its images'
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('optimistic concurrency: a vote changed elsewhere is never overwritten (issue #76)', () => {
+  /** My vote on image A as the server has it now. */
+  const stored = () => mockServer.votes.get(IMAGE_A)?.get(ME);
+  /** Another session of mine changes my vote on A (the server only). */
+  const changeElsewhere = (vote: string, comment: string | null) => setVote(IMAGE_A, ME, vote, comment);
+  const conflicts = () => mockServer.log.filter(({ status }) => status === 409);
+
+  it('form: refused with 409; the draft is kept, the current vote is shown; nothing is retried', async () => {
+    setVote(IMAGE_A, ME, 'normal', 'first');
+    await renderReview();
+    const seen = { voteId: stored()?.id, revision: 1 };
+    fireEvent.click(radio('Abnormal'));
+    fireEvent.change(comment(), { target: { value: 'my draft' } });
+    changeElsewhere('uncertain', 'from the other session'); // revision 2
+
+    fireEvent.click(voteButton());
+    await settle();
+    await waitFor(() => expect(editable()).toBe(true));
+
+    // One request, based on the version the draft was made from.
+    expect(mutations()).toEqual([{ method: 'PATCH', endpoint: 'vote:update', target: IMAGE_A, subject: ME, status: 409 }]);
+    expect(mockServer.expected).toEqual([{ endpoint: 'vote:update', expected: seen }]);
+    expect(stored()).toMatchObject({ vote: 'uncertain', comment: 'from the other session', revision: 2 });
+    // The draft is kept; the vote as it is now is shown, with the choice.
+    expect(radio('Abnormal').checked).toBe(true);
+    expect(comment().value).toBe('my draft');
+    const notice = screen.getByTestId('vote-changed-meanwhile');
+    expect(notice.textContent).toMatch(/Not saved: your saved vote changed meanwhile \(now Not sure, comment “from the other session”\)/);
+    expect(mockNotifyError).toHaveBeenCalledWith(
+      `Vote not saved (${LABEL}): your vote was changed elsewhere since you saw it. Your changes are kept: review the current vote, then apply them again or discard them.`
+    );
+    expect(mockNotifySuccess).not.toHaveBeenCalled();
+    // A read of the Series after the refusal (the form shows it).
+    expect(gets()).toBeGreaterThanOrEqual(1);
+
+    // Voting again without deciding is refused again (still the old base).
+    fireEvent.click(voteButton());
+    await settle();
+    await waitFor(() => expect(editable()).toBe(true));
+    expect(conflicts()).toHaveLength(2);
+    expect(stored()).toMatchObject({ vote: 'uncertain', revision: 2 });
+
+    // Explicitly applied to the current vote, then voted: saved.
+    fireEvent.click(within(notice).getByRole('button', { name: 'Keep my changes for the current vote' }));
+    expect(screen.queryByTestId('vote-changed-meanwhile')).toBeNull();
+    expect(comment().value).toBe('my draft');
+    fireEvent.click(voteButton());
+    await settle();
+    await waitFor(() => expect(editable()).toBe(true));
+    expect(mockServer.expected.at(-1)).toEqual({ endpoint: 'vote:update', expected: { voteId: seen.voteId, revision: 2 } });
+    expect(stored()).toMatchObject({ vote: 'abnormal', comment: 'my draft', revision: 3 });
+    expect(mockNotifySuccess).toHaveBeenCalledWith(`Vote updated: ${LABEL}`);
+    expect(mutations()).toHaveLength(3);
+  });
+
+  it('form: after a refusal the draft can be discarded: the current vote is shown and based on', async () => {
+    setVote(IMAGE_A, ME, 'normal', null);
+    await renderReview();
+    fireEvent.click(radio('Abnormal'));
+    changeElsewhere('uncertain', null);
+    fireEvent.click(voteButton());
+    await settle();
+    await waitFor(() => expect(screen.getByTestId('vote-changed-meanwhile')).toBeTruthy());
+
+    fireEvent.click(within(screen.getByTestId('vote-changed-meanwhile')).getByRole('button', { name: 'Discard my changes' }));
+    expect(screen.queryByTestId('vote-changed-meanwhile')).toBeNull();
+    expect(radio('Not sure').checked).toBe(true);
+    fireEvent.click(radio('Normal'));
+    fireEvent.click(voteButton());
+    await settle();
+    await waitFor(() => expect(editable()).toBe(true));
+    expect(stored()).toMatchObject({ vote: 'normal', revision: 3 });
+    expect(mutations().map(({ status }) => status)).toEqual([409, 200]);
+  });
+
+  it('form: a draft started before a refetch brought another version keeps its base (refused, never silently rebased)', async () => {
+    setVote(IMAGE_A, ME, 'normal', 'v1');
+    await renderReview();
+    fireEvent.change(comment(), { target: { value: 'typed on v1' } });
+    // The other session's change arrives with a refetch while typing.
+    changeElsewhere('abnormal', 'v2');
+    act(() => {
+      store.dispatch(mockApi.util.invalidateTags(['patient']));
+    });
+    await settle();
+    await waitFor(() => expect(screen.getByTestId('vote-changed-meanwhile')).toBeTruthy());
+    expect(comment().value).toBe('typed on v1');
+
+    fireEvent.click(voteButton());
+    await settle();
+    await waitFor(() => expect(editable()).toBe(true));
+    expect(mockServer.expected).toEqual([{ endpoint: 'vote:update', expected: { voteId: stored()?.id, revision: 1 } }]);
+    expect(stored()).toMatchObject({ vote: 'abnormal', comment: 'v2', revision: 2 });
+  });
+
+  it('menu: based on the version seen when it opened; changed after the Series was read -> refused by the server, never retried', async () => {
+    setVote(IMAGE_A, ME, 'normal', 'kept comment');
+    await renderReview();
+    const seen = { voteId: stored()?.id, revision: 1 };
+    openMenu();
+    // Another session changes the vote right before the menu's vote arrives
+    // (after the menu's own fresh read).
+    mockServer.beforeNextVote = () => changeElsewhere('uncertain', 'elsewhere');
+    fireEvent.click(menuOption('Abnormal'));
+    await settle();
+    await waitFor(() => expect(mockNotifyError).toHaveBeenCalled());
+
+    expect(mutations()).toEqual([{ method: 'PATCH', endpoint: 'vote:update', target: IMAGE_A, subject: ME, status: 409 }]);
+    expect(mockServer.expected).toEqual([{ endpoint: 'vote:update', expected: seen }]);
+    expect(mockNotifyError).toHaveBeenCalledWith(
+      `Vote not saved (${LABEL}): your vote on it changed meanwhile (nothing was overwritten). Check it and vote again`
+    );
+    expect(mockNotifySuccess).not.toHaveBeenCalled();
+    expect(stored()).toMatchObject({ vote: 'uncertain', comment: 'elsewhere', revision: 2 });
+    // Shown as it is now.
+    await waitFor(() => expect(radio('Not sure').checked).toBe(true));
+    await settle();
+    expect(mutations()).toHaveLength(1);
+  });
+
+  it('menu: a change seen by its fresh read is refused before anything is sent (the read never becomes the base)', async () => {
+    setVote(IMAGE_A, ME, 'normal', null);
+    await renderReview();
+    openMenu();
+    changeElsewhere('uncertain', null); // before the menu's read
+    fireEvent.click(menuOption('Abnormal'));
+    await settle();
+    await waitFor(() => expect(mockNotifyError).toHaveBeenCalled());
+    expect(mutations()).toHaveLength(0);
+    expect(stored()).toMatchObject({ vote: 'uncertain', revision: 2 });
+  });
+
+  it('menu: changed and changed back meanwhile (ABA: same value, newer revision) -> refused, nothing sent', async () => {
+    setVote(IMAGE_A, ME, 'normal', 'same');
+    await renderReview();
+    openMenu();
+    changeElsewhere('abnormal', 'same'); // revision 2
+    changeElsewhere('normal', 'same'); // revision 3: looks as before
+    fireEvent.click(menuOption('Not sure'));
+    await settle();
+    await waitFor(() => expect(mockNotifyError).toHaveBeenCalled());
+    expect(mutations()).toHaveLength(0);
+    expect(stored()).toMatchObject({ vote: 'normal', revision: 3 });
+  });
+
+  it('bulk: one stale selected vote refuses the whole request (no image changes); the selection stays; never retried', async () => {
+    setVote(IMAGE_B, ME, 'normal', 'keep me');
+    await renderReview();
+    // My vote on B changes elsewhere after the list showed it.
+    mockServer.beforeNextVote = () => setVote(IMAGE_B, ME, 'uncertain', 'keep me');
+    fireEvent.click(bulkButton('Abnormal'));
+    await settle();
+    await waitFor(() => expect(mockNotifyError).toHaveBeenCalled());
+
+    expect(mutations()).toEqual([
+      { method: 'POST', endpoint: 'vote:bulk', target: `${IMAGE_A},${IMAGE_B}`, subject: ME, status: 409 },
+    ]);
+    expect(mockServer.expected).toEqual([
+      {
+        endpoint: 'vote:bulk',
+        expected: [
+          { imageId: IMAGE_A, voteId: null, revision: null },
+          { imageId: IMAGE_B, voteId: mockServer.votes.get(IMAGE_B)?.get(ME)?.id, revision: 1 },
+        ],
+      },
+    ]);
+    expect(mockServer.votes.get(IMAGE_A)?.get(ME)).toBeUndefined();
+    expect(mockServer.votes.get(IMAGE_B)?.get(ME)).toMatchObject({ vote: 'uncertain', revision: 2 });
+    expect(mockNotifyError).toHaveBeenCalledWith(
+      'Not saved: your vote on a selected slice was changed elsewhere since you saw it; nothing was saved. Check the selected slices and vote again.'
+    );
+    expect(screen.getByTestId('bulk-review-actions')).toBeTruthy();
+    await settle();
+    expect(mutations()).toHaveLength(1);
+  });
+
+  it('every write names a version: the form, the menu and bulk send `expected`; none is sent without one', async () => {
+    await renderReview();
+    fireEvent.click(voteButton());
+    await waitFor(() => expect(editable()).toBe(true));
+    openMenu();
+    fireEvent.click(menuOption('Abnormal'));
+    await settle();
+    await waitFor(() => expect(editable()).toBe(true));
+    fireEvent.click(bulkButton('Not sure'));
+    await settle();
+    await waitFor(() => expect(editable()).toBe(true));
+    expect(mockServer.expected.map(({ endpoint }) => endpoint)).toEqual(['vote:add', 'vote:update', 'vote:bulk']);
+    expect(mockServer.expected.every(({ expected }) => expected != null)).toBe(true);
+    expect(mutations().map(({ status }) => status)).toEqual([200, 200, 200]);
+    expect(stored()).toMatchObject({ vote: 'uncertain', revision: 3 });
   });
 });

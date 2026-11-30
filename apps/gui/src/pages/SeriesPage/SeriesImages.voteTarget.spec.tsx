@@ -355,7 +355,7 @@ describe('Series review: the vote target is the image on screen (Issue #68)', ()
       expect(activeRow()).toEqual([target]);
       vote('Abnormal');
       expect(mockAddVote).toHaveBeenCalledTimes(1);
-      expect(mockAddVote).toHaveBeenCalledWith({ id: target, vote: 'abnormal', comment: '', subject: 'sub-me' });
+      expect(mockAddVote).toHaveBeenCalledWith({ id: target, vote: 'abnormal', comment: '', expected: { voteId: null, revision: null }, subject: 'sub-me' });
     }
   );
 
@@ -369,12 +369,12 @@ describe('Series review: the vote target is the image on screen (Issue #68)', ()
     expect(header()).toBe('Review — Slice 3 / 3 loaded · Instance #3');
     expect(activeRow()).toEqual(['a3']);
     vote('Not sure');
-    expect(mockAddVote).toHaveBeenLastCalledWith({ id: 'a3', vote: 'uncertain', comment: '', subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenLastCalledWith({ id: 'a3', vote: 'uncertain', comment: '', expected: { voteId: null, revision: null }, subject: 'sub-me' });
 
     fire(app(), 'positionchange', { dataid: '0', data: { imageUid: sopOf('a2') } });
     expect(activeRow()).toEqual(['a2']);
     vote('Normal');
-    expect(mockAddVote).toHaveBeenLastCalledWith({ id: 'a2', vote: 'normal', comment: '', subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenLastCalledWith({ id: 'a2', vote: 'normal', comment: '', expected: { voteId: null, revision: null }, subject: 'sub-me' });
     expect(mockAddVote).toHaveBeenCalledTimes(2);
   });
 
@@ -394,7 +394,7 @@ describe('Series review: the vote target is the image on screen (Issue #68)', ()
     });
     expect(header()).toBe('Review — Slice 3 / 3 loaded · Instance #3');
     vote('Abnormal');
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a3', vote: 'abnormal', comment: '', subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a3', vote: 'abnormal', comment: '', expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 
   it('offers no vote while the image on screen is not confirmed', async () => {
@@ -433,7 +433,7 @@ describe('Series review: the vote target is the image on screen (Issue #68)', ()
     expect(header()).toBe('Review — Slice 3 / 3 loaded · Instance #3');
     vote('Abnormal');
     expect(mockAddVote).toHaveBeenCalledTimes(1);
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a3', vote: 'abnormal', comment: '', subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a3', vote: 'abnormal', comment: '', expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 
   it('an invalid position of the previous Series does not touch the current target', async () => {
@@ -450,7 +450,7 @@ describe('Series review: the vote target is the image on screen (Issue #68)', ()
     fire(app(), 'positionchange', { dataid: '0', valid: false });
     expect(header()).toBe('Review — Slice 3 / 3 loaded · Instance #3');
     vote('Normal');
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'b3', vote: 'normal', comment: '', subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'b3', vote: 'normal', comment: '', expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 
   it("keeps the target through the draw layer's own position events", async () => {
@@ -464,7 +464,7 @@ describe('Series review: the vote target is the image on screen (Issue #68)', ()
     fire(app(), 'positionchange', { valid: true });
     expect(header()).toBe('Review — Slice 2 / 3 loaded · Instance #2');
     vote('Not sure');
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: 'uncertain', comment: '', subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: 'uncertain', comment: '', expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 
   it('offers no vote for an image on screen without a PatientImage of this Series', async () => {
@@ -507,7 +507,7 @@ describe('Series review: the vote target is the image on screen (Issue #68)', ()
     expect(header()).toBe('Review — Slice 1 / 3 loaded · Instance #1');
     vote('Abnormal');
     expect(mockAddVote).toHaveBeenCalledTimes(1);
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'b1', vote: 'abnormal', comment: '', subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'b1', vote: 'abnormal', comment: '', expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 });
 
@@ -555,7 +555,7 @@ describe('Series review in focus mode (Issue #69)', () => {
 
     vote('Abnormal');
     expect(mockAddVote).toHaveBeenCalledTimes(1);
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: 'abnormal', comment: 'unsaved draft', subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: 'abnormal', comment: 'unsaved draft', expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 
   it('stays fail-closed in focus mode: no vote while dwv shows no image', async () => {
@@ -569,7 +569,7 @@ describe('Series review in focus mode (Issue #69)', () => {
     fireEvent.click(focusToggle());
     expect(viewer().dataset.focusMode).toBe('false');
     vote('Normal');
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a3', vote: 'normal', comment: '', subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a3', vote: 'normal', comment: '', expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 });
 
@@ -588,6 +588,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
       reviewerName: reviewerId === 'sub-me' ? 'Dr Me' : 'Dr Other',
       vote: voteValue,
       comment,
+      revision: 1,
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     }) as SavedVote;
@@ -647,7 +648,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
     // The server's copy is read first (concurrent changes), then one vote.
     expect(mockFetchSeries).toHaveBeenCalledWith({ patientId: PATIENT, seriesId: SERIES_A });
     expect(mockAddVote).toHaveBeenCalledTimes(1);
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: value, comment: null, subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: value, comment: null, expected: { voteId: null, revision: null }, subject: 'sub-me' });
     expect(mockUpdateVote).not.toHaveBeenCalled();
     expect(mockNotifySuccess).toHaveBeenCalledWith(
       `Vote added: Slice 2 / 3 loaded · Instance #2 — ${opinion}`
@@ -691,7 +692,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
     await review(data, 0);
     openMenu();
     await choose('Abnormal');
-    expect(mockUpdateVote).toHaveBeenCalledWith({ id: 'a1', voteId: 'vote-mine', vote: 'abnormal', comment: 'saved note', subject: 'sub-me' });
+    expect(mockUpdateVote).toHaveBeenCalledWith({ id: 'a1', voteId: 'vote-mine', vote: 'abnormal', comment: 'saved note', expected: { voteId: 'vote-mine', revision: 1 }, subject: 'sub-me' });
     expect(mockAddVote).not.toHaveBeenCalled();
     expect(mockNotifySuccess).toHaveBeenCalledWith('Vote updated: Slice 1 / 3 loaded · Instance #1 — Abnormal');
   });
@@ -704,7 +705,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
     openMenu();
     expect(screen.getByTestId('context-my-opinion').textContent).toBe('Your opinion: not marked');
     await choose('Normal');
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'normal', comment: null, subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'normal', comment: null, expected: { voteId: null, revision: null }, subject: 'sub-me' });
     expect(mockUpdateVote).not.toHaveBeenCalled();
   });
 
@@ -719,7 +720,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
     );
     expect(option('Normal').getAttribute('aria-disabled')).not.toBe('true');
     await choose('Normal');
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'normal', comment: null, subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'normal', comment: null, expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 
   it('dwv moved without its event reaching the review yet: the menu names (and votes on) dwv\'s slice', async () => {
@@ -731,7 +732,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
     openMenu();
     expect(menuTarget()).toBe('Slice 3 / 3 loaded · Instance #3');
     await choose('Abnormal');
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a3', vote: 'abnormal', comment: null, subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a3', vote: 'abnormal', comment: null, expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 
   it('opened right after a positionchange: the new slice', async () => {
@@ -743,7 +744,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
     });
     expect(menuTarget()).toBe('Slice 2 / 3 loaded · Instance #2');
     await choose('Normal');
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: 'normal', comment: null, subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: 'normal', comment: null, expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 
   it('closes on a slice change, and a change before the request is caught: nothing sent', async () => {
@@ -785,7 +786,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
     expect(menuTarget()).toBe('Slice 4 / 5 loaded · Instance #4');
     await choose('Not sure');
     expect(mockAddVote).toHaveBeenCalledTimes(1);
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a4', vote: 'uncertain', comment: null, subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a4', vote: 'uncertain', comment: null, expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 
   it('no vote for an image that is not confirmed (no image, or not this Series\' file)', async () => {
@@ -872,7 +873,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
     await act(async () => pending.resolve({}));
     await settle();
     expect(mockNotifySuccess).toHaveBeenCalledWith('Vote added: Slice 1 / 3 loaded · Instance #1 — Not sure');
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'uncertain', comment: null, subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'uncertain', comment: null, expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 
   it('never overwrites an unsaved draft: discard it explicitly, or go to the form', async () => {
@@ -905,7 +906,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
     }
     await act(async () => undefined);
     await act(async () => undefined);
-    expect(mockUpdateVote).toHaveBeenCalledWith({ id: 'a1', voteId: 'vote-mine', vote: 'abnormal', comment: 'saved note', subject: 'sub-me' });
+    expect(mockUpdateVote).toHaveBeenCalledWith({ id: 'a1', voteId: 'vote-mine', vote: 'abnormal', comment: 'saved note', expected: { voteId: 'vote-mine', revision: 1 }, subject: 'sub-me' });
   });
 
   it('a vote changed meanwhile (another session) is not overwritten', async () => {
@@ -970,7 +971,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
     // The menu is rendered in body (above the viewer), not in the page under it.
     expect(screen.getByRole('menu').closest('[inert]')).toBeNull();
     await choose('Abnormal');
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: 'abnormal', comment: null, subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a2', vote: 'abnormal', comment: null, expected: { voteId: null, revision: null }, subject: 'sub-me' });
     expect(screen.getByTestId('dicom-viewer').dataset.focusMode).toBe('true');
   });
 
@@ -995,7 +996,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
     fireEvent.click(document.activeElement as Element); // what Enter does in a browser
     await act(async () => undefined);
     await act(async () => undefined);
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'abnormal', comment: null, subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'abnormal', comment: null, expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 
   it('from the keyboard, the own vote (disabled) is skipped: focus starts on the next action', async () => {
@@ -1026,7 +1027,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
     await review(series(SERIES_A, 'a', 3), 0);
     openMenu();
     await choose('Normal');
-    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'normal', comment: null, subject: 'sub-me' });
+    expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'normal', comment: null, expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 
   it('a large Series: the vote goes to the slice dwv shows (320 slices)', async () => {
@@ -1043,7 +1044,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
       openMenu();
       expect(menuTarget()).toBe(`Slice ${shown + 1} / 320 loaded · Instance #${shown + 1}`);
       await choose('Abnormal');
-      expect(mockAddVote).toHaveBeenLastCalledWith({ id: `a${shown + 1}`, vote: 'abnormal', comment: null, subject: 'sub-me' });
+      expect(mockAddVote).toHaveBeenLastCalledWith({ id: `a${shown + 1}`, vote: 'abnormal', comment: null, expected: { voteId: null, revision: null }, subject: 'sub-me' });
     }
     expect(mockAddVote).toHaveBeenCalledTimes(4);
   });
@@ -1086,7 +1087,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
       const { data, read } = await chooseWhileRead();
       await answer(read, data);
       expect(mockAddVote).toHaveBeenCalledTimes(1);
-      expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'abnormal', comment: null, subject: 'sub-me' });
+      expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'abnormal', comment: null, expected: { voteId: null, revision: null }, subject: 'sub-me' });
       expect(mockNotifySuccess).toHaveBeenCalledWith('Vote added: Slice 1 / 3 loaded · Instance #1 — Abnormal');
     });
 
@@ -1191,6 +1192,8 @@ describe('Series review: context menu voting (Issue #70)', () => {
         seriesId: SERIES_A,
         imageIds: expect.arrayContaining(['a1', 'a2', 'a3']),
         vote: 'normal',
+        // The versions the list showed at the click (none voted there yet).
+        expected: expect.arrayContaining(['a1', 'a2', 'a3'].map((imageId) => ({ imageId, voteId: null, revision: null }))),
         subject: 'sub-me',
       });
       openMenu();
@@ -1217,7 +1220,7 @@ describe('Series review: context menu voting (Issue #70)', () => {
       );
       await answer(read, data);
       expect(mutations()).toBe(1);
-      expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'abnormal', comment: null, subject: 'sub-me' });
+      expect(mockAddVote).toHaveBeenCalledWith({ id: 'a1', vote: 'abnormal', comment: null, expected: { voteId: null, revision: null }, subject: 'sub-me' });
     });
 
     it('once sent, the vote is not called off by navigation; it is reported for its target', async () => {

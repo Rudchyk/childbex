@@ -1,5 +1,9 @@
 import { useCallback, useContext, useSyncExternalStore } from 'react';
-import { PatientImageReviewVoteTypes } from '@libs/schemas';
+import {
+  PatientImageReviewVoteTypes,
+  type SeriesImage,
+  type VotePrecondition,
+} from '@libs/schemas';
 import {
   useAddPatientImageReviewVoteMutation,
   useUpdatePatientImageReviewVoteMutation,
@@ -209,9 +213,29 @@ export class NoReviewerError extends Error {
 export interface VoteRequest {
   vote: PatientImageReviewVoteTypes;
   comment: string | null;
-  /** The reviewer's own saved vote on the image, if any (changed, not added). */
-  voteId?: string;
+  /**
+   * The reviewer's own vote on the image as the reviewer saw it, the base of
+   * this change (issue #76): none, or its id and revision. Never replaced by
+   * a newer version read since: the server refuses any other version (409
+   * VOTE_CONFLICT) and nothing is retried.
+   */
+  expected: VotePrecondition;
 }
+
+/** No own vote on the image yet. */
+export const NO_VOTE: VotePrecondition = { voteId: null, revision: null };
+
+/** The precondition naming a saved vote (or none). */
+export const seenVote = (
+  saved: Pick<SeriesImage['votes'][number], 'id' | 'revision'> | null | undefined
+): VotePrecondition => (saved ? { voteId: saved.id, revision: saved.revision } : NO_VOTE);
+
+/** The server refused a vote: the own vote is not the version that was seen. */
+export const isVoteConflict = (error: unknown) =>
+  !!error &&
+  typeof error === 'object' &&
+  (error as { status?: unknown }).status === 409 &&
+  (error as { data?: { code?: unknown } }).data?.code === 'VOTE_CONFLICT';
 
 /**
  * The current reviewer's vote on one image, shared by the review form and
@@ -246,13 +270,20 @@ export const useImageVote = (patientImageId: string, reviewerId?: string) => {
    * `since`: when the response arrived (any later read shows it).
    */
   const save = useCallback(
-    async ({ vote, comment, voteId }: VoteRequest) => {
+    async ({ vote, comment, expected }: VoteRequest) => {
       if (!subject) throw new NoReviewerError();
-      if (voteId) {
-        await updateVote({ id: patientImageId, voteId, vote, comment, subject }).unwrap();
+      if (expected.voteId) {
+        await updateVote({
+          id: patientImageId,
+          voteId: expected.voteId,
+          vote,
+          comment,
+          expected,
+          subject,
+        }).unwrap();
         return { outcome: 'updated' as const, since: Date.now() };
       }
-      await addVote({ id: patientImageId, vote, comment, subject }).unwrap();
+      await addVote({ id: patientImageId, vote, comment, expected, subject }).unwrap();
       return { outcome: 'added' as const, since: Date.now() };
     },
     [patientImageId, subject, updateVote, addVote]
@@ -264,11 +295,21 @@ export const useImageVote = (patientImageId: string, reviewerId?: string) => {
     [subject, patientImageId, sync]
   );
 
+  /**
+   * After a refused vote (VOTE_CONFLICT), inside `exclusive`: shows the vote
+   * as the server has it now (only a read; nothing is sent again). A read
+   * that fails leaves the older version shown: a vote based on it is
+   * refused again.
+   */
+  const refreshAfterConflict = useCallback(async () => {
+    await sync?.confirm(Date.now()).catch(() => undefined);
+  }, [sync]);
+
   /** Reads the Series again after a failed reconciliation (never re-votes). */
   const resync = useCallback(
     () => resyncVotes(subject, [patientImageId], sync),
     [subject, patientImageId, sync]
   );
 
-  return { isSaving, running, unsynced, exclusive, save, settle, resync };
+  return { isSaving, running, unsynced, exclusive, save, settle, resync, refreshAfterConflict };
 };

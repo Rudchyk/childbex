@@ -170,6 +170,11 @@ const SliceListPanel: FC<SliceListPanelProps> = ({
                 seriesId={data.series.id}
                 selectedIds={selection.selectedIds}
                 onSaved={selection.clear}
+                ownVoteOf={(imageId) =>
+                  data.images
+                    .find(({ id }) => id === imageId)
+                    ?.votes.find((vote) => vote.reviewerId === reviewerId)
+                }
               />
             ) : null
           }

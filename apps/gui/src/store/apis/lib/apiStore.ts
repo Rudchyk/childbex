@@ -199,13 +199,14 @@ export const apiStore = createApi({
       BulkReviewVoteResponse,
       PatientSeriesParams & BulkReviewVoteRequestBody & SubjectProperty
     >({
-      query: ({ patientId, seriesId, imageIds, vote, subject }): SubjectBoundArgs => ({
+      query: ({ patientId, seriesId, imageIds, vote, expected, subject }): SubjectBoundArgs => ({
         url: generatePath(apiRoutes.patientSeriesReviewVotes, {
           patientId,
           seriesId,
         }),
         method: 'POST',
-        body: { imageIds, vote },
+        // The own votes as seen (issue #76): required by the server.
+        body: { imageIds, vote, expected },
         subject,
       }),
       invalidatesTags: [TagTypesEnum.PATIENT],

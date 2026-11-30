@@ -22,6 +22,7 @@ const vote = (
   reviewerName,
   vote: PatientImageReviewVoteTypes.ABNORMAL,
   comment: null,
+  revision: 1,
   createdAt: updatedAt,
   updatedAt,
 });

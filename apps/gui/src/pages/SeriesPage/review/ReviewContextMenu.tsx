@@ -20,7 +20,7 @@ import { useNotifications } from '../../../modules/notifications';
 import { getErrorMessage } from '../../../utils';
 import { bulkVoteOrder, opinionLabels, opinionOf } from './reviewOpinions';
 import { aggregateDescription } from './aggregateReview';
-import { useImageVote } from './useImageVote';
+import { isVoteConflict, seenVote, useImageVote } from './useImageVote';
 import { unsyncedMessage } from './PatientImageVote';
 import { draftKey, type ReviewDrafts } from './reviewDrafts';
 
@@ -49,15 +49,22 @@ interface VoteTarget {
   /** The image's file, as the viewer loaded it. */
   source: string;
   reviewerId: string;
-  /** The reviewer's saved vote at that moment (none: not voted). */
-  savedVote: Pick<SavedVote, 'id' | 'vote' | 'comment'> | null;
+  /**
+   * The reviewer's saved vote at that moment (none: not voted), with its
+   * revision: the version the menu's vote is based on (issue #76).
+   */
+  savedVote: Pick<SavedVote, 'id' | 'vote' | 'comment' | 'revision'> | null;
 }
 
 /** The menu's own refusal (nothing was sent). */
 class VoteRefused extends Error {}
 
+const CHANGED_MEANWHILE =
+  'your vote on it changed meanwhile (nothing was overwritten). Check it and vote again';
+
 const sameSavedVote = (a: VoteTarget['savedVote'], b: SavedVote | undefined) =>
   (a?.id ?? null) === (b?.id ?? null) &&
+  (a?.revision ?? null) === (b?.revision ?? null) &&
   (a?.vote ?? null) === (b?.vote ?? null) &&
   (a?.comment ?? null) === (b?.comment ?? null);
 
@@ -133,7 +140,9 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
       imageUid: slice.imageUid,
       source: slice.source,
       reviewerId,
-      savedVote: saved ? { id: saved.id, vote: saved.vote, comment: saved.comment } : null,
+      savedVote: saved
+        ? { id: saved.id, vote: saved.vote, comment: saved.comment, revision: saved.revision }
+        : null,
     };
   });
   // The image as shown now (refetched data): its opinions and state.
@@ -141,7 +150,7 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
     ? data.images.find((item) => item.id === target.patientImageId && !item.isBroken)
     : undefined;
   const label = slice && image ? labelOf(slice, image) : undefined;
-  const { isSaving, running, unsynced, exclusive, save, settle, resync } = useImageVote(
+  const { isSaving, running, unsynced, exclusive, save, settle, resync, refreshAfterConflict } = useImageVote(
     target?.patientImageId ?? '',
     target?.reviewerId
   );
@@ -233,20 +242,34 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
           throw new VoteRefused('the image is no longer part of this Series');
         }
         const saved = freshImage.votes.find((item) => item.reviewerId === voteTarget.reviewerId);
-        if (!sameSavedVote(voteTarget.savedVote, saved)) {
-          throw new VoteRefused(
-            'your vote on it changed meanwhile (nothing was overwritten). Check it and vote again'
-          );
-        }
-        if (saved?.vote === vote) return 'kept' as const;
+        // The fresh read only detects a change: the vote stays based on the
+        // version seen when the menu opened (never the one just read).
+        if (!sameSavedVote(voteTarget.savedVote, saved)) throw new VoteRefused(CHANGED_MEANWHILE);
+        const seen = voteTarget.savedVote;
+        if (seen?.vote === vote) return 'kept' as const;
         // Checked again right before sending: anything may have changed
         // while the Series was read. Once sent, the vote is not called off.
         ensureTarget(voteTarget);
-        // The saved comment is sent again (a vote without one would erase it).
-        const stored = await save({ vote, comment: saved?.comment ?? null, voteId: saved?.id });
-        // Held until the review shows the vote as saved (or explicitly
-        // unsynced), so the form shows it before it can be edited again.
-        return { outcome: stored.outcome, sync: await settle(stored.since) };
+        try {
+          // The saved comment is sent again (a vote without one would erase
+          // it), with the version it belongs to.
+          const stored = await save({
+            vote,
+            comment: seen?.comment ?? null,
+            expected: seenVote(seen),
+          });
+          // Held until the review shows the vote as saved (or explicitly
+          // unsynced), so the form shows it before it can be edited again.
+          return { outcome: stored.outcome, sync: await settle(stored.since) };
+        } catch (error) {
+          // Changed after the read (another session): refused by the
+          // server, nothing saved. Shown as it is now; never retried.
+          if (isVoteConflict(error)) {
+            await refreshAfterConflict();
+            throw new VoteRefused(CHANGED_MEANWHILE);
+          }
+          throw error;
+        }
       });
       if (result === 'kept') {
         notifySuccess(`Vote unchanged: ${name} is already ${opinionLabels[vote]}`);

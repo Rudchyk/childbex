@@ -203,6 +203,7 @@ const vote = (reviewerId: string, value: 'normal' | 'abnormal' | 'uncertain') =>
   reviewerName: reviewerId,
   vote: value as SeriesImage['votes'][number]['vote'],
   comment: null,
+  revision: 1,
   createdAt: '2026-10-01T00:00:00.000Z',
   updatedAt: '2026-10-01T00:00:00.000Z',
 });
@@ -645,6 +646,7 @@ describe('Series page', () => {
         seriesId: SERIES,
         imageIds: ['i3', 'i1'],
         vote: value,
+        expected: [{ imageId: 'i3', voteId: null, revision: null }, { imageId: 'i1', voteId: null, revision: null }],
         subject: 'sub-me',
       });
       await waitFor(() => expect(screen.getByTestId('selection-count').textContent).toBe('3 slices'));
@@ -1458,6 +1460,7 @@ describe('aggregate review state in the slice list', () => {
       seriesId: SERIES,
       imageIds: ['a7', 'a6', 'a1'],
       vote: 'abnormal',
+      expected: [{ imageId: 'a7', voteId: null, revision: null }, { imageId: 'a6', voteId: null, revision: null }, { imageId: 'a1', voteId: null, revision: null }],
       subject: 'sub-me',
     });
     await waitFor(() => expect(screen.getByTestId('selection-count').textContent).toBe('3 slices'));
@@ -1861,6 +1864,7 @@ describe('slice position versus DICOM Instance Number', () => {
       seriesId: SERIES,
       imageIds: ['n461'],
       vote: 'abnormal',
+      expected: [{ imageId: 'n461', voteId: null, revision: null }],
       subject: 'sub-me',
     });
     await waitFor(() =>

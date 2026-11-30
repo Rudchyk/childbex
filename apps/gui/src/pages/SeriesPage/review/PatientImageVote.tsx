@@ -15,7 +15,7 @@ import { useNotifications } from '../../../modules/notifications';
 import { getErrorMessage } from '../../../utils';
 import { useAuth } from '../../../auth/useAuth';
 import { opinionLabels } from './reviewOpinions';
-import { useImageVote } from './useImageVote';
+import { isVoteConflict, NO_VOTE, seenVote, useImageVote } from './useImageVote';
 import { draftKey, useRegisterReviewDraft } from './reviewDrafts';
 
 /** The vote is saved; the review could not be shown it (and others) since. */
@@ -51,8 +51,19 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
   // context menu: a vote still being saved is shown as pending when the
   // image is shown again, never to another reviewer and never on another
   // image, and only one request runs at a time.
-  const { isSaving, running, unsynced, exclusive, save, settle, resync } =
+  const { isSaving, running, unsynced, exclusive, save, settle, resync, refreshAfterConflict } =
     useImageVote(patientImageId);
+  /**
+   * The saved vote the input is based on (issue #76), sent with the vote:
+   * the server refuses it if the vote has changed since (another session).
+   * It follows the saved vote only when no unsaved input is replaced, or
+   * when the reviewer explicitly applies their changes to the current vote.
+   */
+  const [base, setBase] = useState(() => seenVote(userVote));
+  /** The last vote was refused (changed elsewhere); cleared when resolved. */
+  const [refused, setRefused] = useState(false);
+  const current = seenVote(userVote);
+  const stale = base.voteId !== current.voteId || base.revision !== current.revision;
   // Read-only while any vote on this image by this reviewer runs (the
   // context menu's checks, a bulk vote, the reconciliation after it) and
   // while it is not synced: no input typed meanwhile is lost when the saved
@@ -67,14 +78,38 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
     const label = targetLabel ?? 'the image';
     try {
       const { outcome, sync } = await exclusive(async () => {
-        const saved = await save({ vote, comment, voteId: userVote?.id });
-        return { outcome: saved.outcome, sync: await settle(saved.since) };
+        try {
+          // The version the input is based on, never a newer one read since.
+          const saved = await save({ vote, comment, expected: base });
+          return { outcome: saved.outcome, sync: await settle(saved.since) };
+        } catch (error) {
+          // Changed elsewhere: nothing was saved. Show the vote as it is now
+          // (the input is kept) before the form can be edited again.
+          if (isVoteConflict(error)) await refreshAfterConflict();
+          throw error;
+        }
       });
+      setRefused(false);
       notifySuccess(`Vote ${outcome}: ${label}`);
       if (!sync.synced) notifyWarning(unsyncedMessage(label, sync.error));
     } catch (error) {
+      if (isVoteConflict(error)) {
+        setRefused(true);
+        notifyError(
+          `Vote not saved (${label}): your vote was changed elsewhere since you saw it. ` +
+            'Your changes are kept: review the current vote, then apply them again or discard them.'
+        );
+        return;
+      }
       notifyError(`Vote not saved (${label}): ${getErrorMessage(error)}`);
     }
+  };
+
+  // Explicit: the reviewer saw the current vote and keeps their changes for
+  // it (they still press Vote). Never done automatically.
+  const applyToCurrent = () => {
+    setBase(current);
+    setRefused(false);
   };
 
   // Only a read: the vote is saved and is never sent again.
@@ -92,6 +127,7 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
   // the saved vote shown until now) is never replaced: it is kept, and the
   // change is shown.
   const savedVoteId = userVote?.id;
+  const savedRevision = userVote?.revision;
   const savedVote = userVote?.vote;
   const savedComment = userVote?.comment ?? '';
   const inputRef = useRef({ vote, comment });
@@ -100,7 +136,8 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
     vote: savedVote ?? PatientImageReviewVoteTypes.NORMAL,
     comment: savedComment,
   });
-  const [changedMeanwhile, setChangedMeanwhile] = useState(false);
+  // The unsaved input is kept with its base (shown as stale): the reviewer
+  // decides. Otherwise the form shows the saved vote and is based on it.
   useEffect(() => {
     const next = { vote: savedVote ?? PatientImageReviewVoteTypes.NORMAL, comment: savedComment };
     const before = shownSavedRef.current;
@@ -108,24 +145,31 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
     shownSavedRef.current = next;
     const hadDraft = input.vote !== before.vote || input.comment !== before.comment;
     const draftDiffers = input.vote !== next.vote || input.comment !== next.comment;
-    if (hadDraft && draftDiffers) {
-      setChangedMeanwhile(true);
-      return;
-    }
-    setChangedMeanwhile(false);
+    if (hadDraft && draftDiffers) return;
     setVote(next.vote);
     setComment(next.comment);
-  }, [savedVoteId, savedVote, savedComment]);
+    setBase(
+      savedVoteId && savedRevision !== undefined
+        ? { voteId: savedVoteId, revision: savedRevision }
+        : NO_VOTE
+    );
+    setRefused(false);
+  }, [savedVoteId, savedRevision, savedVote, savedComment]);
+  const changedMeanwhile = stale || refused;
+
+  // Back to the saved vote as it is now (the unsaved input is dropped).
+  const discardChanges = () => {
+    setVote(savedVote ?? PatientImageReviewVoteTypes.NORMAL);
+    setComment(savedComment);
+    setBase(current);
+    setRefused(false);
+  };
 
   // Unsaved input, which other review actions must never overwrite silently.
   useRegisterReviewDraft(draftKey(userId, patientImageId), {
     dirty:
       vote !== (savedVote ?? PatientImageReviewVoteTypes.NORMAL) || comment !== savedComment,
-    discard: () => {
-      setVote(savedVote ?? PatientImageReviewVoteTypes.NORMAL);
-      setComment(savedComment);
-      setChangedMeanwhile(false);
-    },
+    discard: discardChanges,
     focus: () => commentRef.current?.focus(),
   });
 
@@ -145,10 +189,24 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
         </Alert>
       )}
       {changedMeanwhile && (
-        <Alert severity="info" data-testid="vote-changed-meanwhile">
-          Your saved vote changed meanwhile (now{' '}
-          {opinionLabels[savedVote ?? PatientImageReviewVoteTypes.NORMAL]}). Your unsaved
-          changes are kept.
+        <Alert
+          severity={refused ? 'warning' : 'info'}
+          data-testid="vote-changed-meanwhile"
+          action={
+            <Stack spacing={0.5}>
+              <Button color="inherit" size="small" disabled={busy} onClick={applyToCurrent}>
+                Keep my changes for the current vote
+              </Button>
+              <Button color="inherit" size="small" disabled={busy} onClick={discardChanges}>
+                Discard my changes
+              </Button>
+            </Stack>
+          }
+        >
+          {refused ? 'Not saved: your' : 'Your'} saved vote changed meanwhile (now{' '}
+          {userVote ? opinionLabels[userVote.vote] : 'no vote'}
+          {userVote?.comment ? `, comment “${userVote.comment}”` : ''}). Your unsaved changes are
+          kept; nothing is sent until you vote again.
         </Alert>
       )}
       <FormControl>
