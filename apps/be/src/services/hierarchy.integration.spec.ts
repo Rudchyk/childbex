@@ -212,6 +212,24 @@ describeWithDatabase('Study/Series hierarchy (PostgreSQL)', () => {
   const rows = (sql: string, bind: unknown[] = []) =>
     sequelize.query<Record<string, unknown>>(sql, { bind, type: QueryTypes.SELECT });
   const reviewer = (name: string) => ({ id: `sub-${name}`, name: `Reviewer ${name}` });
+  // Votes as a client that has just read the Series: every write names the
+  // reviewer's own vote as stored now (optimistic concurrency, issue #76).
+  const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const seenOwnVote = async (imageId: string, reviewerId: string) => {
+    const [own] = UUID_PATTERN.test(imageId)
+      ? await sequelize.query<{ id: string; revision: number }>(
+          `SELECT id, revision FROM patient_image_review_votes
+           WHERE "patientImageId" = $1 AND "reviewerId" = $2`,
+          { bind: [imageId, reviewerId], type: QueryTypes.SELECT }
+        )
+      : [];
+    return own ? { voteId: own.id, revision: own.revision } : { voteId: null, revision: null };
+  };
+  const castVote = async (
+    imageId: string,
+    who: { id: string; name: string },
+    input: { vote: Vote; comment?: string | null }
+  ) => review.castVote(imageId, who, { ...input, expected: await seenOwnVote(imageId, who.id) });
   const ADMIN = { id: 'sub-admin', name: 'Admin' };
   const AX_DISPLAYED = [img(1), img(2), img(4), img(3)];
   const reviewSnapshot = async () => ({
@@ -306,10 +324,10 @@ describeWithDatabase('Study/Series hierarchy (PostgreSQL)', () => {
     });
 
     it('summaries follow the effective review state (broken apart, never isAbnormal)', async () => {
-      await review.castVote(img(1), reviewer('a'), { vote: Vote.ABNORMAL });
-      await review.castVote(img(2), reviewer('a'), { vote: Vote.NORMAL });
-      await review.castVote(img(2), reviewer('b'), { vote: Vote.ABNORMAL });
-      await review.castVote(img(3), reviewer('a'), { vote: Vote.UNCERTAIN });
+      await castVote(img(1), reviewer('a'), { vote: Vote.ABNORMAL });
+      await castVote(img(2), reviewer('a'), { vote: Vote.NORMAL });
+      await castVote(img(2), reviewer('b'), { vote: Vote.ABNORMAL });
+      await castVote(img(3), reviewer('a'), { vote: Vote.UNCERTAIN });
       await review.setResolution(img(4), ADMIN, { label: ReviewResolutionLabel.NORMAL });
       // A stale compatibility cache must not count.
       await sequelize.query(`UPDATE patients_images SET "isAbnormal" = true WHERE id = $1`, { bind: [img(3)] });
@@ -369,9 +387,9 @@ describeWithDatabase('Study/Series hierarchy (PostgreSQL)', () => {
 
   describe('Series complete review', () => {
     it('records the reviewer\x27s image set; unvoted images become their implicit NORMAL (no vote rows)', async () => {
-      await review.castVote(img(1), reviewer('a'), { vote: Vote.ABNORMAL });
-      await review.castVote(img(2), reviewer('a'), { vote: Vote.NORMAL });
-      await review.castVote(img(2), reviewer('b'), { vote: Vote.ABNORMAL });
+      await castVote(img(1), reviewer('a'), { vote: Vote.ABNORMAL });
+      await castVote(img(2), reviewer('a'), { vote: Vote.NORMAL });
+      await castVote(img(2), reviewer('b'), { vote: Vote.ABNORMAL });
       await review.setResolution(img(4), ADMIN, { label: ReviewResolutionLabel.UNCERTAIN });
       const before = await reviewSnapshot();
 
@@ -411,10 +429,10 @@ describeWithDatabase('Study/Series hierarchy (PostgreSQL)', () => {
       expect(after.resolutions).toEqual(before.resolutions);
 
       // Another reviewer's later vote disagrees with f's implicit NORMAL.
-      await review.castVote(img(3), reviewer('b'), { vote: Vote.ABNORMAL });
+      await castVote(img(3), reviewer('b'), { vote: Vote.ABNORMAL });
       expect(await state(3)).toEqual({ reviewState: 'CONFLICTED', reviewStateSource: 'VOTES' });
       // f changes their own mind later: no reopen needed, the vote wins.
-      await review.castVote(img(3), reviewer('f'), { vote: Vote.ABNORMAL });
+      await castVote(img(3), reviewer('f'), { vote: Vote.ABNORMAL });
       expect(await state(3)).toEqual({ reviewState: 'ABNORMAL', reviewStateSource: 'VOTES' });
       expect(await rows('SELECT 1 FROM series_review_completions')).toHaveLength(1);
     });

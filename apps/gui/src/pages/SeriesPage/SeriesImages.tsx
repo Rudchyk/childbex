@@ -1,13 +1,15 @@
-import { FC, useCallback, useMemo, useState } from 'react';
+import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Divider, Stack, Typography, useMediaQuery, useTheme } from '@mui/material';
 import type { PatientSeriesResponse } from '@libs/schemas';
 import {
   DicomViewer,
+  type DicomContextActionsProps,
   type DicomLoadResult,
+  type DicomShownSlice,
   type DicomSlicePosition,
   type DicomViewerSidebarRenderProps,
 } from '../../components';
-import { apiBaseUrl } from '../../store/apis';
+import { apiBaseUrl, useLazyGetPatientSeriesQuery } from '../../store/apis';
 import { keycloakAuthHeaders } from '../../modules/archiveUpload/httpTransport';
 import { useAuth } from '../../auth/useAuth';
 import { PatientImageReview } from './review/PatientImageReview';
@@ -19,6 +21,9 @@ import { useSliceSelection } from './review/sliceSelection';
 import { completionOf, countOwnVotes, opinionOf } from './review/reviewOpinions';
 import { ReviewSidePanel } from './review/ReviewSidePanel';
 import { ReviewProgress } from './review/ReviewProgress';
+import { ReviewContextMenu, type ReviewWorkspace } from './review/ReviewContextMenu';
+import { ReviewDraftsContext, type ReviewDrafts } from './review/reviewDrafts';
+import { ReviewSyncContext, useCanonicalSync } from './review/reviewSync';
 import { SliceReviewFilter } from './review/SliceReviewFilter';
 import {
   countByFilter,
@@ -165,6 +170,11 @@ const SliceListPanel: FC<SliceListPanelProps> = ({
                 seriesId={data.series.id}
                 selectedIds={selection.selectedIds}
                 onSaved={selection.clear}
+                ownVoteOf={(imageId) =>
+                  data.images
+                    .find(({ id }) => id === imageId)
+                    ?.votes.find((vote) => vote.reviewerId === reviewerId)
+                }
               />
             ) : null
           }
@@ -316,6 +326,90 @@ export const SeriesImages: FC<SeriesImagesProps> = ({ data }) => {
     [data, itemsMapping, userId, canVote, stacked, slicePanelOpen, toggleSlicePanel]
   );
 
+  // Unsaved input of the review form, which the context menu never
+  // overwrites silently.
+  const [drafts] = useState<ReviewDrafts>(() => new Map());
+  // Resolving it: the form is shown (its panel expanded) and focused.
+  const showReviewForm = useCallback(
+    (key: string) => {
+      setReviewPanelOpen(true);
+      window.setTimeout(() => drafts.get(key)?.focus(), 0);
+    },
+    [drafts]
+  );
+  const [fetchSeries] = useLazyGetPatientSeriesQuery();
+  const patientId = data.patient.id;
+  const seriesId = data.series.id;
+  // Reconciliation with the Series as the server has it (a read never
+  // joins a request started earlier without reading again).
+  const readSeries = useCallback(
+    () => fetchSeries({ patientId, seriesId }),
+    [fetchSeries, patientId, seriesId]
+  );
+  const sync = useCanonicalSync(readSeries, data);
+  // A fresh request (never the cached copy, nor one started before): the
+  // server's vote right before a context-menu vote. It refreshes the page's
+  // data too.
+  const fetchCanonical = useCallback(async () => (await sync.read(Date.now())).data, [sync]);
+  // The review as it is now (the latest render), for checks right before a
+  // vote is sent; null once this review is closed.
+  const workspace: ReviewWorkspace = {
+    patientId,
+    seriesId,
+    imagesBySource: itemsMapping,
+    reviewerId: userId,
+    canVote,
+  };
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const getWorkspace = useCallback(
+    () => (mountedRef.current ? workspaceRef.current : null),
+    []
+  );
+  const labelOf = useCallback(
+    (slice: DicomShownSlice, image: SeriesImage) =>
+      sliceLabel({ index: slice.index, loadedCount: slice.loadedCount }, image.instanceNumber),
+    []
+  );
+  // Voting from the viewport's context menu: Doctor and Admin only (the
+  // existing role policy); otherwise the browser's own menu.
+  const renderContextActions = useMemo(
+    () =>
+      canVote
+        ? (props: DicomContextActionsProps) => (
+            <ReviewContextMenu
+              {...props}
+              data={data}
+              imagesBySource={itemsMapping}
+              reviewerId={userId}
+              labelOf={labelOf}
+              fetchCanonical={fetchCanonical}
+              drafts={drafts}
+              getWorkspace={getWorkspace}
+              onShowForm={showReviewForm}
+            />
+          )
+        : undefined,
+    [
+      canVote,
+      data,
+      itemsMapping,
+      userId,
+      labelOf,
+      fetchCanonical,
+      drafts,
+      getWorkspace,
+      showReviewForm,
+    ]
+  );
+
   const reviewPanel = (
     <ReviewSidePanel
       id="series-review-panel"
@@ -376,35 +470,40 @@ export const SeriesImages: FC<SeriesImagesProps> = ({ data }) => {
   );
 
   return (
-    <Stack spacing={2}>
-      {/*
-        The panels take their own room on both sides of the viewer (no
-        overlay), so a collapsed panel gives its width to the viewport. Below
-        SIDE_BY_SIDE_BREAKPOINT they are stacked under the viewer. The review
-        panel is always the viewer's leading panel (it never moves to another
-        parent, so it is never remounted). The Series' review actions end the
-        viewer's toolbar: one row less above the image, and at hand in focus
-        mode with both panels.
-      */}
-      <Box data-testid="series-review-workspace" data-layout={stacked ? 'stacked' : 'side'}>
-        {sources.length ? (
-          <DicomViewer
-            list={sources}
-            getRequestHeaders={keycloakAuthHeaders}
-            onCurrentItemChange={onCurrentItemChange}
-            onLoadResult={setLoadResult}
-            leadingPanel={reviewPanel}
-            renderSidebar={renderSidebar}
-            sidebarPlacement={stacked ? 'below' : 'beside'}
-            toolbar={reviewActions}
-          />
-        ) : (
-          <Stack spacing={2}>
-            {reviewActions}
-            {reviewPanel}
-          </Stack>
-        )}
-      </Box>
-    </Stack>
+    <ReviewDraftsContext.Provider value={drafts}>
+      <ReviewSyncContext.Provider value={sync}>
+        <Stack spacing={2}>
+          {/*
+            The panels take their own room on both sides of the viewer (no
+            overlay), so a collapsed panel gives its width to the viewport. Below
+            SIDE_BY_SIDE_BREAKPOINT they are stacked under the viewer. The review
+            panel is always the viewer's leading panel (it never moves to another
+            parent, so it is never remounted). The Series' review actions end the
+            viewer's toolbar: one row less above the image, and at hand in focus
+            mode with both panels.
+          */}
+          <Box data-testid="series-review-workspace" data-layout={stacked ? 'stacked' : 'side'}>
+            {sources.length ? (
+              <DicomViewer
+                list={sources}
+                getRequestHeaders={keycloakAuthHeaders}
+                onCurrentItemChange={onCurrentItemChange}
+                onLoadResult={setLoadResult}
+                leadingPanel={reviewPanel}
+                renderSidebar={renderSidebar}
+                sidebarPlacement={stacked ? 'below' : 'beside'}
+                toolbar={reviewActions}
+                renderContextActions={renderContextActions}
+              />
+            ) : (
+              <Stack spacing={2}>
+                {reviewActions}
+                {reviewPanel}
+              </Stack>
+            )}
+          </Box>
+        </Stack>
+      </ReviewSyncContext.Provider>
+    </ReviewDraftsContext.Provider>
   );
 };

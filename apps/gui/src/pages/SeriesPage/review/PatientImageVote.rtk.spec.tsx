@@ -20,8 +20,9 @@ import type {
   PatientImageReviewVoteRequestBody,
 } from '@libs/schemas';
 import { PatientImageReview, type ReviewPanelImage } from './PatientImageReview';
+import { resetVoteLocksForTests } from './useImageVote';
 
-type Request = { url: string; method: string; body: unknown };
+type Request = { url: string; method: string; body: unknown; subject: string };
 /** Requests sent to the (fake) server, each answered by the test. */
 const mockNetwork: {
   request: Request;
@@ -47,23 +48,25 @@ const mockApi = createApi({
   endpoints: (builder) => ({
     addPatientImageReviewVote: builder.mutation<
       void,
-      IDProperty & PatientImageReviewVoteRequestBody
+      IDProperty & PatientImageReviewVoteRequestBody & { subject: string }
     >({
-      query: ({ id, ...body }) => ({
+      query: ({ id, subject, ...body }) => ({
         url: generatePath(apiRoutes.patientImagesReviewsVotes, { id }),
         method: 'POST',
         body,
+        subject,
       }),
       invalidatesTags: ['patient'],
     }),
     updatePatientImageReviewVote: builder.mutation<
       void,
-      PatientImageReviewVoteParams & PatientImageReviewVoteRequestBody
+      PatientImageReviewVoteParams & PatientImageReviewVoteRequestBody & { subject: string }
     >({
-      query: ({ id, voteId, ...body }) => ({
+      query: ({ id, voteId, subject, ...body }) => ({
         url: generatePath(apiRoutes.patientImageReviewVote, { id, voteId }),
         method: 'PATCH',
         body,
+        subject,
       }),
       invalidatesTags: ['patient'],
     }),
@@ -126,6 +129,7 @@ const panel = (imageId: string) => (
 );
 
 beforeEach(() => {
+  resetVoteLocksForTests();
   jest.clearAllMocks();
   mockNetwork.length = 0;
   mockUserId = 'reviewer-1';
@@ -142,7 +146,10 @@ describe('PatientImageVote with RTK Query', () => {
     expect(mockNetwork[0].request).toEqual({
       url: `/patients/images/${IMAGE_A}/review-votes`,
       method: 'POST',
-      body: { vote: 'abnormal', comment: '' },
+      // No own vote yet: the precondition names none (issue #76).
+      body: { vote: 'abnormal', comment: '', expected: { voteId: null, revision: null } },
+      // Sent only as this reviewer (checked against the token, not sent).
+      subject: 'reviewer-1',
     });
     expect(voteButton().disabled).toBe(true);
 

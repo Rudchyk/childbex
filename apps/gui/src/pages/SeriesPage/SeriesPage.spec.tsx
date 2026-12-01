@@ -23,6 +23,7 @@ import {
   SIDE_BY_SIDE_BREAKPOINT,
   SLICE_PANEL_WIDTH,
 } from './SeriesImages';
+import { resetVoteLocksForTests } from './review/useImageVote';
 
 type ViewerProps = {
   list: string[];
@@ -67,6 +68,9 @@ const mockComplete = jest.fn();
 const mockBulk = jest.fn();
 const mockNotifyError = jest.fn();
 const mockNotifySuccess = jest.fn();
+const mockNotifyWarning = jest.fn();
+/** The Series rendered by `renderSeries` (what a fresh read returns). */
+let mockShownSeries: PatientSeriesResponse | undefined;
 
 jest.mock('../../components', () => ({
   // The viewer stand-in renders the slice list it is given (slice i = list[i]).
@@ -111,6 +115,19 @@ jest.mock('../../store/apis', () => ({
   useCompleteSeriesReviewMutation: () => [mockComplete, { isLoading: false }],
   useBulkReviewVoteMutation: () => [mockBulk, { isLoading: false }],
   useGetPatientSeriesQuery: () => mockSeriesQuery,
+  // The context menu's fresh read before a vote (not used here).
+  // A fresh read of the Series: the one shown (as RTK Query reports it).
+  useLazyGetPatientSeriesQuery: () => [
+    () => {
+      const state = {
+        isSuccess: true,
+        isError: false,
+        data: mockSeriesQuery.currentData ?? mockShownSeries,
+        startedTimeStamp: Date.now(),
+      };
+      return Object.assign(Promise.resolve(state), { unwrap: () => Promise.resolve(state.data) });
+    },
+  ],
   useGetPatientQuery: () => ({ currentData: undefined }),
   // The real review panel's vote form (when rendered).
   useAddPatientImageReviewVoteMutation: () => [mockAddVote, { isLoading: false }],
@@ -133,7 +150,7 @@ jest.mock('../../modules/archiveUpload/httpTransport', () => ({
   keycloakAuthHeaders: async () => ({ authorization: 'Bearer t' }),
 }));
 jest.mock('../../modules/notifications', () => ({
-  useNotifications: () => ({ notifyError: mockNotifyError, notifySuccess: mockNotifySuccess }),
+  useNotifications: () => ({ notifyError: mockNotifyError, notifySuccess: mockNotifySuccess, notifyWarning: mockNotifyWarning }),
 }));
 jest.mock('./LLMCheckItems', () => ({ LLMCheckItems: () => null }));
 jest.mock('./review/PatientImageReview', () => {
@@ -186,6 +203,7 @@ const vote = (reviewerId: string, value: 'normal' | 'abnormal' | 'uncertain') =>
   reviewerName: reviewerId,
   vote: value as SeriesImage['votes'][number]['vote'],
   comment: null,
+  revision: 1,
   createdAt: '2026-10-01T00:00:00.000Z',
   updatedAt: '2026-10-01T00:00:00.000Z',
 });
@@ -230,8 +248,10 @@ const response = (
 });
 
 const url = (id: string) => `/api/v1/patients/${PATIENT}/images/${id}/file`;
-const renderSeries = (data: PatientSeriesResponse) =>
-  render(<SeriesContent data={data} isLoading={false} isError={false} />);
+const renderSeries = (data: PatientSeriesResponse) => {
+  mockShownSeries = data;
+  return render(<SeriesContent data={data} isLoading={false} isError={false} />);
+};
 const completeButton = () =>
   screen.getByRole('button', { name: /complete review/i }) as HTMLButtonElement;
 /** Rows in list order (top = last slice). */
@@ -261,6 +281,7 @@ const responseB = (): PatientSeriesResponse => ({
 });
 
 beforeEach(() => {
+  resetVoteLocksForTests();
   mockViewerProps = undefined;
   mockViewerMounts = 0;
   mockCurrentUid = undefined;
@@ -625,6 +646,8 @@ describe('Series page', () => {
         seriesId: SERIES,
         imageIds: ['i3', 'i1'],
         vote: value,
+        expected: [{ imageId: 'i3', voteId: null, revision: null }, { imageId: 'i1', voteId: null, revision: null }],
+        subject: 'sub-me',
       });
       await waitFor(() => expect(screen.getByTestId('selection-count').textContent).toBe('3 slices'));
       expect(mockNotifySuccess).toHaveBeenCalled();
@@ -1437,6 +1460,8 @@ describe('aggregate review state in the slice list', () => {
       seriesId: SERIES,
       imageIds: ['a7', 'a6', 'a1'],
       vote: 'abnormal',
+      expected: [{ imageId: 'a7', voteId: null, revision: null }, { imageId: 'a6', voteId: null, revision: null }, { imageId: 'a1', voteId: null, revision: null }],
+      subject: 'sub-me',
     });
     await waitFor(() => expect(screen.getByTestId('selection-count').textContent).toBe('3 slices'));
   });
@@ -1839,6 +1864,8 @@ describe('slice position versus DICOM Instance Number', () => {
       seriesId: SERIES,
       imageIds: ['n461'],
       vote: 'abnormal',
+      expected: [{ imageId: 'n461', voteId: null, revision: null }],
+      subject: 'sub-me',
     });
     await waitFor(() =>
       expect(mockNotifySuccess).toHaveBeenCalledWith(

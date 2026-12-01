@@ -7,10 +7,12 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { SeriesImage } from '@libs/schemas';
 import { PatientImageReview, type ReviewPanelImage } from './PatientImageReview';
+import { resetVoteLocksForTests } from './useImageVote';
 
 const mockAdd = jest.fn();
 const mockUpdate = jest.fn();
 const mockNotifyError = jest.fn();
+const mockNotifyWarning = jest.fn();
 const mockNotifySuccess = jest.fn();
 /** Mutation hook options by endpoint (to check the per-image cache key). */
 const mockHookOptions: { add: unknown[]; update: unknown[] } = { add: [], update: [] };
@@ -31,7 +33,7 @@ jest.mock('../../../auth/useAuth', () => ({
   useAuth: () => ({ userId: 'sub-me', isDoctor: true, isAdmin: false, roles: [], hasRole: () => false }),
 }));
 jest.mock('../../../modules/notifications', () => ({
-  useNotifications: () => ({ notifyError: mockNotifyError, notifySuccess: mockNotifySuccess }),
+  useNotifications: () => ({ notifyError: mockNotifyError, notifySuccess: mockNotifySuccess, notifyWarning: mockNotifyWarning }),
 }));
 jest.mock('./PatientImageVotes', () => ({ PatientImageVotes: () => null }));
 
@@ -44,6 +46,7 @@ const vote = (imageId: string, value: 'normal' | 'abnormal' | 'uncertain', comme
   reviewerName: 'Me',
   vote: value as Vote['vote'],
   comment,
+  revision: 1,
   createdAt: '2026-10-01T00:00:00.000Z',
   updatedAt: '2026-10-01T00:00:00.000Z',
 });
@@ -82,6 +85,7 @@ const pendingRequest = () => {
 };
 
 beforeEach(() => {
+  resetVoteLocksForTests();
   jest.clearAllMocks();
   mockHookOptions.add = [];
   mockHookOptions.update = [];
@@ -105,7 +109,7 @@ describe('PatientImageReview vote form', () => {
 
     fireEvent.click(voteButton());
     expect(mockAdd).toHaveBeenCalledTimes(1);
-    expect(mockAdd).toHaveBeenCalledWith({ id: 'B', vote: 'normal', comment: '' });
+    expect(mockAdd).toHaveBeenCalledWith({ id: 'B', vote: 'normal', comment: '', expected: { voteId: null, revision: null }, subject: 'sub-me' });
   });
 
   it('A -> B with different votes: each image shows its own vote', () => {
@@ -149,42 +153,76 @@ describe('PatientImageReview vote form', () => {
     expect(radio('Not sure').checked).toBe(true);
     expect(commentField().value).toBe('still typing');
 
-    // The saved vote itself changed (e.g. a bulk vote): it is shown.
+    // The saved vote itself changed (e.g. another session): the unsaved
+    // input is kept, and the change is shown.
     rerender(
-      <PatientImageReview item={image('A', [vote('A', 'normal', 'bulk')])} targetLabel={LABEL_A} />
+      <PatientImageReview item={image('A', [{ ...vote('A', 'normal', 'bulk'), revision: 2 }])} targetLabel={LABEL_A} />
+    );
+    expect(radio('Not sure').checked).toBe(true);
+    expect(commentField().value).toBe('still typing');
+    expect(screen.getByTestId('vote-changed-meanwhile').textContent).toMatch(/now Normal/);
+  });
+
+  it('without unsaved input, a changed saved vote is shown', () => {
+    const { rerender } = render(
+      <PatientImageReview item={image('A', [vote('A', 'abnormal', 'saved')])} targetLabel={LABEL_A} />
+    );
+    rerender(
+      <PatientImageReview item={image('A', [{ ...vote('A', 'normal', 'bulk'), revision: 2 }])} targetLabel={LABEL_A} />
     );
     expect(radio('Normal').checked).toBe(true);
     expect(commentField().value).toBe('bulk');
+    expect(screen.queryByTestId('vote-changed-meanwhile')).toBeNull();
   });
 
-  it('a saved vote that disappears resets the form to the Normal default', () => {
+  it('a saved vote that disappears keeps unsaved input; a POST only once kept for the current state', async () => {
     const { rerender } = render(
       <PatientImageReview item={image('A', [vote('A', 'abnormal', 'saved')])} targetLabel={LABEL_A} />
     );
     fireEvent.change(commentField(), { target: { value: 'unsaved edit' } });
 
-    // Same image, the reviewer's vote is no longer there.
+    // Same image, the reviewer's vote is no longer there: the unsaved edit
+    // is kept, the change shown.
     rerender(<PatientImageReview item={image('A')} targetLabel={LABEL_A} />);
-    expect(radio('Normal').checked).toBe(true);
-    expect(radio('Abnormal').checked).toBe(false);
-    expect(commentField().value).toBe('');
+    expect(commentField().value).toBe('unsaved edit');
+    expect(screen.getByTestId('vote-changed-meanwhile').textContent).toMatch(/now no vote/);
 
     // Without a vote, an equivalent refetch keeps new unsaved edits.
     fireEvent.click(radio('Not sure'));
     rerender(<PatientImageReview item={image('A')} targetLabel={LABEL_A} />);
     expect(radio('Not sure').checked).toBe(true);
 
-    // A new vote is a POST again (no stale vote id).
+    // Voting now names the version the input is based on (the server would
+    // refuse it: changed meanwhile), never silently another one.
     fireEvent.click(voteButton());
-    expect(mockUpdate).not.toHaveBeenCalled();
-    expect(mockAdd).toHaveBeenCalledWith({ id: 'A', vote: 'uncertain', comment: '' });
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ voteId: 'v-A', expected: { voteId: 'v-A', revision: 1 } })
+    );
+    await waitFor(() => expect(voteButton().disabled).toBe(false));
+
+    // Explicitly kept for the current state (no vote): a new vote, a POST.
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my changes for the current vote' }));
+    expect(screen.queryByTestId('vote-changed-meanwhile')).toBeNull();
+    fireEvent.click(voteButton());
+    expect(mockAdd).toHaveBeenCalledWith({ id: 'A', vote: 'uncertain', comment: 'unsaved edit', expected: { voteId: null, revision: null }, subject: 'sub-me' });
+  });
+
+  it('a saved vote that disappears, without unsaved input: the Normal default', () => {
+    const { rerender } = render(
+      <PatientImageReview item={image('A', [vote('A', 'abnormal', 'saved')])} targetLabel={LABEL_A} />
+    );
+    rerender(<PatientImageReview item={image('A')} targetLabel={LABEL_A} />);
+    expect(radio('Normal').checked).toBe(true);
+    expect(radio('Abnormal').checked).toBe(false);
+    expect(commentField().value).toBe('');
   });
 
   it('changes an existing vote of the image the form belongs to', async () => {
     render(<PatientImageReview item={image('A', [vote('A', 'abnormal', 'x')])} targetLabel={LABEL_A} />);
     fireEvent.click(radio('Not sure'));
     fireEvent.click(voteButton());
-    expect(mockUpdate).toHaveBeenCalledWith({ voteId: 'v-A', id: 'A', vote: 'uncertain', comment: 'x' });
+    expect(mockUpdate).toHaveBeenCalledWith({ voteId: 'v-A', id: 'A', vote: 'uncertain', comment: 'x', expected: { voteId: 'v-A', revision: 1 }, subject: 'sub-me' });
     expect(mockAdd).not.toHaveBeenCalled();
     await waitFor(() => expect(mockNotifySuccess).toHaveBeenCalledWith(`Vote updated: ${LABEL_A}`));
   });
@@ -195,7 +233,7 @@ describe('PatientImageReview vote form', () => {
     const { rerender } = render(<PatientImageReview item={image('A')} targetLabel={LABEL_A} />);
     fireEvent.click(radio('Abnormal'));
     fireEvent.click(voteButton());
-    expect(mockAdd).toHaveBeenCalledWith({ id: 'A', vote: 'abnormal', comment: '' });
+    expect(mockAdd).toHaveBeenCalledWith({ id: 'A', vote: 'abnormal', comment: '', expected: { voteId: null, revision: null }, subject: 'sub-me' });
 
     rerender(<PatientImageReview item={image('B')} targetLabel={LABEL_B} />);
     await act(async () => request.settle().resolve());
@@ -232,5 +270,22 @@ describe('PatientImageReview vote form', () => {
     expect(voteButton().disabled).toBe(true);
     expect(mockHookOptions.add).toContainEqual({ fixedCacheKey: 'review-vote:sub-me:A' });
     expect(mockHookOptions.add).toContainEqual({ fixedCacheKey: 'review-vote:sub-me:B' });
+  });
+
+  it('a refused vote (409) without a Series review to read: the vote is kept, the current one is not claimed; never retried', async () => {
+    mockUpdate.mockReturnValue({
+      unwrap: () => Promise.reject({ status: 409, data: { code: 'VOTE_CONFLICT', message: 'changed' } }),
+    });
+    render(<PatientImageReview item={image('A', [vote('A', 'normal', 'mine')])} targetLabel={LABEL_A} />);
+    fireEvent.click(voteButton()); // unchanged vote, submitted explicitly
+    await waitFor(() => expect(screen.getByTestId('vote-changed-meanwhile')).toBeTruthy());
+    const notice = screen.getByTestId('vote-changed-meanwhile');
+    expect(notice.textContent).toMatch(/The current vote could not be read, so it is not shown here/);
+    expect(notice.textContent).toMatch(/Your vote \(Normal, comment “mine”\) is kept/);
+    expect(radio('Normal').checked).toBe(true);
+    expect(commentField().value).toBe('mine');
+    expect(screen.queryByRole('button', { name: 'Keep my changes for the current vote' })).toBeNull();
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mockAdd).not.toHaveBeenCalled();
   });
 });

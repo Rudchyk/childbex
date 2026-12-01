@@ -403,6 +403,118 @@ other reviewers' votes and existing comments untouched; 400
 `GET /review/freeze`, `POST /review/freeze` `{reason}` and
 `POST /review/unfreeze` (`dashboard:admin`).
 
+### Vote revisions: optimistic concurrency (issue #76)
+
+A stale request never overwrites a newer vote or comment of the same
+reviewer (another tab, device or session).
+`patient_image_review_votes.revision` (migration
+`202611300000-review-vote-revision`): 1 when a vote is cast, +1 on every
+change of its value or comment, by every writer (single, update, bulk); a
+no-op (same value and comment) changes nothing. Never reused: a vote changed
+and changed back has a newer revision (no ABA). Timestamps are not used.
+The Series endpoint returns it with every vote (`votes[].revision`).
+
+Every vote write names the reviewer's own vote **as seen** (`expected`):
+
+- `POST /patients/images/:id/review-votes`
+  `{vote, comment, expected: {voteId: null, revision: null}}` casts a vote
+  (no own vote may exist), or with `expected: {voteId, revision}` changes
+  that own vote at that revision;
+- `PATCH .../review-votes/:voteId` `{vote, comment, expected: {voteId,
+  revision}}` (`voteId` must be the URL's);
+- bulk `{imageIds, vote, expected: [{imageId, voteId, revision}, ...]}`:
+  exactly one entry per selected image.
+
+The comparison runs in the write's transaction, after the freeze guard and
+under the image row locks (bulk: all selected rows, in id order), before any
+write, history event or cache recomputation. Any other state (a newer
+revision, an own vote where none was expected or none where one was, another
+vote id) is **409 `VOTE_CONFLICT`**, distinct from `REVIEW_LOCKED` /
+`REVIEW_FROZEN`; nothing changes, and a bulk vote changes no image at all. The
+response carries only `{message, code}` (no stored vote, nothing of other
+reviewers). Missing `expected` (or `null`): **428
+`VOTE_PRECONDITION_REQUIRED`**; malformed (`voteId` without a revision, a
+revision < 1, not a UUID, a PATCH naming another vote, a bulk list not naming
+each selected image exactly once): **400 `INVALID_VOTE_PRECONDITION`** or 400
+invalid request. There is no write path without a precondition (no fallback
+for old clients). A frozen review answers `REVIEW_FROZEN` first. Other
+reviewers' votes never conflict. Complete review writes no vote and changes
+no revision. Dataset snapshots do not store revisions; finalized snapshots
+are unchanged.
+
+The GUI sends the version the reviewer actually saw: the form, the version
+its unsaved input is based on (kept when a refetch brings another one); the
+context menu, the version at opening (its fresh read only detects a change,
+never replaces it); a bulk vote, the versions the list showed at the click.
+On `VOTE_CONFLICT` it keeps the draft, reads the Series again and shows the
+current vote; the reviewer applies their changes to it or discards them
+explicitly. Nothing is retried automatically.
+
+**Compatibility.** An old GUI (no `expected`) gets 428 on every vote write
+from the new backend (fails closed: nothing is written). The new GUI against
+an old backend would be **unsafe**: the old single-vote body schema accepts
+and ignores `expected` (unguarded write), and the old bulk schema rejects it
+(400). So the old backend must never serve the new GUI.
+
+The revision is a **concurrency token**: once a client may have read a value,
+that value must never become valid again for different content. Two rules
+follow: no backend without optimistic concurrency ("non-OCC", any version
+before this change) may write votes while a revision-aware GUI or client can
+act on the revisions it read; and no revision ever moves backwards (no
+`DROP COLUMN` / re-create, no restore that brings older revisions back while
+review is open).
+
+The freeze (`POST /review/freeze` / `unfreeze`, `dashboard:admin`) is stored
+in the database and honoured by every backend version (also non-OCC ones):
+while frozen, every vote write is refused (409 `REVIEW_FROZEN`); reads
+continue. All steps below are owner-controlled; agents run no migration or
+operation on development or production.
+
+**Deployment** (non-OCC → OCC):
+
+1. Freeze review.
+2. Run the migration (`nx run be:migrate`; additive), deploy the OCC backend
+   (it refuses to start while a migration is pending), then the new GUI.
+3. Before unfreezing, confirm that **no non-OCC backend instance** is still
+   running (every replica/process restarted on the new build; no old
+   instance behind the load balancer or in a draining state).
+4. Unfreeze. GUIs loaded before the deployment cannot vote (428) until
+   reloaded.
+
+**Rollback** (OCC → earlier version):
+
+- Preferred: **forward fix**, or redeploy the last OCC-compatible backend and
+  GUI; the column and its revisions stay as they are.
+- If a non-OCC backend must run: freeze first, and keep review **frozen for
+  as long as any non-OCC backend serves**. It never writes a vote then, so no
+  revision is skipped or reused. Do not unfreeze on a non-OCC backend. Leave
+  the `revision` column in place (it is additive; the non-OCC backend
+  ignores it, and new rows get the default only while it could write, which
+  the freeze prevents).
+- Return to an OCC-compatible version (still frozen), check that no non-OCC
+  instance is left, then unfreeze.
+- Never run `nx run be:migrate-down` for this migration in production: it
+  drops the column, and re-applying it starts every vote at revision 1
+  again, so a revision issued before (e.g. 2) could become valid again for
+  different content; a later one-off increment does not repair that. The
+  `down` exists for local and test databases (covered by the PostgreSQL
+  integration tests) only.
+- If votes were ever written by a non-OCC backend after OCC had been live
+  (a procedure failure), their revisions were not incremented: treat every
+  revision issued since as unsafe — keep review frozen, raise all revisions
+  (see below) and have every client reload before unfreezing.
+
+**Backup and restore.** Restoring a backup brings back older revisions, which
+clients may have read before (with the content they had then) and which
+later changes can reach again. So, before unfreezing a restored database:
+keep review frozen; raise every revision beyond any value issued since the
+backup was taken, e.g.
+`UPDATE patient_image_review_votes SET revision = revision + 1000000` (any
+offset larger than the number of changes a single vote can have received
+since the backup; revisions stay positive integers and only grow); deploy an
+OCC backend only; have every client reload; then unfreeze. Never restore a
+dump of `patient_image_review_votes` into a live, unfrozen review.
+
 ### Rollout: `audit review-state` / `backfill review-state`
 
 Three migrations: `202609302000-review-status-uncertain` (enum value, no data

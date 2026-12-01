@@ -15,8 +15,8 @@ import { timestampFields } from '../helpers/timestamps';
 
 export type PatientImageReviewVoteCreationAttributes = Omit<
   IPatientImageReviewVote,
-  'id' | 'createdAt' | 'updatedAt'
->;
+  'id' | 'createdAt' | 'updatedAt' | 'revision'
+> & { revision?: IPatientImageReviewVote['revision'] };
 
 export class PatientImageReviewVote
   extends Model<
@@ -31,6 +31,8 @@ export class PatientImageReviewVote
   declare reviewerName: IPatientImageReviewVote['reviewerName'];
   declare vote: IPatientImageReviewVote['vote'];
   declare comment: IPatientImageReviewVote['comment'];
+  /** 1 when cast, +1 on every change (optimistic concurrency). */
+  declare revision: IPatientImageReviewVote['revision'];
 
   // Sequelize‑generated:
   declare readonly createdAt: IPatientImageReviewVote['createdAt'];
@@ -75,6 +77,12 @@ PatientImageReviewVote.init(
     comment: {
       type: DataTypes.TEXT,
       allowNull: true,
+    },
+    // Migration 202611300000-review-vote-revision.
+    revision: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 1,
     },
     ...timestampFields,
   },

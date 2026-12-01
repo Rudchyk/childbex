@@ -207,8 +207,41 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
   const rows = (sql: string, bind: unknown[] = []) =>
     sequelize.query<Record<string, unknown>>(sql, { bind, type: QueryTypes.SELECT });
 
+  // Votes as a client that has just read the Series: every write names the
+  // reviewer's own vote as stored now (optimistic concurrency, issue #76).
+  const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const seenOwnVote = async (imageId: string, reviewerId: string) => {
+    const [own] = UUID_PATTERN.test(imageId)
+      ? await sequelize.query<{ id: string; revision: number }>(
+          `SELECT id, revision FROM patient_image_review_votes
+           WHERE "patientImageId" = $1 AND "reviewerId" = $2`,
+          { bind: [imageId, reviewerId], type: QueryTypes.SELECT }
+        )
+      : [];
+    return own ? { voteId: own.id, revision: own.revision } : { voteId: null, revision: null };
+  };
+  const seenOwnVotes = (imageIds: readonly string[], reviewerId: string) =>
+    Promise.all(
+      [...new Set(imageIds)].map(async (imageId) => ({
+        imageId,
+        ...(await seenOwnVote(imageId, reviewerId)),
+      }))
+    );
+  const castVote = async (
+    imageId: string,
+    who: { id: string; name: string },
+    input: { vote: Vote; comment?: string | null }
+  ) => review.castVote(imageId, who, { ...input, expected: await seenOwnVote(imageId, who.id) });
+  const castBulkVote = async (
+    patientId: string,
+    seriesId: string,
+    who: { id: string; name: string },
+    imageIds: string[],
+    value: Vote
+  ) =>
+    review.castBulkVote(patientId, seriesId, who, imageIds, value, await seenOwnVotes(imageIds, who.id));
   const vote = (imageId: string, who: string, value: Vote, comment: string | null = null) =>
-    review.castVote(imageId, reviewer(who), { vote: value, comment });
+    castVote(imageId, reviewer(who), { vote: value, comment });
 
   // --- Effective state -----------------------------------------------------------
 
@@ -289,16 +322,22 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
       expect(await stateOf(image)).toMatchObject({ reviewState: 'ABNORMAL', votesCount: 1 });
     });
 
-    it('concurrent POSTs of one reviewer never fail on the unique index', async () => {
+    it('concurrent POSTs of one reviewer, all from "no vote yet": exactly one wins, the rest are conflicts (never the unique index)', async () => {
       const image = await addImage(1);
+      const none = { voteId: null, revision: null };
       const results = await Promise.allSettled(
         [Vote.NORMAL, Vote.ABNORMAL, Vote.NORMAL, Vote.UNCERTAIN, Vote.NORMAL].map((value) =>
-          vote(image, 'a', value)
+          review.castVote(image, reviewer('a'), { vote: value, expected: none })
         )
       );
-      expect(results.map(({ status }) => status)).toEqual(Array(5).fill('fulfilled'));
-      const votes = await rows('SELECT vote::text AS vote FROM patient_image_review_votes');
+      expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+      for (const result of results.filter(({ status }) => status === 'rejected')) {
+        expect((result as PromiseRejectedResult).reason).toMatchObject({ code: 'VOTE_CONFLICT', status: 409 });
+      }
+      const votes = await rows('SELECT vote::text AS vote, revision FROM patient_image_review_votes');
       expect(votes).toHaveLength(1);
+      expect(votes[0].revision).toBe(1);
+      expect(await rows('SELECT action FROM patient_image_review_vote_events')).toEqual([{ action: 'cast' }]);
       expect(await stateOf(image)).toMatchObject({ votesCount: 1 });
     });
 
@@ -319,12 +358,14 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
       const image = await addImage(1);
       const other = await addImage(2);
       const theirs = await vote(image, 'a', Vote.NORMAL, 'mine');
+      // As seen in the Series (any reviewer's vote is visible there).
+      const seen = { voteId: theirs.id, revision: 1 };
 
       await expect(
-        review.changeOwnVote(image, theirs.id, reviewer('b'), { vote: Vote.ABNORMAL, comment: null })
+        review.changeOwnVote(image, theirs.id, reviewer('b'), { vote: Vote.ABNORMAL, comment: null, expected: seen })
       ).rejects.toMatchObject({ code: 'VOTE_NOT_FOUND', status: 404 });
       await expect(
-        review.changeOwnVote(other, theirs.id, reviewer('a'), { vote: Vote.ABNORMAL, comment: null })
+        review.changeOwnVote(other, theirs.id, reviewer('a'), { vote: Vote.ABNORMAL, comment: null, expected: seen })
       ).rejects.toMatchObject({ code: 'VOTE_NOT_FOUND', status: 404 });
 
       expect(await rows('SELECT vote::text AS vote, comment FROM patient_image_review_votes')).toEqual([
@@ -333,8 +374,366 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
       expect(await rows('SELECT action FROM patient_image_review_vote_events')).toEqual([{ action: 'cast' }]);
 
       // The owner can change it.
-      await review.changeOwnVote(image, theirs.id, reviewer('a'), { vote: Vote.ABNORMAL, comment: 'mine' });
+      await review.changeOwnVote(image, theirs.id, reviewer('a'), { vote: Vote.ABNORMAL, comment: 'mine', expected: seen });
       expect(await stateOf(image)).toMatchObject({ reviewState: 'ABNORMAL' });
+    });
+  });
+
+  // --- Optimistic concurrency (issue #76) ------------------------------------------
+
+  describe('optimistic concurrency of votes (issue #76)', () => {
+    const NONE = { voteId: null, revision: null };
+    const ownVote = async (imageId: string, who: string) =>
+      (
+        await rows(
+          `SELECT id, vote::text AS vote, comment, revision FROM patient_image_review_votes
+           WHERE "patientImageId" = $1 AND "reviewerId" = $2`,
+          [imageId, `sub-${who}`]
+        )
+      )[0];
+    const seenVote = async (imageId: string, who: string) => {
+      const own = await ownVote(imageId, who);
+      return own ? { voteId: own.id as string, revision: own.revision as number } : NONE;
+    };
+    /** Everything a vote may change: votes, history, cached state. */
+    const reviewData = async (imageIds: string[]) => ({
+      votes: await rows(
+        `SELECT id, "patientImageId", "reviewerId", vote::text AS vote, comment, revision, "updatedAt"
+         FROM patient_image_review_votes ORDER BY "patientImageId", "reviewerId"`
+      ),
+      events: await rows(
+        `SELECT id, "patientImageId", "reviewerId", action, "newVote", "newComment"
+         FROM patient_image_review_vote_events ORDER BY "createdAt", id`
+      ),
+      states: await Promise.all(imageIds.map(stateOf)),
+    });
+    const conflict = { code: 'VOTE_CONFLICT', status: 409 };
+
+    /**
+     * Holds the row locks of `imageIds` in another transaction (as a vote in
+     * progress does) until released.
+     */
+    const holdImageLocks = async (imageIds: string[]) => {
+      const transaction = await sequelize.transaction();
+      await sequelize.query(
+        'SELECT id FROM patients_images WHERE id IN (:ids) ORDER BY id FOR NO KEY UPDATE',
+        { replacements: { ids: imageIds }, transaction }
+      );
+      return () => transaction.commit();
+    };
+    /** Deterministic barrier: until `n` sessions of this database wait on a lock. */
+    const lockWaiters = async (n: number) => {
+      for (const deadline = Date.now() + 15_000; Date.now() < deadline; ) {
+        const [{ waiting }] = await rows(
+          `SELECT count(*)::int AS waiting FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock'`
+        );
+        if ((waiting as number) >= n) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`Expected ${n} sessions waiting on a lock.`);
+    };
+    /**
+     * Runs `writers` truly concurrently: all of them start while the images
+     * are locked and wait on the lock (same precondition, same moment), then
+     * the lock is released. Returns their outcomes, in order.
+     */
+    const race = async (imageIds: string[], writers: (() => Promise<unknown>)[]) => {
+      const release = await holdImageLocks(imageIds);
+      const running = writers.map((write) => write());
+      try {
+        await lockWaiters(writers.length);
+      } finally {
+        await release();
+      }
+      return Promise.allSettled(running);
+    };
+    const outcomes = (results: PromiseSettledResult<unknown>[]) =>
+      results.map((result) =>
+        result.status === 'fulfilled' ? 'ok' : (result.reason as { code?: string }).code ?? String(result.reason)
+      );
+
+    it('every vote has a revision: 1 when cast, +1 on every change of its value or comment, unchanged by a no-op', async () => {
+      const image = await addImage(1);
+      await review.castVote(image, reviewer('a'), { vote: Vote.NORMAL, expected: NONE });
+      expect(await ownVote(image, 'a')).toMatchObject({ vote: 'normal', comment: null, revision: 1 });
+      await review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, expected: await seenVote(image, 'a') });
+      expect(await ownVote(image, 'a')).toMatchObject({ vote: 'abnormal', revision: 2 });
+      // Comment only.
+      await review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, comment: 'nodule', expected: await seenVote(image, 'a') });
+      expect(await ownVote(image, 'a')).toMatchObject({ comment: 'nodule', revision: 3 });
+      // The same value and comment again: no change, no history, same revision.
+      await review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, comment: 'nodule', expected: await seenVote(image, 'a') });
+      expect(await ownVote(image, 'a')).toMatchObject({ revision: 3 });
+      expect(await rows('SELECT action FROM patient_image_review_vote_events ORDER BY "createdAt"')).toHaveLength(3);
+      // PATCH: a no-op is refused as before (nothing to update), revision kept.
+      const own = await seenVote(image, 'a');
+      await expect(
+        review.changeOwnVote(image, own.voteId as string, reviewer('a'), { vote: Vote.ABNORMAL, comment: 'nodule', expected: own })
+      ).rejects.toMatchObject({ code: 'NOTHING_TO_UPDATE', status: 400 });
+      // Bulk: a changed value is a new revision; the same value is not.
+      await castBulkVote(PATIENT, SERIES, reviewer('a'), [image], Vote.UNCERTAIN);
+      expect(await ownVote(image, 'a')).toMatchObject({ vote: 'uncertain', comment: 'nodule', revision: 4 });
+      await castBulkVote(PATIENT, SERIES, reviewer('a'), [image], Vote.UNCERTAIN);
+      expect(await ownVote(image, 'a')).toMatchObject({ revision: 4 });
+    });
+
+    it('create/create: two "no vote yet" writes at the same time -> exactly one is cast, the other is a conflict', async () => {
+      const image = await addImage(1);
+      const before = await reviewData([image]);
+      const results = await race([image], [
+        () => review.castVote(image, reviewer('a'), { vote: Vote.NORMAL, comment: 'one', expected: NONE }),
+        () => review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, comment: 'two', expected: NONE }),
+      ]);
+      expect(outcomes(results).sort()).toEqual(['VOTE_CONFLICT', 'ok']);
+      const winner = results.findIndex(({ status }) => status === 'fulfilled');
+      const after = await reviewData([image]);
+      expect(after.votes).toHaveLength(1);
+      expect(after.votes[0]).toMatchObject({ vote: winner === 0 ? 'normal' : 'abnormal', revision: 1 });
+      expect(after.events).toHaveLength(before.events.length + 1);
+      expect(after.states[0]).toMatchObject({ votesCount: 1, reviewState: winner === 0 ? 'NORMAL' : 'ABNORMAL' });
+    });
+
+    it('update/update: two changes of the same revision -> exactly one wins (revision 2), one history event', async () => {
+      const image = await addImage(1);
+      await vote(image, 'a', Vote.NORMAL, 'first');
+      const seen = await seenVote(image, 'a');
+      const results = await race([image], [
+        () => review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, comment: 'first', expected: seen }),
+        () =>
+          review.changeOwnVote(image, seen.voteId as string, reviewer('a'), {
+            vote: Vote.UNCERTAIN,
+            comment: 'first',
+            expected: seen,
+          }),
+      ]);
+      expect(outcomes(results).sort()).toEqual(['VOTE_CONFLICT', 'ok']);
+      expect(await ownVote(image, 'a')).toMatchObject({ revision: 2 });
+      expect(await rows('SELECT action FROM patient_image_review_vote_events ORDER BY "createdAt"')).toEqual([
+        { action: 'cast' },
+        { action: 'changed' },
+      ]);
+    });
+
+    it('comment-only changes: a stale comment never overwrites a newer one', async () => {
+      const image = await addImage(1);
+      await vote(image, 'a', Vote.ABNORMAL, 'draft');
+      const stale = await seenVote(image, 'a');
+      // Session 2 changes only the comment.
+      await review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, comment: 'final', expected: stale });
+      const before = await reviewData([image]);
+      // Session 1 still has the first version: refused, nothing changes.
+      await expect(
+        review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, comment: 'older text', expected: stale })
+      ).rejects.toMatchObject(conflict);
+      await expect(
+        review.changeOwnVote(image, stale.voteId as string, reviewer('a'), {
+          vote: Vote.ABNORMAL,
+          comment: 'older text',
+          expected: stale,
+        })
+      ).rejects.toMatchObject(conflict);
+      expect(await reviewData([image])).toEqual(before);
+      expect(await ownVote(image, 'a')).toMatchObject({ comment: 'final', revision: 2 });
+    });
+
+    it('ABA: changed and changed back -> a request based on the first version is still a conflict', async () => {
+      const image = await addImage(1);
+      await vote(image, 'a', Vote.NORMAL, null);
+      const first = await seenVote(image, 'a'); // NORMAL, revision 1
+      await vote(image, 'a', Vote.ABNORMAL, null); // revision 2
+      await vote(image, 'a', Vote.NORMAL, null); // NORMAL again, revision 3
+      const before = await reviewData([image]);
+      // The value seen equals the stored value, but it is another version.
+      await expect(
+        review.castVote(image, reviewer('a'), { vote: Vote.UNCERTAIN, expected: first })
+      ).rejects.toMatchObject(conflict);
+      // Even a no-op based on it is refused (never a silent "success").
+      await expect(
+        review.castVote(image, reviewer('a'), { vote: Vote.NORMAL, expected: first })
+      ).rejects.toMatchObject(conflict);
+      expect(await reviewData([image])).toEqual(before);
+      expect(await ownVote(image, 'a')).toMatchObject({ vote: 'normal', revision: 3 });
+    });
+
+    it('stale revision, unexpected own vote, wrong vote id: 409 VOTE_CONFLICT (PATCH of another reviewer\'s vote: 404), nothing changes', async () => {
+      const image = await addImage(1);
+      const theirs = await vote(image, 'b', Vote.NORMAL, 'theirs');
+      await vote(image, 'a', Vote.NORMAL, 'mine');
+      const mine = await seenVote(image, 'a');
+      await vote(image, 'a', Vote.ABNORMAL, 'mine'); // revision 2
+      const before = await reviewData([image]);
+      const attempts: [Promise<unknown>, object][] = [
+        // Stale revision.
+        [review.castVote(image, reviewer('a'), { vote: Vote.UNCERTAIN, expected: mine }), conflict],
+        [
+          review.changeOwnVote(image, mine.voteId as string, reviewer('a'), { vote: Vote.UNCERTAIN, expected: mine }),
+          conflict,
+        ],
+        // "No vote yet", but there is one.
+        [review.castVote(image, reviewer('a'), { vote: Vote.UNCERTAIN, expected: NONE }), conflict],
+        // Another reviewer's vote named as the own one.
+        [
+          review.castVote(image, reviewer('a'), { vote: Vote.UNCERTAIN, expected: { voteId: theirs.id, revision: 1 } }),
+          conflict,
+        ],
+        // A vote id that does not exist.
+        [
+          review.castVote(image, reviewer('a'), {
+            vote: Vote.UNCERTAIN,
+            expected: { voteId: '00000000-0000-4000-8000-000000000000', revision: 2 },
+          }),
+          conflict,
+        ],
+        // PATCH of another reviewer's vote: not found (as before).
+        [
+          review.changeOwnVote(image, theirs.id, reviewer('a'), {
+            vote: Vote.UNCERTAIN,
+            expected: { voteId: theirs.id, revision: 1 },
+          }),
+          { code: 'VOTE_NOT_FOUND', status: 404 },
+        ],
+      ];
+      for (const [attempt, error] of attempts) await expect(attempt).rejects.toMatchObject(error);
+      expect(await reviewData([image])).toEqual(before);
+    });
+
+    it('missing or malformed preconditions fail closed: 428 / 400, nothing changes (service and bulk)', async () => {
+      const image = await addImage(1);
+      await vote(image, 'a', Vote.NORMAL);
+      const own = await seenVote(image, 'a');
+      const before = await reviewData([image]);
+      const required = { code: 'VOTE_PRECONDITION_REQUIRED', status: 428 };
+      const invalid = { code: 'INVALID_VOTE_PRECONDITION', status: 400 };
+      const cases: [Promise<unknown>, object][] = [
+        [review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL }), required],
+        [review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, expected: null }), required],
+        [review.changeOwnVote(image, own.voteId as string, reviewer('a'), { vote: Vote.ABNORMAL }), required],
+        [review.castBulkVote(PATIENT, SERIES, reviewer('a'), [image], Vote.ABNORMAL), required],
+        [review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, expected: { voteId: own.voteId, revision: null } }), invalid],
+        [review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, expected: { voteId: null, revision: 1 } }), invalid],
+        [review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, expected: { voteId: own.voteId, revision: 0 } }), invalid],
+        [review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, expected: { voteId: 'not-a-uuid', revision: 1 } }), invalid],
+        // PATCH naming another vote than the one of the URL.
+        [review.changeOwnVote(image, own.voteId as string, reviewer('a'), { vote: Vote.ABNORMAL, expected: NONE }), invalid],
+        // Bulk: each selected image exactly once.
+        [review.castBulkVote(PATIENT, SERIES, reviewer('a'), [image], Vote.ABNORMAL, []), invalid],
+        [
+          review.castBulkVote(PATIENT, SERIES, reviewer('a'), [image], Vote.ABNORMAL, [
+            { imageId: image, ...own },
+            { imageId: image, ...own },
+          ]),
+          invalid,
+        ],
+        [
+          review.castBulkVote(PATIENT, SERIES, reviewer('a'), [image], Vote.ABNORMAL, [
+            { imageId: id(99), ...NONE },
+          ]),
+          invalid,
+        ],
+      ];
+      for (const [attempt, error] of cases) await expect(attempt).rejects.toMatchObject(error);
+      expect(await reviewData([image])).toEqual(before);
+    });
+
+    it('independent reviewers never conflict: concurrent writes of two reviewers on one image both succeed', async () => {
+      const image = await addImage(1);
+      const results = await race([image], [
+        () => review.castVote(image, reviewer('a'), { vote: Vote.NORMAL, expected: NONE }),
+        () => review.castVote(image, reviewer('b'), { vote: Vote.ABNORMAL, expected: NONE }),
+      ]);
+      expect(outcomes(results)).toEqual(['ok', 'ok']);
+      expect(await stateOf(image)).toMatchObject({ votesCount: 2, reviewState: 'CONFLICTED' });
+    });
+
+    it('a stale bulk vote is refused as a whole: no image, vote, history or cached state changes', async () => {
+      const ids = await addImages(1, 4);
+      await vote(ids[1], 'a', Vote.NORMAL, 'keep me');
+      const seen = await seenOwnVotes(ids, 'sub-a');
+      // Another session changes one of them meanwhile.
+      await vote(ids[1], 'a', Vote.UNCERTAIN, 'keep me');
+      const before = await reviewData(ids);
+      await expect(
+        review.castBulkVote(PATIENT, SERIES, reviewer('a'), ids, Vote.ABNORMAL, seen)
+      ).rejects.toMatchObject({ ...conflict, message: expect.stringContaining('changed since you saw it') });
+      expect(await reviewData(ids)).toEqual(before);
+      // With the current versions it goes through, keeping the comment.
+      await castBulkVote(PATIENT, SERIES, reviewer('a'), ids, Vote.ABNORMAL);
+      expect(await ownVote(ids[1], 'a')).toMatchObject({ vote: 'abnormal', comment: 'keep me', revision: 3 });
+    });
+
+    it('single vs bulk at the same time: exactly one wins; a lost bulk vote changes no image at all', async () => {
+      const ids = await addImages(1, 3);
+      await vote(ids[0], 'a', Vote.NORMAL, 'note');
+      const single = await seenVote(ids[0], 'a');
+      const bulkSeen = await seenOwnVotes(ids, 'sub-a');
+      const results = await race(ids, [
+        () => review.castBulkVote(PATIENT, SERIES, reviewer('a'), ids, Vote.ABNORMAL, bulkSeen),
+        () =>
+          review.changeOwnVote(ids[0], single.voteId as string, reviewer('a'), {
+            vote: Vote.UNCERTAIN,
+            comment: 'note',
+            expected: single,
+          }),
+      ]);
+      const [bulkOutcome, singleOutcome] = outcomes(results);
+      expect([bulkOutcome, singleOutcome].sort()).toEqual(['VOTE_CONFLICT', 'ok']);
+      const own = await Promise.all(ids.map((image) => ownVote(image, 'a')));
+      if (bulkOutcome === 'ok') {
+        expect(own.map((row) => row?.vote)).toEqual(['abnormal', 'abnormal', 'abnormal']);
+        expect(own[0]).toMatchObject({ comment: 'note', revision: 2 });
+      } else {
+        // The single change won: the bulk vote created or changed nothing.
+        expect(own[0]).toMatchObject({ vote: 'uncertain', revision: 2 });
+        expect(own.slice(1)).toEqual([undefined, undefined]);
+      }
+    });
+
+    it('bulk vs bulk at the same time on overlapping images: exactly one wins, the other changes nothing', async () => {
+      const ids = await addImages(1, 3);
+      const left = [ids[0], ids[1]];
+      const right = [ids[1], ids[2]];
+      const leftSeen = await seenOwnVotes(left, 'sub-a');
+      const rightSeen = await seenOwnVotes(right, 'sub-a');
+      const results = await race(ids, [
+        () => review.castBulkVote(PATIENT, SERIES, reviewer('a'), left, Vote.NORMAL, leftSeen),
+        () => review.castBulkVote(PATIENT, SERIES, reviewer('a'), right, Vote.ABNORMAL, rightSeen),
+      ]);
+      const [leftOutcome, rightOutcome] = outcomes(results);
+      expect([leftOutcome, rightOutcome].sort()).toEqual(['VOTE_CONFLICT', 'ok']);
+      const own = await Promise.all(ids.map((image) => ownVote(image, 'a')));
+      expect(own.map((row) => row?.vote)).toEqual(
+        leftOutcome === 'ok' ? ['normal', 'normal', undefined] : [undefined, 'abnormal', 'abnormal']
+      );
+      expect(await rows('SELECT 1 FROM patient_image_review_vote_events')).toHaveLength(2);
+    });
+
+    it('freeze comes first: a frozen review refuses with REVIEW_FROZEN (not VOTE_CONFLICT), current or stale', async () => {
+      const image = await addImage(1);
+      await vote(image, 'a', Vote.NORMAL);
+      const seen = await seenVote(image, 'a');
+      await review.freezeReview(ADMIN, 'dataset export');
+      const before = await reviewData([image]);
+      const frozen = { code: 'REVIEW_FROZEN', status: 409 };
+      await expect(review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, expected: seen })).rejects.toMatchObject(frozen);
+      await expect(review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, expected: NONE })).rejects.toMatchObject(frozen);
+      await expect(
+        review.castBulkVote(PATIENT, SERIES, reviewer('a'), [image], Vote.ABNORMAL, [{ imageId: image, ...seen }])
+      ).rejects.toMatchObject(frozen);
+      expect(await reviewData([image])).toEqual(before);
+      await review.unfreezeReview(ADMIN);
+      await review.castVote(image, reviewer('a'), { vote: Vote.ABNORMAL, expected: seen });
+      expect(await ownVote(image, 'a')).toMatchObject({ vote: 'abnormal', revision: 2 });
+    });
+
+    it('Complete review keeps its semantics: it writes no vote and changes no revision', async () => {
+      const image = await addImage(1);
+      const other = await addImage(2);
+      await vote(image, 'f', Vote.ABNORMAL);
+      await completeSeries(SERIES, 'f');
+      expect(await ownVote(image, 'f')).toMatchObject({ vote: 'abnormal', revision: 1 });
+      expect(await ownVote(other, 'f')).toBeUndefined();
+      expect(await stateOf(other)).toMatchObject({ reviewState: 'NORMAL', reviewStateSource: 'FINISH_REVIEW' });
     });
   });
 
@@ -629,6 +1028,10 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
     it('reverts only while no reviewer opinion would be lost; re-applies cleanly', async () => {
       await addImage(1);
       await completeSeries();
+      // The later migration (vote revisions) is reverted first.
+      expect((await migrator.migrateDown(sequelize)).map(({ name }) => name)).toEqual([
+        '202611300000-review-vote-revision',
+      ]);
       await expect(migrator.migrateDown(sequelize)).rejects.toThrow(/revert/i);
       expect(await rows('SELECT 1 FROM series_review_completions')).toHaveLength(1);
 
@@ -641,9 +1044,75 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
 
       expect((await migrator.migrateUp(sequelize)).map(({ name }) => name)).toEqual([
         '202610050000-series-review-completions',
+        '202611300000-review-vote-revision',
       ]);
       await completeSeries();
       expect(await rows('SELECT 1 FROM series_review_completions')).toHaveLength(1);
+    });
+  });
+
+  describe('migration 202611300000-review-vote-revision', () => {
+    const REVISION = '202611300000-review-vote-revision';
+    /** Votes and history exactly as stored (the revision column aside). */
+    const stored = async () => ({
+      votes: await rows(
+        `SELECT id, "patientImageId", "reviewerId", "reviewerName", vote::text AS vote, comment,
+                "createdAt", "updatedAt"
+         FROM patient_image_review_votes ORDER BY id`
+      ),
+      events: await rows('SELECT * FROM patient_image_review_vote_events ORDER BY id'),
+      images: await rows('SELECT * FROM patients_images ORDER BY id'),
+    });
+
+    it('gives existing votes revision 1 and changes nothing else; reverts without losing a vote; re-applies', async () => {
+      // Votes written before the migration (schema without the column).
+      expect((await migrator.migrateDown(sequelize)).map(({ name }) => name)).toEqual([REVISION]);
+      expect(
+        await rows(`SELECT column_name FROM information_schema.columns
+                    WHERE table_name = 'patient_image_review_votes' AND column_name = 'revision'`)
+      ).toEqual([]);
+      const image = await addImage(1);
+      await sequelize.query(
+        `INSERT INTO patient_image_review_votes (id, "patientImageId", "reviewerId", "reviewerName", vote, comment, "createdAt", "updatedAt")
+         VALUES ('55555555-5555-4555-8555-000000000001', $1, 'sub-a', 'A', 'abnormal', 'old note', now() - interval '1 day', now() - interval '1 day'),
+                ('55555555-5555-4555-8555-000000000002', $1, 'sub-b', 'B', 'normal', null, now(), now())`,
+        { bind: [image] }
+      );
+      await sequelize.query(
+        `INSERT INTO patient_image_review_vote_events (id, "patientImageId", "reviewerId", "reviewerName", action, "previousVote", "newVote", "previousComment", "newComment", "createdAt")
+         VALUES ('66666666-6666-4666-8666-000000000001', $1, 'sub-a', 'A', 'cast', null, 'abnormal', null, 'old note', now())`,
+        { bind: [image] }
+      );
+      const before = await stored();
+
+      expect((await migrator.migrateUp(sequelize)).map(({ name }) => name)).toEqual([REVISION]);
+      expect(await stored()).toEqual(before);
+      expect(
+        await rows('SELECT "reviewerId", revision FROM patient_image_review_votes ORDER BY "reviewerId"')
+      ).toEqual([
+        { reviewerId: 'sub-a', revision: 1 },
+        { reviewerId: 'sub-b', revision: 1 },
+      ]);
+      // Revisions are positive.
+      await expect(
+        sequelize.query(`UPDATE patient_image_review_votes SET revision = 0 WHERE "reviewerId" = 'sub-a'`)
+      ).rejects.toMatchObject({ parent: { code: '23514' } });
+      // A backfilled vote is changed with the version clients read.
+      await review.castVote(image, reviewer('a'), {
+        vote: Vote.NORMAL,
+        comment: 'old note',
+        expected: { voteId: '55555555-5555-4555-8555-000000000001', revision: 1 },
+      });
+      expect(await rows(`SELECT revision FROM patient_image_review_votes WHERE "reviewerId" = 'sub-a'`)).toEqual([
+        { revision: 2 },
+      ]);
+
+      // Reverting drops only the counter: votes, comments and history stay.
+      const changed = await stored();
+      expect((await migrator.migrateDown(sequelize)).map(({ name }) => name)).toEqual([REVISION]);
+      expect(await stored()).toEqual(changed);
+      expect((await migrator.migrateUp(sequelize)).map(({ name }) => name)).toEqual([REVISION]);
+      expect(await rows('SELECT DISTINCT revision FROM patient_image_review_votes')).toEqual([{ revision: 1 }]);
     });
   });
 
@@ -696,7 +1165,7 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
 
   describe('bulk votes', () => {
     const bulk = (ids: string[], value: Vote, who = 'a', series = SERIES, patient = PATIENT) =>
-      review.castBulkVote(patient, series, reviewer(who), ids, value);
+      castBulkVote(patient, series, reviewer(who), ids, value);
 
     it.each([
       [Vote.NORMAL, 'NORMAL'],
@@ -940,20 +1409,62 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
       await new Promise((resolve) => server.close(resolve));
     });
 
-    const call = (
+    /**
+     * The precondition a client that has just read the Series sends with a
+     * vote write: its own vote on each image (single and bulk), or, for a
+     * PATCH, the vote of the URL at its current revision.
+     */
+    const seenFor = async (method: string, url: string, body: Record<string, unknown>, reviewerId: string) => {
+      const bulkUrl = /\/review\/votes$/.test(url);
+      if (bulkUrl) {
+        return seenOwnVotes(Array.isArray(body.imageIds) ? (body.imageIds as string[]) : [], reviewerId);
+      }
+      const [, imageId, voteId] = url.match(/\/patients\/images\/([^/]+)\/review-votes(?:\/([^/]+))?$/) ?? [];
+      if (method === 'PATCH') {
+        const [row] = UUID_PATTERN.test(voteId ?? '')
+          ? await rows('SELECT revision FROM patient_image_review_votes WHERE id = $1', [voteId])
+          : [];
+        // A malformed id in the URL: any well-formed vote id (404 anyway).
+        return {
+          voteId: UUID_PATTERN.test(voteId ?? '') ? voteId : '00000000-0000-4000-8000-000000000000',
+          revision: (row?.revision as number | undefined) ?? 1,
+        };
+      }
+      return seenOwnVote(imageId ?? '', reviewerId);
+    };
+    const isVoteWrite = (method: string, url: string) =>
+      (method === 'POST' || method === 'PATCH') &&
+      /\/review-votes(\/[^/]+)?$|\/review\/votes$/.test(url);
+
+    const call = async (
       method: string,
       url: string,
-      { user = 'a', roles = 'doctor', body }: { user?: string; roles?: string; body?: unknown } = {}
-    ) =>
-      fetch(`${baseUrl}${url}`, {
+      {
+        user = 'a',
+        roles = 'doctor',
+        body,
+        seen = true,
+      }: { user?: string; roles?: string; body?: unknown; seen?: boolean } = {}
+    ) => {
+      const payload =
+        seen &&
+        isVoteWrite(method, url) &&
+        body !== null &&
+        typeof body === 'object' &&
+        !Array.isArray(body) &&
+        !('expected' in body)
+          ? { ...body, expected: await seenFor(method, url, body as Record<string, unknown>, `sub-${user}`) }
+          : body;
+      return fetch(`${baseUrl}${url}`, {
         method,
         headers: {
           'x-test-user': user,
           'x-test-roles': roles,
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
         },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: payload === undefined ? undefined : JSON.stringify(payload),
       });
+    };
 
     it('POST twice is create-or-change (204, never 500)', async () => {
       const image = await addImage(1);
@@ -965,6 +1476,99 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
       });
       expect([first.status, second.status]).toEqual([204, 204]);
       expect(await stateOf(image)).toMatchObject({ reviewState: 'ABNORMAL', votesCount: 1 });
+    });
+
+    it('optimistic concurrency over HTTP: the Series exposes revisions; stale 409 VOTE_CONFLICT, missing 428, malformed 400', async () => {
+      const image = await addImage(1);
+      const other = await addImage(2);
+      await vote(image, 'b', Vote.ABNORMAL, "b's private note");
+      const created = await call('POST', `/patients/images/${image}/review-votes`, {
+        body: { vote: 'normal', comment: 'mine', expected: { voteId: null, revision: null } },
+      });
+      expect(created.status).toBe(204);
+      const series = await (await call('GET', `/patients/${PATIENT}/series/${SERIES}`)).json();
+      const mine = series.images
+        .find(({ id: imageId }: { id: string }) => imageId === image)
+        .votes.find(({ reviewerId }: { reviewerId: string }) => reviewerId === 'sub-a');
+      expect(mine).toMatchObject({ vote: 'normal', comment: 'mine', revision: 1 });
+      const seen = { voteId: mine.id, revision: 1 };
+
+      // Another session of mine changes it.
+      expect(
+        (await call('PATCH', `/patients/images/${image}/review-votes/${mine.id}`, {
+          body: { vote: 'abnormal', comment: 'mine', expected: seen },
+        })).status
+      ).toBe(204);
+      const before = await rows(
+        'SELECT vote::text AS vote, comment, revision, "reviewerId" FROM patient_image_review_votes ORDER BY "reviewerId"'
+      );
+      const eventsBefore = await rows('SELECT id FROM patient_image_review_vote_events');
+      const stateBefore = await stateOf(image);
+
+      const stale = [
+        await call('POST', `/patients/images/${image}/review-votes`, {
+          body: { vote: 'uncertain', comment: 'stale', expected: seen },
+        }),
+        await call('PATCH', `/patients/images/${image}/review-votes/${mine.id}`, {
+          body: { vote: 'uncertain', comment: 'stale', expected: seen },
+        }),
+        await call('POST', `/patients/${PATIENT}/series/${SERIES}/review/votes`, {
+          body: {
+            imageIds: [image, other],
+            vote: 'uncertain',
+            expected: [
+              { imageId: image, ...seen },
+              { imageId: other, voteId: null, revision: null },
+            ],
+          },
+        }),
+      ];
+      for (const response of stale) {
+        expect(response.status).toBe(409);
+        const body = await response.json();
+        expect(body).toEqual({ message: expect.stringContaining('changed since you saw it'), code: 'VOTE_CONFLICT' });
+        // Nothing of another reviewer, nor of the stored vote, is disclosed.
+        expect(JSON.stringify(body)).not.toMatch(/private note|sub-b|abnormal/);
+      }
+
+      const missing = [
+        await call('POST', `/patients/images/${image}/review-votes`, { seen: false, body: { vote: 'uncertain', comment: null } }),
+        await call('PATCH', `/patients/images/${image}/review-votes/${mine.id}`, { seen: false, body: { vote: 'uncertain', comment: null } }),
+        await call('POST', `/patients/${PATIENT}/series/${SERIES}/review/votes`, {
+          seen: false,
+          body: { imageIds: [image], vote: 'uncertain' },
+        }),
+      ];
+      for (const response of missing) {
+        expect(response.status).toBe(428);
+        expect(await response.json()).toMatchObject({ code: 'VOTE_PRECONDITION_REQUIRED' });
+      }
+
+      const malformed = [
+        { voteId: mine.id, revision: null },
+        { voteId: null, revision: 2 },
+        { voteId: mine.id, revision: 0 },
+        { voteId: mine.id, revision: '2' },
+        { voteId: 'not-a-uuid', revision: 2 },
+        { voteId: mine.id, revision: 2, extra: true },
+        null,
+      ];
+      for (const expected of malformed) {
+        const response = await call('POST', `/patients/images/${image}/review-votes`, {
+          body: { vote: 'uncertain', comment: null, expected },
+        });
+        expect([expected, response.status]).toEqual([expected, expected === null ? 428 : 400]);
+      }
+
+      expect(
+        await rows('SELECT vote::text AS vote, comment, revision, "reviewerId" FROM patient_image_review_votes ORDER BY "reviewerId"')
+      ).toEqual(before);
+      expect(await rows('SELECT id FROM patient_image_review_vote_events')).toEqual(eventsBefore);
+      expect(await stateOf(image)).toEqual(stateBefore);
+      expect(before).toEqual([
+        { vote: 'abnormal', comment: 'mine', revision: 2, reviewerId: 'sub-a' },
+        { vote: 'abnormal', comment: "b's private note", revision: 1, reviewerId: 'sub-b' },
+      ]);
     });
 
     it("PATCH of another reviewer's vote is 404 and changes nothing", async () => {

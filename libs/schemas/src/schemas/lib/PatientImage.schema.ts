@@ -2,7 +2,10 @@ import { Type, type Static } from '@sinclair/typebox';
 import { TimestampsSchema } from './Timestamps.schemas.js';
 import { IDSchema } from './ID.schema.js';
 import { Nullable } from '../../utils/typebox-helpers.js';
-import { PatientImageReviewVoteTypes } from './PatientImageReviewVote.schema.js';
+import {
+  PatientImageReviewVoteTypes,
+  VotePreconditionSchema,
+} from './PatientImageReviewVote.schema.js';
 
 /**
  * Legacy status (a compatibility cache of the review state; order matches
@@ -113,6 +116,18 @@ export const BulkReviewVoteRequestBodySchema = Type.Object(
       maxItems: MAX_BULK_REVIEW_VOTE_IMAGES,
     }),
     vote: Type.Enum(PatientImageReviewVoteTypes),
+    /**
+     * The reviewer's own vote on each of `imageIds` as seen (exactly one per
+     * image; required: 428 when missing). Any other state on the server
+     * refuses the whole request (409 VOTE_CONFLICT): nothing is changed.
+     */
+    expected: Type.Array(
+      Type.Object(
+        { imageId: IDSchema, ...VotePreconditionSchema.properties },
+        { additionalProperties: false }
+      ),
+      { minItems: 1, maxItems: MAX_BULK_REVIEW_VOTE_IMAGES }
+    ),
   },
   { additionalProperties: false }
 );

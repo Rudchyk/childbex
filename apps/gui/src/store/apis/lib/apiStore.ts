@@ -28,7 +28,16 @@ import {
   BulkReviewVoteResponse,
 } from '@libs/schemas';
 import { generatePath } from 'react-router-dom';
-import { createReauthBaseQuery, keycloakRefresher } from '../../../auth/reauth';
+import {
+  createReauthBaseQuery,
+  keycloakRefresher,
+  type SubjectBoundArgs,
+} from '../../../auth/reauth';
+
+/** The user (token `sub`) a request was prepared for. */
+export interface SubjectProperty {
+  subject: string;
+}
 
 export enum TagTypesEnum {
   DATA = 'data',
@@ -121,30 +130,33 @@ export const apiStore = createApi({
       }),
       providesTags: [TagTypesEnum.PATIENT],
     }),
+    // Votes are sent only as the reviewer they were prepared for (`subject`).
     addPatientImageReviewVote: builder.mutation<
       void,
-      IDProperty & PatientImageReviewVoteRequestBody
+      IDProperty & PatientImageReviewVoteRequestBody & SubjectProperty
     >({
-      query: ({ id, ...body }) => ({
+      query: ({ id, subject, ...body }): SubjectBoundArgs => ({
         url: generatePath(apiRoutes.patientImagesReviewsVotes, {
           id,
         }),
         method: 'POST',
         body,
+        subject,
       }),
       invalidatesTags: [TagTypesEnum.PATIENT],
     }),
     updatePatientImageReviewVote: builder.mutation<
       void,
-      PatientImageReviewVoteParams & PatientImageReviewVoteRequestBody
+      PatientImageReviewVoteParams & PatientImageReviewVoteRequestBody & SubjectProperty
     >({
-      query: ({ id, voteId, ...body }) => ({
+      query: ({ id, voteId, subject, ...body }): SubjectBoundArgs => ({
         url: generatePath(apiRoutes.patientImageReviewVote, {
           id,
           voteId,
         }),
         method: 'PATCH',
         body,
+        subject,
       }),
       invalidatesTags: [TagTypesEnum.PATIENT],
     }),
@@ -185,15 +197,17 @@ export const apiStore = createApi({
     // One atomic request for the whole selection (never one per image).
     bulkReviewVote: builder.mutation<
       BulkReviewVoteResponse,
-      PatientSeriesParams & BulkReviewVoteRequestBody
+      PatientSeriesParams & BulkReviewVoteRequestBody & SubjectProperty
     >({
-      query: ({ patientId, seriesId, imageIds, vote }) => ({
+      query: ({ patientId, seriesId, imageIds, vote, expected, subject }): SubjectBoundArgs => ({
         url: generatePath(apiRoutes.patientSeriesReviewVotes, {
           patientId,
           seriesId,
         }),
         method: 'POST',
-        body: { imageIds, vote },
+        // The own votes as seen (issue #76): required by the server.
+        body: { imageIds, vote, expected },
+        subject,
       }),
       invalidatesTags: [TagTypesEnum.PATIENT],
     }),
@@ -243,6 +257,7 @@ export const {
   useGetPatientStudiesQuery,
   useGetStudySeriesQuery,
   useGetPatientSeriesQuery,
+  useLazyGetPatientSeriesQuery,
   useCompleteSeriesReviewMutation,
   useBulkReviewVoteMutation,
   useLlmServiceHealthMutation,
