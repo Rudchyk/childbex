@@ -995,7 +995,7 @@ describe('optimistic concurrency: a vote changed elsewhere is never overwritten 
     const notice = screen.getByTestId('vote-changed-meanwhile');
     expect(notice.textContent).toMatch(/Not saved: your saved vote changed meanwhile \(now Not sure, comment “from the other session”\)/);
     expect(mockNotifyError).toHaveBeenCalledWith(
-      `Vote not saved (${LABEL}): your vote was changed elsewhere since you saw it. Your changes are kept: review the current vote, then apply them again or discard them.`
+      `Vote not saved (${LABEL}): your vote was changed elsewhere since you saw it. Your vote is kept: review the current vote, then apply yours again or discard it.`
     );
     expect(mockNotifySuccess).not.toHaveBeenCalled();
     // A read of the Series after the refusal (the form shows it).
@@ -1157,5 +1157,133 @@ describe('optimistic concurrency: a vote changed elsewhere is never overwritten 
     expect(mockServer.expected.every(({ expected }) => expected != null)).toBe(true);
     expect(mutations().map(({ status }) => status)).toEqual([200, 200, 200]);
     expect(stored()).toMatchObject({ vote: 'uncertain', revision: 3 });
+  });
+});
+
+describe('a refused vote keeps exactly what was submitted until resolved (issue #76)', () => {
+  const stored = () => mockServer.votes.get(IMAGE_A)?.get(ME);
+  const notice = () => screen.getByTestId('vote-changed-meanwhile');
+  const button = (name: string) => within(notice()).getByRole('button', { name });
+  /** Lets the form finish (and the reads after it), then waits a little more: no retry. */
+  const quiet = async () => {
+    await settle();
+    await waitFor(() => expect(voteButton().disabled).toBe(false));
+    await act(async () => sleep(50));
+    await settle();
+  };
+
+  it('explicit Normal with no own vote vs a concurrent Abnormal: Normal stays chosen; the current vote is shown; reapplied only explicitly', async () => {
+    await renderReview();
+    // The default Normal, sent explicitly; another session casts Abnormal first.
+    mockServer.beforeNextVote = () => setVote(IMAGE_A, ME, 'abnormal', 'other session');
+    fireEvent.click(voteButton());
+    await quiet();
+
+    expect(mutations()).toEqual([{ method: 'POST', endpoint: 'vote:add', target: IMAGE_A, subject: ME, status: 409 }]);
+    expect(mockServer.expected).toEqual([{ endpoint: 'vote:add', expected: { voteId: null, revision: null } }]);
+    // Refreshed (the props show Abnormal), but the submitted Normal is kept.
+    expect(radio('Normal').checked).toBe(true);
+    expect(comment().value).toBe('');
+    expect(notice().textContent).toMatch(/Not saved: your saved vote changed meanwhile \(now Abnormal, comment “other session”\)/);
+    expect(notice().textContent).toMatch(/Your vote \(Normal\) is kept/);
+    expect(stored()).toMatchObject({ vote: 'abnormal', revision: 1 });
+    expect(mutations()).toHaveLength(1); // never retried
+
+    fireEvent.click(button('Keep my changes for the current vote'));
+    expect(radio('Normal').checked).toBe(true);
+    fireEvent.click(voteButton());
+    await quiet();
+    expect(mockServer.expected.at(-1)).toEqual({ endpoint: 'vote:update', expected: { voteId: stored()?.id, revision: 1 } });
+    // The form sends its (empty) comment field, as before.
+    expect(stored()).toMatchObject({ vote: 'normal', comment: '', revision: 2 });
+    expect(mutations().map(({ status }) => status)).toEqual([409, 200]);
+  });
+
+  it('an unchanged existing vote submitted vs a concurrent change: the submitted vote stays; discarded only explicitly', async () => {
+    setVote(IMAGE_A, ME, 'normal', 'mine');
+    await renderReview();
+    const seen = { voteId: stored()?.id, revision: 1 };
+    mockServer.beforeNextVote = () => setVote(IMAGE_A, ME, 'uncertain', 'theirs');
+    fireEvent.click(voteButton()); // nothing edited
+    await quiet();
+
+    expect(mockServer.expected).toEqual([{ endpoint: 'vote:update', expected: seen }]);
+    expect(mutations().map(({ status }) => status)).toEqual([409]);
+    expect(radio('Normal').checked).toBe(true);
+    expect(comment().value).toBe('mine');
+    expect(notice().textContent).toMatch(/now Not sure, comment “theirs”/);
+    expect(notice().textContent).toMatch(/Your vote \(Normal, comment “mine”\) is kept/);
+
+    fireEvent.click(button('Discard my changes'));
+    expect(screen.queryByTestId('vote-changed-meanwhile')).toBeNull();
+    expect(radio('Not sure').checked).toBe(true);
+    expect(comment().value).toBe('theirs');
+    await quiet();
+    expect(mutations()).toHaveLength(1);
+    expect(stored()).toMatchObject({ vote: 'uncertain', comment: 'theirs', revision: 2 });
+  });
+
+  it('explicit Normal (the default), refresh failed, read later: a read never replaces the submitted vote', async () => {
+    await renderReview();
+    mockServer.beforeNextVote = () => {
+      setVote(IMAGE_A, ME, 'abnormal', null);
+      mockServer.failGets = 10;
+    };
+    fireEvent.click(voteButton());
+    await quiet();
+    expect(notice().textContent).toMatch(/could not be read/);
+    expect(radio('Normal').checked).toBe(true);
+
+    mockServer.failGets = 0;
+    fireEvent.click(button('Read the current vote'));
+    await quiet();
+    // The form now shows the vote as it is (Abnormal) in the notice; the
+    // submitted Normal is still the choice, not replaced by the read.
+    expect(notice().textContent).toMatch(/now Abnormal/);
+    expect(notice().textContent).toMatch(/Your vote \(Normal\) is kept/);
+    expect(radio('Normal').checked).toBe(true);
+    expect(mutations().map(({ status }) => status)).toEqual([409]);
+  });
+
+  it('the current vote cannot be read after the refusal: not claimed as shown; read explicitly, then reapplied', async () => {
+    setVote(IMAGE_A, ME, 'normal', null);
+    await renderReview();
+    fireEvent.click(radio('Abnormal'));
+    mockServer.beforeNextVote = () => {
+      setVote(IMAGE_A, ME, 'uncertain', 'theirs');
+      mockServer.failGets = 10; // every read after it fails
+    };
+    fireEvent.click(voteButton());
+    await quiet();
+
+    expect(mutations().map(({ status }) => status)).toEqual([409]);
+    expect(radio('Abnormal').checked).toBe(true);
+    expect(notice().textContent).toMatch(/The current vote could not be read, so it is not shown here/);
+    expect(notice().textContent).not.toMatch(/now /);
+    expect(notice().textContent).toMatch(/Your vote \(Abnormal\) is kept/);
+    expect(within(notice()).queryByRole('button', { name: 'Keep my changes for the current vote' })).toBeNull();
+    expect(within(notice()).queryByRole('button', { name: 'Discard my changes' })).toBeNull();
+    expect(mockNotifyError).toHaveBeenCalledWith(
+      `Vote not saved (${LABEL}): your vote was changed elsewhere since you saw it. Your vote is kept, but the current vote could not be read: read it before going on.`
+    );
+
+    // Read again while it still fails: still not shown.
+    fireEvent.click(button('Read the current vote'));
+    await quiet();
+    expect(notice().textContent).toMatch(/could not be read/);
+    expect(mockNotifyWarning).toHaveBeenCalledWith(`The current vote could not be read (${LABEL}). Try again.`);
+
+    // Now it can be read: the current vote is shown, the submitted one kept.
+    mockServer.failGets = 0;
+    fireEvent.click(button('Read the current vote'));
+    await quiet();
+    expect(notice().textContent).toMatch(/now Not sure, comment “theirs”/);
+    expect(radio('Abnormal').checked).toBe(true);
+    fireEvent.click(button('Keep my changes for the current vote'));
+    fireEvent.click(voteButton());
+    await quiet();
+    expect(stored()).toMatchObject({ vote: 'abnormal', revision: 3 });
+    // Only the explicit votes: refused once, saved once; reads never write.
+    expect(mutations().map(({ status }) => status)).toEqual([409, 200]);
   });
 });

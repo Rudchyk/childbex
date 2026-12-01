@@ -1,4 +1,8 @@
-import { PatientImageReviewVoteTypes, SeriesImage } from '@libs/schemas';
+import {
+  PatientImageReviewVoteTypes,
+  SeriesImage,
+  type VotePrecondition,
+} from '@libs/schemas';
 import {
   Alert,
   Button,
@@ -22,6 +26,14 @@ import { draftKey, useRegisterReviewDraft } from './reviewDrafts';
 export const unsyncedMessage = (label: string, error: unknown) =>
   `Votes not refreshed (${label}): ${getErrorMessage(error) || 'unknown error'}. ` +
   'The vote is saved; read the votes again before editing.';
+
+/** A refused vote: exactly what was submitted, and whether the current vote was read since. */
+interface Refusal {
+  vote: PatientImageReviewVoteTypes;
+  comment: string;
+  base: VotePrecondition;
+  refreshed: boolean;
+}
 
 interface PatientImageVoteProps {
   patientImageId: string;
@@ -60,8 +72,20 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
    * when the reviewer explicitly applies their changes to the current vote.
    */
   const [base, setBase] = useState(() => seenVote(userVote));
-  /** The last vote was refused (changed elsewhere); cleared when resolved. */
-  const [refused, setRefused] = useState(false);
+  /**
+   * A vote refused because the saved vote changed elsewhere (409): exactly
+   * what was submitted (value, comment, base), kept until the reviewer
+   * resolves it explicitly, also when it equals the default or the previous
+   * saved vote; and whether the current vote could be read since.
+   */
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  // Set before the Series is read again: what that read brings never
+  // replaces the submitted vote.
+  const refusalRef = useRef<Refusal | null>(null);
+  const resolveRefusal = (next: Refusal | null) => {
+    refusalRef.current = next;
+    setRefusal(next);
+  };
   const current = seenVote(userVote);
   const stale = base.voteId !== current.voteId || base.revision !== current.revision;
   // Read-only while any vote on this image by this reviewer runs (the
@@ -76,28 +100,39 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
     // Fixed at the click: this form's image, whichever image is shown when
     // the request ends.
     const label = targetLabel ?? 'the image';
+    // Exactly what is submitted: kept as it is if it is refused.
+    const intent = { vote, comment, base };
+    let refreshed = false;
     try {
       const { outcome, sync } = await exclusive(async () => {
         try {
           // The version the input is based on, never a newer one read since.
-          const saved = await save({ vote, comment, expected: base });
+          const saved = await save({ vote: intent.vote, comment: intent.comment, expected: intent.base });
           return { outcome: saved.outcome, sync: await settle(saved.since) };
         } catch (error) {
-          // Changed elsewhere: nothing was saved. Show the vote as it is now
-          // (the input is kept) before the form can be edited again.
-          if (isVoteConflict(error)) await refreshAfterConflict();
+          // Changed elsewhere: nothing was saved. The submitted vote is held
+          // first, then the vote as it is now is read (only a read).
+          if (isVoteConflict(error)) {
+            refusalRef.current = { ...intent, refreshed: false };
+            refreshed = await refreshAfterConflict();
+          }
           throw error;
         }
       });
-      setRefused(false);
+      resolveRefusal(null);
       notifySuccess(`Vote ${outcome}: ${label}`);
       if (!sync.synced) notifyWarning(unsyncedMessage(label, sync.error));
     } catch (error) {
       if (isVoteConflict(error)) {
-        setRefused(true);
+        resolveRefusal({ ...intent, refreshed });
+        setVote(intent.vote);
+        setComment(intent.comment);
+        setBase(intent.base);
         notifyError(
           `Vote not saved (${label}): your vote was changed elsewhere since you saw it. ` +
-            'Your changes are kept: review the current vote, then apply them again or discard them.'
+            (refreshed
+              ? 'Your vote is kept: review the current vote, then apply yours again or discard it.'
+              : 'Your vote is kept, but the current vote could not be read: read it before going on.')
         );
         return;
       }
@@ -106,10 +141,21 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
   };
 
   // Explicit: the reviewer saw the current vote and keeps their changes for
-  // it (they still press Vote). Never done automatically.
+  // it (they still press Vote). Never done automatically, never before the
+  // current vote could be read.
   const applyToCurrent = () => {
     setBase(current);
-    setRefused(false);
+    resolveRefusal(null);
+  };
+
+  // After a refusal whose read failed: only a read (nothing is sent).
+  const readCurrentVote = async () => {
+    const pending = refusalRef.current;
+    const ok = await exclusive(() => refreshAfterConflict()).catch(() => false);
+    if (pending && refusalRef.current === pending) resolveRefusal({ ...pending, refreshed: ok });
+    if (!ok) {
+      notifyWarning(`The current vote could not be read (${targetLabel ?? 'the image'}). Try again.`);
+    }
   };
 
   // Only a read: the vote is saved and is never sent again.
@@ -143,6 +189,8 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
     const before = shownSavedRef.current;
     const input = inputRef.current;
     shownSavedRef.current = next;
+    // A refused vote stays as submitted until resolved explicitly.
+    if (refusalRef.current) return;
     const hadDraft = input.vote !== before.vote || input.comment !== before.comment;
     const draftDiffers = input.vote !== next.vote || input.comment !== next.comment;
     if (hadDraft && draftDiffers) return;
@@ -153,16 +201,17 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
         ? { voteId: savedVoteId, revision: savedRevision }
         : NO_VOTE
     );
-    setRefused(false);
   }, [savedVoteId, savedRevision, savedVote, savedComment]);
-  const changedMeanwhile = stale || refused;
+  const changedMeanwhile = stale || !!refusal;
+  // Known to show the vote as it is now (not after a failed read).
+  const currentKnown = !refusal || refusal.refreshed;
 
   // Back to the saved vote as it is now (the unsaved input is dropped).
   const discardChanges = () => {
     setVote(savedVote ?? PatientImageReviewVoteTypes.NORMAL);
     setComment(savedComment);
     setBase(current);
-    setRefused(false);
+    resolveRefusal(null);
   };
 
   // Unsaved input, which other review actions must never overwrite silently.
@@ -190,23 +239,38 @@ export const PatientImageVote: FC<PatientImageVoteProps> = ({
       )}
       {changedMeanwhile && (
         <Alert
-          severity={refused ? 'warning' : 'info'}
+          severity={refusal ? 'warning' : 'info'}
           data-testid="vote-changed-meanwhile"
           action={
-            <Stack spacing={0.5}>
-              <Button color="inherit" size="small" disabled={busy} onClick={applyToCurrent}>
-                Keep my changes for the current vote
+            currentKnown ? (
+              <Stack spacing={0.5}>
+                <Button color="inherit" size="small" disabled={busy} onClick={applyToCurrent}>
+                  Keep my changes for the current vote
+                </Button>
+                <Button color="inherit" size="small" disabled={busy} onClick={discardChanges}>
+                  Discard my changes
+                </Button>
+              </Stack>
+            ) : (
+              <Button color="inherit" size="small" disabled={busy} onClick={readCurrentVote}>
+                Read the current vote
               </Button>
-              <Button color="inherit" size="small" disabled={busy} onClick={discardChanges}>
-                Discard my changes
-              </Button>
-            </Stack>
+            )
           }
         >
-          {refused ? 'Not saved: your' : 'Your'} saved vote changed meanwhile (now{' '}
-          {userVote ? opinionLabels[userVote.vote] : 'no vote'}
-          {userVote?.comment ? `, comment “${userVote.comment}”` : ''}). Your unsaved changes are
-          kept; nothing is sent until you vote again.
+          {currentKnown ? (
+            <>
+              {refusal ? 'Not saved: your' : 'Your'} saved vote changed meanwhile (now{' '}
+              {userVote ? opinionLabels[userVote.vote] : 'no vote'}
+              {userVote?.comment ? `, comment “${userVote.comment}”` : ''}).
+            </>
+          ) : (
+            'Not saved: your vote was changed elsewhere since you saw it. The current vote could not be read, so it is not shown here.'
+          )}{' '}
+          {refusal
+            ? `Your vote (${opinionLabels[refusal.vote]}${refusal.comment ? `, comment “${refusal.comment}”` : ''}) is kept`
+            : 'Your unsaved changes are kept'}
+          ; nothing is sent until you vote again.
         </Alert>
       )}
       <FormControl>

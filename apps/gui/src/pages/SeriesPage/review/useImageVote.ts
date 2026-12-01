@@ -297,12 +297,19 @@ export const useImageVote = (patientImageId: string, reviewerId?: string) => {
 
   /**
    * After a refused vote (VOTE_CONFLICT), inside `exclusive`: shows the vote
-   * as the server has it now (only a read; nothing is sent again). A read
-   * that fails leaves the older version shown: a vote based on it is
+   * as the server has it now (only a read; nothing is sent again). Resolves
+   * whether that worked: when not (or without a Series review to read), the
+   * vote shown is not known to be current, and a vote based on it is
    * refused again.
    */
-  const refreshAfterConflict = useCallback(async () => {
-    await sync?.confirm(Date.now()).catch(() => undefined);
+  const refreshAfterConflict = useCallback(async (): Promise<boolean> => {
+    if (!sync) return false;
+    try {
+      await sync.confirm(Date.now());
+      return true;
+    } catch {
+      return false;
+    }
   }, [sync]);
 
   /** Reads the Series again after a failed reconciliation (never re-votes). */

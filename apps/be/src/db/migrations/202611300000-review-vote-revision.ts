@@ -16,9 +16,13 @@ import type { Migration } from './types';
  * history and dataset snapshots are untouched). Clients read the revision
  * from the Series endpoint before they vote.
  *
- * Reverting drops the column (no vote, comment or history is lost; only the
- * version counter). Roll back the application first: the previous version
- * neither reads nor writes it.
+ * `down` drops the column (no vote, comment or history is lost; only the
+ * version counter) and is meant for local and test databases. Never in
+ * production: re-applying would start every vote at revision 1 again, so a
+ * revision clients already read could become valid again for different
+ * content. Production rollback keeps the column, with review frozen while
+ * any backend without optimistic concurrency serves (db/README.md, "Vote
+ * revisions").
  */
 const upSql = `
 ALTER TABLE patient_image_review_votes

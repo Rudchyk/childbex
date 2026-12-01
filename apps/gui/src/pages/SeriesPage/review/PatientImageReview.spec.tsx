@@ -12,6 +12,7 @@ import { resetVoteLocksForTests } from './useImageVote';
 const mockAdd = jest.fn();
 const mockUpdate = jest.fn();
 const mockNotifyError = jest.fn();
+const mockNotifyWarning = jest.fn();
 const mockNotifySuccess = jest.fn();
 /** Mutation hook options by endpoint (to check the per-image cache key). */
 const mockHookOptions: { add: unknown[]; update: unknown[] } = { add: [], update: [] };
@@ -32,7 +33,7 @@ jest.mock('../../../auth/useAuth', () => ({
   useAuth: () => ({ userId: 'sub-me', isDoctor: true, isAdmin: false, roles: [], hasRole: () => false }),
 }));
 jest.mock('../../../modules/notifications', () => ({
-  useNotifications: () => ({ notifyError: mockNotifyError, notifySuccess: mockNotifySuccess }),
+  useNotifications: () => ({ notifyError: mockNotifyError, notifySuccess: mockNotifySuccess, notifyWarning: mockNotifyWarning }),
 }));
 jest.mock('./PatientImageVotes', () => ({ PatientImageVotes: () => null }));
 
@@ -269,5 +270,22 @@ describe('PatientImageReview vote form', () => {
     expect(voteButton().disabled).toBe(true);
     expect(mockHookOptions.add).toContainEqual({ fixedCacheKey: 'review-vote:sub-me:A' });
     expect(mockHookOptions.add).toContainEqual({ fixedCacheKey: 'review-vote:sub-me:B' });
+  });
+
+  it('a refused vote (409) without a Series review to read: the vote is kept, the current one is not claimed; never retried', async () => {
+    mockUpdate.mockReturnValue({
+      unwrap: () => Promise.reject({ status: 409, data: { code: 'VOTE_CONFLICT', message: 'changed' } }),
+    });
+    render(<PatientImageReview item={image('A', [vote('A', 'normal', 'mine')])} targetLabel={LABEL_A} />);
+    fireEvent.click(voteButton()); // unchanged vote, submitted explicitly
+    await waitFor(() => expect(screen.getByTestId('vote-changed-meanwhile')).toBeTruthy());
+    const notice = screen.getByTestId('vote-changed-meanwhile');
+    expect(notice.textContent).toMatch(/The current vote could not be read, so it is not shown here/);
+    expect(notice.textContent).toMatch(/Your vote \(Normal, comment “mine”\) is kept/);
+    expect(radio('Normal').checked).toBe(true);
+    expect(commentField().value).toBe('mine');
+    expect(screen.queryByRole('button', { name: 'Keep my changes for the current vote' })).toBeNull();
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mockAdd).not.toHaveBeenCalled();
   });
 });

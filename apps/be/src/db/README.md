@@ -456,29 +456,64 @@ an old backend would be **unsafe**: the old single-vote body schema accepts
 and ignores `expected` (unguarded write), and the old bulk schema rejects it
 (400). So the old backend must never serve the new GUI.
 
-**Deployment order** (owner-controlled; no migration is run on development or
-production by agents):
+The revision is a **concurrency token**: once a client may have read a value,
+that value must never become valid again for different content. Two rules
+follow: no backend without optimistic concurrency ("non-OCC", any version
+before this change) may write votes while a revision-aware GUI or client can
+act on the revisions it read; and no revision ever moves backwards (no
+`DROP COLUMN` / re-create, no restore that brings older revisions back while
+review is open).
 
-1. `POST /review/freeze {reason}` (no vote is written during the change; reads
-   continue).
-2. Run the migration (`nx run be:migrate`), deploy the new backend (it refuses
-   to start while a migration is pending), then the new GUI.
-3. Users reload (a GUI loaded before the deployment cannot vote: 428).
-4. `POST /review/unfreeze`.
+The freeze (`POST /review/freeze` / `unfreeze`, `dashboard:admin`) is stored
+in the database and honoured by every backend version (also non-OCC ones):
+while frozen, every vote write is refused (409 `REVIEW_FROZEN`); reads
+continue. All steps below are owner-controlled; agents run no migration or
+operation on development or production.
 
-**Rollback.** Freeze; roll back the GUI and the backend **together** (never
-the backend alone: see above); `nx run be:migrate-down` drops only the
-column (votes, comments and history stay; the previous backend neither reads
-nor writes it; keeping the column is also harmless to it); unfreeze. Before
-deploying the new backend again after any period in which an older backend
-wrote votes, run once
-`UPDATE patient_image_review_votes SET revision = revision + 1` (the
-column must exist): every version a client read before is then stale, so
-nothing read before that period can match a vote changed during it. Then
-freeze, deploy as above, unfreeze. Re-applying the migration after
-`migrate-down` starts every vote at revision 1 again: run the same
-`UPDATE` right after it (still frozen, before the new backend serves
-anyone), so a revision 1 read before the rollback can never match.
+**Deployment** (non-OCC → OCC):
+
+1. Freeze review.
+2. Run the migration (`nx run be:migrate`; additive), deploy the OCC backend
+   (it refuses to start while a migration is pending), then the new GUI.
+3. Before unfreezing, confirm that **no non-OCC backend instance** is still
+   running (every replica/process restarted on the new build; no old
+   instance behind the load balancer or in a draining state).
+4. Unfreeze. GUIs loaded before the deployment cannot vote (428) until
+   reloaded.
+
+**Rollback** (OCC → earlier version):
+
+- Preferred: **forward fix**, or redeploy the last OCC-compatible backend and
+  GUI; the column and its revisions stay as they are.
+- If a non-OCC backend must run: freeze first, and keep review **frozen for
+  as long as any non-OCC backend serves**. It never writes a vote then, so no
+  revision is skipped or reused. Do not unfreeze on a non-OCC backend. Leave
+  the `revision` column in place (it is additive; the non-OCC backend
+  ignores it, and new rows get the default only while it could write, which
+  the freeze prevents).
+- Return to an OCC-compatible version (still frozen), check that no non-OCC
+  instance is left, then unfreeze.
+- Never run `nx run be:migrate-down` for this migration in production: it
+  drops the column, and re-applying it starts every vote at revision 1
+  again, so a revision issued before (e.g. 2) could become valid again for
+  different content; a later one-off increment does not repair that. The
+  `down` exists for local and test databases (covered by the PostgreSQL
+  integration tests) only.
+- If votes were ever written by a non-OCC backend after OCC had been live
+  (a procedure failure), their revisions were not incremented: treat every
+  revision issued since as unsafe — keep review frozen, raise all revisions
+  (see below) and have every client reload before unfreezing.
+
+**Backup and restore.** Restoring a backup brings back older revisions, which
+clients may have read before (with the content they had then) and which
+later changes can reach again. So, before unfreezing a restored database:
+keep review frozen; raise every revision beyond any value issued since the
+backup was taken, e.g.
+`UPDATE patient_image_review_votes SET revision = revision + 1000000` (any
+offset larger than the number of changes a single vote can have received
+since the backup; revisions stay positive integers and only grow); deploy an
+OCC backend only; have every client reload; then unfreeze. Never restore a
+dump of `patient_image_review_votes` into a live, unfrozen review.
 
 ### Rollout: `audit review-state` / `backfill review-state`
 
