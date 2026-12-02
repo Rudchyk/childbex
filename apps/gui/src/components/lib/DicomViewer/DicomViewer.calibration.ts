@@ -28,23 +28,59 @@ const TAGS = {
 
 type MetaData = Record<string, unknown>;
 
-/** dwv keys values that differ between slices by slice number ("1", ...). */
-const firstSlice = (value: unknown): unknown =>
-  value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.values(value as Record<string, unknown>)[0]
+const SOP_INSTANCE_UID = '00080018';
+
+/** A value dwv merged per slice: keyed by slice (Instance Number). */
+const isPerSlice = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * dwv keys values that differ between slices by Instance Number ("1", ...):
+ * the value of the slice `sliceKey` (none: the first slice's). A value the
+ * same for every slice is kept as is.
+ */
+const sliceValue = (value: unknown, sliceKey?: string): unknown =>
+  isPerSlice(value)
+    ? sliceKey === undefined
+      ? Object.values(value)[0]
+      : value[sliceKey]
     : value;
 
-/** The numeric values of a tag (dwv data element or plain array), or null. */
-const numbers = (meta: MetaData, tag: string): number[] | null => {
+/** A tag's raw value (dwv data element or plain array) for a slice. */
+const rawValues = (meta: MetaData, tag: string, sliceKey?: string): unknown[] | null => {
   const element = meta[tag] as { value?: unknown } | unknown[] | undefined;
   const raw = Array.isArray(element)
     ? element
     : element && typeof element === 'object' && 'value' in element
-      ? firstSlice(element.value)
+      ? sliceValue(element.value, sliceKey)
       : undefined;
-  if (!Array.isArray(raw)) return null;
+  return Array.isArray(raw) ? raw : null;
+};
+
+/** The numeric values of a tag (dwv data element or plain array), or null. */
+const numbers = (meta: MetaData, tag: string, sliceKey?: string): number[] | null => {
+  const raw = rawValues(meta, tag, sliceKey);
+  if (!raw) return null;
   const values = raw.flatMap((value) => String(value).split('\\')).map(Number);
   return values.length ? values : null;
+};
+
+/**
+ * Where dwv's merged metadata keeps the values of the image `imageUid`:
+ * its slice key (Instance Number) when values are merged per slice, null
+ * when they are not (one image, or the image's values are the only ones).
+ * Undefined when the image cannot be found: its calibration is unknown.
+ */
+export const imageSliceKey = (meta: MetaData, imageUid: string): string | null | undefined => {
+  const element = meta[SOP_INSTANCE_UID] as { value?: unknown } | undefined;
+  const value = element && typeof element === 'object' ? element.value : undefined;
+  if (Array.isArray(value)) return value.length === 1 && value[0] === imageUid ? null : undefined;
+  if (!isPerSlice(value)) return undefined;
+  const keys = Object.keys(value).filter((key) => {
+    const uids = value[key];
+    return Array.isArray(uids) && uids.length === 1 && uids[0] === imageUid;
+  });
+  return keys.length === 1 ? keys[0] : undefined;
 };
 
 /** A valid in-plane spacing: two finite, positive values (row, column). */
@@ -55,18 +91,44 @@ const spacing = (values: number[] | null) =>
     ? { rowSpacingMm: values[0], columnSpacingMm: values[1] }
     : null;
 
-export const getLengthCalibration = (meta: MetaData): LengthCalibration => {
-  const pixel = spacing(numbers(meta, TAGS.pixelSpacing));
+/**
+ * The calibration of the first slice (the toolbar), or of the slice
+ * `sliceKey` (`imageSliceKey`: e.g. the image an annotation is on).
+ */
+export const getLengthCalibration = (meta: MetaData, sliceKey?: string): LengthCalibration => {
+  const pixel = spacing(numbers(meta, TAGS.pixelSpacing, sliceKey));
   if (pixel) return { kind: 'pixelSpacing', ...pixel };
-  const imager = spacing(numbers(meta, TAGS.imagerPixelSpacing));
+  const imager = spacing(numbers(meta, TAGS.imagerPixelSpacing, sliceKey));
   if (imager) return { kind: 'imagerPixelSpacing', ...imager };
-  if (spacing(numbers(meta, TAGS.nominalScannedPixelSpacing))) {
+  if (spacing(numbers(meta, TAGS.nominalScannedPixelSpacing, sliceKey))) {
     return { kind: 'uncalibrated', reason: 'nominalScanned' };
   }
-  if (numbers(meta, TAGS.pixelAspectRatio)) {
+  if (numbers(meta, TAGS.pixelAspectRatio, sliceKey)) {
     return { kind: 'uncalibrated', reason: 'aspectRatioOnly' };
   }
   return { kind: 'uncalibrated', reason: 'none' };
+};
+
+export type SpacingTag = keyof typeof TAGS;
+
+/**
+ * The tag dwv 0.35 takes its in-plane spacing from (`getPixelSpacing`): the
+ * first of these with exactly two values, whatever they are (unlike
+ * `getLengthCalibration`, it does not check them), and that spacing as dwv
+ * holds it (x: column spacing, y: row spacing). Undefined: none, so dwv
+ * measures in pixels.
+ */
+export const dwvSpacingSource = (
+  meta: MetaData,
+  sliceKey?: string
+): { tag: SpacingTag; x: number; y: number } | undefined => {
+  for (const tag of Object.keys(TAGS) as SpacingTag[]) {
+    const raw = rawValues(meta, TAGS[tag], sliceKey);
+    if (raw && raw.length === 2) {
+      return { tag, x: parseFloat(String(raw[1])), y: parseFloat(String(raw[0])) };
+    }
+  }
+  return undefined;
 };
 
 /**
