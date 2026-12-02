@@ -19,6 +19,7 @@ import {
   MEASUREMENT_KIND_LABEL,
   measurementClipboardText,
   type MeasurementKind,
+  type MeasurementLabel,
   type MeasurementReadout,
 } from './DicomViewer.measurement';
 
@@ -33,8 +34,8 @@ export interface DicomViewerMeasurementDialogProps {
   readout: MeasurementReadout;
   /** The annotation's label expression as stored (e.g. "{length}"). */
   labelExpression: string;
-  /** The label as shown on the image (the expression resolved by dwv). */
-  labelText: string;
+  /** The label on the image, resolved by dwv (`measurementLabel`). */
+  label: MeasurementLabel;
   /** Closes without changing the annotation (Close, Escape, backdrop). */
   onClose: () => void;
   /** Saves a changed label expression (only ever called with a change). */
@@ -50,7 +51,7 @@ export interface DicomViewerMeasurementDialogProps {
 export const DicomViewerMeasurementDialog: FC<DicomViewerMeasurementDialogProps> = ({
   readout,
   labelExpression,
-  labelText,
+  label,
   onClose,
   onSaveLabel,
 }) => {
@@ -131,7 +132,7 @@ export const DicomViewerMeasurementDialog: FC<DicomViewerMeasurementDialogProps>
               </Alert>
             )}
           </Box>
-          {!!readout.calibration && (
+          {readout.available && (
             <Alert
               severity={readout.calibration.level === 'patient' ? 'success' : 'warning'}
               variant="outlined"
@@ -163,8 +164,22 @@ export const DicomViewerMeasurementDialog: FC<DicomViewerMeasurementDialogProps>
               />
             </Box>
           ) : (
-            <Typography variant="body2" color="text.secondary" data-testid="measurement-label">
-              Label on the image: {labelText ? <q>{labelText}</q> : <em>none</em>}
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              data-testid="measurement-label"
+              data-state={label.state}
+            >
+              {label.state === 'shown' ? (
+                <>
+                  Label on the image: {label.text ? <q>{label.text}</q> : <em>none</em>}
+                </>
+              ) : label.state === 'unverified' ? (
+                // Never repeated here: it may show the unverified value as a size.
+                <>The label on the image is not shown here: any value in it is unverified.</>
+              ) : (
+                <>The label on the image could not be read.</>
+              )}
             </Typography>
           )}
         </Stack>

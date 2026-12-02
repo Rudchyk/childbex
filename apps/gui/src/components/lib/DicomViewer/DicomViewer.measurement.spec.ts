@@ -8,6 +8,7 @@ import {
   formatMeasurementValue,
   measurementClipboardText,
   measurementKind,
+  measurementLabel,
   readMeasurement,
   type AnnotatedImage,
   type MeasuredAnnotation,
@@ -169,9 +170,10 @@ describe('readMeasurement: not a size in the patient', () => {
     expect(readout).toMatchObject({
       available: false,
       kind: 'length',
-      calibration: { label: 'Not calibrated (Pixel Aspect Ratio only)' },
+      reason: expect.stringContaining('no physical calibration'),
     });
     expect(readout).not.toHaveProperty('text');
+    expect(readout).not.toHaveProperty('calibration');
   });
 });
 
@@ -255,9 +257,67 @@ describe('readMeasurement: unavailable rather than wrong', () => {
       available: false,
       kind: undefined,
       reason: 'This annotation has no length or area measurement.',
-      calibration: undefined,
     });
     expect(measurementKind(undefined)).toBeUndefined();
+  });
+});
+
+describe('readMeasurement: fails closed', () => {
+  it('never carries a calibration status when unavailable (no positive indicator)', () => {
+    // Pixel Spacing in the header, but dwv measured with another spacing.
+    const mismatched = image(PIXEL_SPACING, { x: 0.7, y: 0.7 }, 'unit.mm');
+    const readout = readMeasurement(ruler(10, 0, { x: 0.7, y: 0.7 }, 'unit.mm'), mismatched);
+    expect(readout).toMatchObject({ available: false, kind: 'length' });
+    expect(readout).not.toHaveProperty('calibration');
+  });
+
+  it('a throwing quantification or shape is unavailable, never an error', () => {
+    const throwing = {
+      mathShape: LINE,
+      get quantification(): unknown {
+        throw new TypeError('malformed');
+      },
+    };
+    expect(readMeasurement(throwing, calibrated)).toMatchObject({ available: false, kind: 'length' });
+    const shapeThrows = {
+      get mathShape(): unknown {
+        throw new TypeError('malformed');
+      },
+    };
+    expect(readMeasurement(shapeThrows, calibrated)).toMatchObject({
+      available: false,
+      kind: undefined,
+    });
+  });
+});
+
+describe('measurementLabel', () => {
+  const verified = readMeasurement(ruler(30, 40, { x: 0.5, y: 0.5 }, 'unit.mm'), calibrated);
+  const refused = readMeasurement(
+    ruler(10, 0, { x: 1, y: 1 }, 'unit.mm'),
+    image({ '00280034': ['1', '1'] }, { x: 1, y: 1 }, 'unit.mm')
+  );
+
+  it('shows dwv’s resolved label beside a verified measurement', () => {
+    expect(measurementLabel({ getText: () => 'Lesion 25.00 mm' }, verified)).toEqual({
+      state: 'shown',
+      text: 'Lesion 25.00 mm',
+    });
+  });
+
+  it('never resolves or shows the label when the measurement is unavailable', () => {
+    const getText = jest.fn(() => '10.00 mm');
+    expect(measurementLabel({ getText }, refused)).toEqual({ state: 'unverified' });
+    expect(getText).not.toHaveBeenCalled();
+  });
+
+  it('dwv failing to resolve the label (non-numeric value) is unreadable, not a crash', () => {
+    const getText = () => {
+      throw new TypeError('e.toPrecision is not a function');
+    };
+    expect(measurementLabel({ getText }, verified)).toEqual({ state: 'unreadable' });
+    expect(measurementLabel({ getText: () => 12 }, verified)).toEqual({ state: 'unreadable' });
+    expect(measurementLabel({}, verified)).toEqual({ state: 'unreadable' });
   });
 });
 

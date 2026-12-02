@@ -28,6 +28,11 @@ export interface MeasuredAnnotation {
   quantification?: unknown;
 }
 
+/** The label of a dwv annotation, as dwv resolves it (`Annotation#getText`). */
+export interface LabelledAnnotation {
+  getText?: () => unknown;
+}
+
 /** The annotated image as the viewer holds it. */
 export interface AnnotatedImage {
   /** dwv's merged metadata of the loaded volume (`App#getMetaData`). */
@@ -155,20 +160,18 @@ const UNITS: Record<string, Record<MeasurementKind, string>> = {
 const same = (a: number, b: number) =>
   Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
 
-const unavailable = (
-  reason: string,
-  kind?: MeasurementKind,
-  calibration?: CalibrationStatus
-): MeasurementReadout => ({ available: false, kind, reason, calibration });
+// Never with a calibration status: the header's calibration was not
+// verified to be the one dwv measured with, so it is not shown as one.
+const unavailable = (reason: string, kind?: MeasurementKind): MeasurementReadout => ({
+  available: false,
+  kind,
+  reason,
+});
 
 const NOT_VERIFIED =
   'The calibration of the annotated image could not be verified against the one the viewer measured with.';
 
-/**
- * The measurement of `annotation`, from dwv's quantification, checked
- * against the annotated image (`image`; null: it is not loaded here).
- */
-export const readMeasurement = (
+const checkMeasurement = (
   annotation: MeasuredAnnotation,
   image: AnnotatedImage | null
 ): MeasurementReadout => {
@@ -180,26 +183,24 @@ export const readMeasurement = (
   const sliceKey = imageSliceKey(image.meta, image.imageUid);
   if (sliceKey === undefined) return unavailable(NOT_VERIFIED, kind);
   const calibration = getLengthCalibration(image.meta, sliceKey ?? undefined);
-  const status = statusOf(calibration);
 
   // dwv measured with the spacing of its first slice, picked by its own
   // rules: it must be this image's calibration, as dwv holds it.
   const source = dwvSpacingSource(image.meta, sliceKey ?? undefined);
   const tag = expectedTag(calibration);
   const spacing = image.spacing2D;
-  if (source?.tag !== tag || !spacing) return unavailable(NOT_VERIFIED, kind, status);
+  if (source?.tag !== tag || !spacing) return unavailable(NOT_VERIFIED, kind);
   if (source) {
     if (image.lengthUnit !== 'unit.mm' || !same(spacing.x, source.x) || !same(spacing.y, source.y)) {
-      return unavailable(NOT_VERIFIED, kind, status);
+      return unavailable(NOT_VERIFIED, kind);
     }
   } else if (image.lengthUnit !== 'unit.pixel' || spacing.x !== 1 || spacing.y !== 1) {
-    return unavailable(NOT_VERIFIED, kind, status);
+    return unavailable(NOT_VERIFIED, kind);
   }
   if (calibration.kind === 'uncalibrated' && calibration.reason === 'aspectRatioOnly') {
     return unavailable(
       'The image has no physical calibration: the viewer would show pixel proportions as millimetres.',
-      kind,
-      status
+      kind
     );
   }
 
@@ -214,10 +215,10 @@ export const readMeasurement = (
   const expectedUnit =
     kind === 'length' ? image.lengthUnit : source ? 'unit.cm2' : 'unit.pixel';
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    return unavailable('The viewer could not compute this measurement.', kind, status);
+    return unavailable('The viewer could not compute this measurement.', kind);
   }
   if (entry?.unit !== expectedUnit) {
-    return unavailable('The unit of this measurement could not be verified.', kind, status);
+    return unavailable('The unit of this measurement could not be verified.', kind);
   }
   const unit = UNITS[calibration.kind === 'uncalibrated' ? calibration.reason : calibration.kind][kind];
   return {
@@ -226,8 +227,57 @@ export const readMeasurement = (
     value,
     unit,
     text: `${formatMeasurementValue(value)} ${unit}`,
-    calibration: status,
+    calibration: statusOf(calibration),
   };
+};
+
+const measurementKindSafely = (annotation: MeasuredAnnotation) => {
+  try {
+    return measurementKind(annotation.mathShape);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The measurement of `annotation`, from dwv's quantification, checked
+ * against the annotated image (`image`; null: it is not loaded here).
+ * Fails closed: anything unexpected (e.g. a throwing getter) is unavailable.
+ */
+export const readMeasurement = (
+  annotation: MeasuredAnnotation,
+  image: AnnotatedImage | null
+): MeasurementReadout => {
+  try {
+    return checkMeasurement(annotation, image);
+  } catch {
+    return unavailable(NOT_VERIFIED, measurementKindSafely(annotation));
+  }
+};
+
+/**
+ * The label on the image as the dialog may show it. dwv resolves the
+ * expression with the measured value (`{length}` -> "23.45 mm", by
+ * `toPrecision`), so it is shown only beside a verified measurement:
+ * otherwise it may show an unverified or wrong value as a size. dwv throws
+ * for a non-numeric value: unreadable.
+ */
+export type MeasurementLabel =
+  | { state: 'shown'; text: string }
+  | { state: 'unverified' }
+  | { state: 'unreadable' };
+
+export const measurementLabel = (
+  annotation: LabelledAnnotation,
+  readout: MeasurementReadout
+): MeasurementLabel => {
+  if (!readout.available) return { state: 'unverified' };
+  try {
+    const text = annotation.getText?.();
+    return typeof text === 'string' ? { state: 'shown', text } : { state: 'unreadable' };
+  } catch {
+    return { state: 'unreadable' };
+  }
 };
 
 /** What Copy puts on the clipboard: the value, its unit and calibration. */

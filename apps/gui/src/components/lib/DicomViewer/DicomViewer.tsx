@@ -63,7 +63,11 @@ import {
 import { refitKeepingView, type ContainerSize } from './DicomViewer.refit';
 import { keepRulerEndTicksHidden } from './DicomViewer.rulerTicks';
 import { fitViewportHeight, useFocusMode } from './DicomViewer.focus';
-import { readMeasurement, type AnnotatedImage } from './DicomViewer.measurement';
+import {
+  measurementLabel,
+  readMeasurement,
+  type AnnotatedImage,
+} from './DicomViewer.measurement';
 import {
   registerRoiDialogOwner,
   suspendViewerShortcuts,
@@ -188,6 +192,8 @@ interface MeasurementRequest {
   onSave: RoiDialogSave;
   /** dwv data id of the stack shown when it was opened. */
   dataId: string | undefined;
+  /** SOP Instance UID of the slice on screen when it was opened. */
+  imageUid: string | undefined;
   /** The annotation's label expression when it was opened. */
   labelExpression: string;
 }
@@ -547,6 +553,8 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     // Set first: aborting emits events of the old load synchronously too.
     activeDataIdRef.current = REPLACED_LOAD;
     forgetLoad();
+    // At once: no measurement dialog outlives its load (Clean, a new one).
+    closeMeasurement();
     if (appRef.current) releaseDwvData(appRef.current);
     followsFitRef.current = true;
     setLoadAccount(null);
@@ -610,10 +618,10 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   /**
    * The slice on screen now, from dwv itself (never from React state, which
    * may not have caught up with dwv's last event): the current load's
-   * shown stack, a valid position inside it, its SOP Instance UID and the
-   * entry this load reported for that UID. Null when any is missing.
+   * shown stack, a valid position inside it and its SOP Instance UID.
+   * Null when any is missing.
    */
-  const getShownSlice = useCallback((): DicomShownSlice | null => {
+  const getDisplayedImage = useCallback(() => {
     const app = appRef.current;
     const dataId = shownDataIdRef.current;
     if (!app || !dataId || activeDataIdRef.current !== dataId || invalidPositionRef.current) {
@@ -627,9 +635,14 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     const index = vals[2];
     if (!Number.isInteger(index) || index < 0 || index >= loadedCount) return null;
     const imageUid = image.getImageUid(new Index(vals));
-    const source = imageUid ? itemSourcesRef.current[imageUid] : undefined;
-    return imageUid && source ? { imageUid, source, index, loadedCount } : null;
+    return imageUid ? { imageUid, index, loadedCount } : null;
   }, []);
+  /** That slice with the entry this load reported for its UID. */
+  const getShownSlice = useCallback((): DicomShownSlice | null => {
+    const shown = getDisplayedImage();
+    const source = shown ? itemSourcesRef.current[shown.imageUid] : undefined;
+    return shown && source ? { ...shown, source } : null;
+  }, [getDisplayedImage]);
 
   /** An open request for context actions (one at a time). */
   const [contextRequest, setContextRequest] = useState<{
@@ -686,14 +699,18 @@ export const DicomViewer: FC<DicomViewerProps> = ({
    * The open measurement dialog (dwv's double click on a drawing): the
    * annotation, dwv's save callback, the load it was opened in and the
    * label expression it had then. The ref is the same, updated at once
-   * (a save or dwv event never acts on a request that was closed).
+   * (a save or dwv event never acts on a request that was closed). The
+   * dialog's Close and Save name their request: a stale one (of a dialog
+   * replaced since) never closes or saves the newer one.
    */
   const [measurementRequest, setMeasurementRequest] = useState<MeasurementRequest | null>(null);
   const measurementRequestRef = useRef<MeasurementRequest | null>(null);
   const measurementRequestIdRef = useRef(0);
   /** Re-reads the open measurement after dwv changed the annotation. */
   const [, setMeasurementRevision] = useState(0);
-  const closeMeasurement = useCallback(() => {
+  /** Closes the open request; with `id`, only if it is that request. */
+  const closeMeasurement = useCallback((id?: number) => {
+    if (id !== undefined && measurementRequestRef.current?.id !== id) return;
     measurementRequestRef.current = null;
     setMeasurementRequest(null);
   }, []);
@@ -706,19 +723,29 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       .some((dataId) => !!app.getData(dataId)?.annotationGroup?.getList().includes(annotation));
   }, []);
   /**
-   * The annotated image, as dwv measured it: in the stack shown now, from
-   * the load the dialog was opened in. Null when it is not (any longer).
+   * The annotated image, as dwv measured it: on screen now (a valid
+   * position of the stack shown, in the load the dialog was opened in, the
+   * slice it was opened on), and the image the annotation refers to. Null
+   * when any of it is not (any longer).
    */
   const getAnnotatedImage = (request: MeasurementRequest): AnnotatedImage | null => {
     const app = appRef.current;
     const dataId = shownDataIdRef.current;
-    if (!app || !dataId || dataId !== request.dataId || activeDataIdRef.current !== dataId) {
+    if (
+      !app ||
+      !isMountedRef.current ||
+      !dataId ||
+      dataId !== request.dataId ||
+      activeDataIdRef.current !== dataId
+    ) {
       return null;
     }
     const imageUid = request.annotation.referencedSopInstanceUID;
+    if (!imageUid || imageUid !== request.imageUid) return null;
+    if (getDisplayedImage()?.imageUid !== imageUid) return null;
     const image = app.getData(dataId)?.image;
     const vc = app.getViewLayersByDataId(dataId)?.[0]?.getViewController();
-    if (!imageUid || !image?.includesImageUid(imageUid) || !vc) return null;
+    if (!image?.includesImageUid(imageUid) || !vc) return null;
     return {
       meta: app.getMetaData(dataId) ?? {},
       imageUid,
@@ -729,18 +756,26 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   /**
    * The only change the dialog makes: a changed label, saved explicitly,
    * through dwv's own callback (one undo step, from the label dwv saw when
-   * the dialog opened). Never for a closed request, an annotation no longer
-   * in this viewer's current data, or one whose label changed meanwhile.
+   * the dialog opened). Only for the open request `id`, checked again now:
+   * its annotation still in this viewer's current data, with the label it
+   * was opened with, on the slice still on screen (valid, of the same load).
    */
-  const saveMeasurementLabel = (labelExpression: string) => {
+  const saveMeasurementLabel = (id: number, labelExpression: string) => {
     const request = measurementRequestRef.current;
-    if (!request) return;
-    closeMeasurement();
+    if (!request || request.id !== id) return;
+    closeMeasurement(id);
     const { annotation } = request;
     if (
+      !isMountedRef.current ||
       labelExpression === request.labelExpression ||
       annotation.textExpr !== request.labelExpression ||
+      !request.dataId ||
+      !request.imageUid ||
       shownDataIdRef.current !== request.dataId ||
+      activeDataIdRef.current !== request.dataId ||
+      annotation.referencedSopInstanceUID !== request.imageUid ||
+      getDisplayedImage()?.imageUid !== request.imageUid ||
+      !appRef.current?.getData(request.dataId)?.image?.includesImageUid(request.imageUid) ||
       !ownsAnnotation(annotation)
     ) {
       return;
@@ -1050,15 +1085,20 @@ export const DicomViewer: FC<DicomViewerProps> = ({
         }
         // Out of the volume: no image on screen, so none to vote on (the
         // draw layer's own events, without an image, are always valid).
+        // A measurement is only about the slice it was opened on: closed on
+        // another slice or none (the draw layer's events keep it).
         if (event.valid === false) {
           invalidPositionRef.current = true;
           setCurrentImageId(undefined);
+          closeMeasurement();
           return;
         }
         const imageUid = event.data?.imageUid;
         if (imageUid) {
           invalidPositionRef.current = false;
           setCurrentImageId(imageUid);
+          const request = measurementRequestRef.current;
+          if (request && request.imageUid !== imageUid) closeMeasurement();
         }
       }
     );
@@ -1175,6 +1215,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
             annotation,
             onSave,
             dataId: shownDataIdRef.current,
+            imageUid: getDisplayedImage()?.imageUid,
             labelExpression: annotation.textExpr,
           };
           measurementRequestRef.current = request;
@@ -1183,7 +1224,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
         setShortcutsEnabled: (enabled) =>
           appRef.current?.getToolboxController()?.enableShortcuts(enabled),
       }),
-    [ownsAnnotation]
+    [ownsAnnotation, getDisplayedImage]
   );
   // Unmounted: nothing of it is saved later.
   useEffect(() => () => {
@@ -1431,21 +1472,24 @@ export const DicomViewer: FC<DicomViewerProps> = ({
             })}
           </Box>
         )}
-        {!!measurementRequest && (
-          // One mount per opened drawing. Read when rendered (and again on
-          // dwv's update of it), from dwv's quantification, never the label.
-          <DicomViewerMeasurementDialog
-            key={measurementRequest.id}
-            readout={readMeasurement(
-              measurementRequest.annotation,
-              getAnnotatedImage(measurementRequest)
-            )}
-            labelExpression={measurementRequest.labelExpression}
-            labelText={measurementRequest.annotation.getText()}
-            onClose={closeMeasurement}
-            onSaveLabel={saveMeasurementLabel}
-          />
-        )}
+        {!!measurementRequest &&
+          (() => {
+            // One mount per opened drawing, its actions bound to it. Read
+            // when rendered (and again on dwv's update of it), from dwv's
+            // quantification; the label only beside a verified value.
+            const { id, annotation } = measurementRequest;
+            const readout = readMeasurement(annotation, getAnnotatedImage(measurementRequest));
+            return (
+              <DicomViewerMeasurementDialog
+                key={id}
+                readout={readout}
+                labelExpression={measurementRequest.labelExpression}
+                label={measurementLabel(annotation, readout)}
+                onClose={() => closeMeasurement(id)}
+                onSaveLabel={(labelExpression) => saveMeasurementLabel(id, labelExpression)}
+              />
+            );
+          })()}
       </Stack>
     </Box>
   );

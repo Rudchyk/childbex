@@ -31,6 +31,8 @@ interface FakeApp {
   spacing: { x: number; y: number };
   lengthUnit: string;
   imageUids: string[];
+  /** The slice dwv shows (its current index), of `imageUids`. */
+  index: number;
   removed: boolean;
   enableShortcuts: jest.Mock;
   defaultOnKeydown: jest.Mock;
@@ -47,6 +49,8 @@ jest.mock('dwv', () => {
       spacing: { x: 0.5, y: 0.5 },
       lengthUnit: 'unit.mm',
       imageUids: ['uid-0', 'uid-1'],
+      // The annotations' image (uid-1) is on screen.
+      index: 1,
       removed: false,
       enableShortcuts: jest.fn(),
       defaultOnKeydown: jest.fn(),
@@ -55,7 +59,7 @@ jest.mock('dwv', () => {
     const viewController = {
       canScroll: () => true,
       isMonochrome: () => true,
-      getCurrentIndex: () => ({ getValues: () => [0, 0, 0] }),
+      getCurrentIndex: () => ({ getValues: () => [0, 0, app.index] }),
       get2DSpacing: () => app.spacing,
       getLengthUnit: () => app.lengthUnit,
     };
@@ -113,17 +117,44 @@ jest.mock('dwv', () => {
   };
 });
 jest.mock('./DicomViewerTools', () => ({
-  DicomViewerTools: (props: { isFocusMode?: boolean; onToggleFocusMode?: () => void }) => (
-    <button
-      type="button"
-      data-testid="focus-mode-toggle"
-      aria-pressed={!!props.isFocusMode}
-      onClick={props.onToggleFocusMode}
-    >
-      Focus mode
-    </button>
+  DicomViewerTools: (props: {
+    isFocusMode?: boolean;
+    onToggleFocusMode?: () => void;
+    onClean?: () => void;
+  }) => (
+    <>
+      <button
+        type="button"
+        data-testid="focus-mode-toggle"
+        aria-pressed={!!props.isFocusMode}
+        onClick={props.onToggleFocusMode}
+      >
+        Focus mode
+      </button>
+      {props.onClean && (
+        <button type="button" data-testid="clean" onClick={props.onClean}>
+          Clean
+        </button>
+      )}
+    </>
   ),
 }));
+/** The props of every dialog rendered (its Close and Save, kept stale). */
+interface DialogProps {
+  onClose: () => void;
+  onSaveLabel: (labelExpression: string) => void;
+}
+const mockDialogProps: DialogProps[] = [];
+jest.mock('./DicomViewerMeasurementDialog', () => {
+  const actual = jest.requireActual('./DicomViewerMeasurementDialog');
+  const { createElement } = jest.requireActual('react');
+  return {
+    DicomViewerMeasurementDialog: (props: DialogProps) => {
+      mockDialogProps.push(props);
+      return createElement(actual.DicomViewerMeasurementDialog, props);
+    },
+  };
+});
 jest.mock('./DicomViewerSidebar', () => ({ DicomViewerSidebar: () => null }));
 jest.mock('./DicomViewerFooter', () => ({ DicomViewerFooter: () => null }));
 jest.mock('./DicomViewerDropbox', () => ({ DicomViewerDropbox: () => null }));
@@ -202,6 +233,7 @@ let writeText: jest.Mock;
 let prompt: jest.SpyInstance;
 beforeEach(() => {
   mockApps.length = 0;
+  mockDialogProps.length = 0;
   undoStack.length = 0;
   writeText = jest.fn(() => Promise.resolve());
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
@@ -618,5 +650,275 @@ describe('Measurement dialog: focus mode', () => {
       Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
       Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true });
     }
+  });
+});
+
+describe('Measurement dialog: request identity and slice', () => {
+  /** The Close and Save of the dialog rendered last (bound to its request). */
+  const latestDialogProps = () => mockDialogProps[mockDialogProps.length - 1];
+  /** dwv's slice change (or an out-of-volume position) in stack "0". */
+  const showSlice = (app: FakeApp, index: number) =>
+    act(() => {
+      app.index = index;
+      app.fire('positionchange', { dataid: '0', valid: true, data: { imageUid: app.imageUids[index] } });
+    });
+
+  it('a stale dialog’s Close and Save never close or save a newer request', async () => {
+    const { app } = renderLoaded();
+    const a = annotation('ruler', 25, 'unit.mm');
+    const b = annotation('ruler', 40, 'unit.mm');
+    app.annotations.push(a, b);
+    const saveA = dwvSave(app, a);
+    const saveB = dwvSave(app, b);
+    doubleClick(a, saveA);
+    const staleA = latestDialogProps();
+    doubleClick(b, saveB);
+    expect(within(dialog()).getByTestId('measurement-value').textContent).toBe('40 mm');
+
+    act(() => staleA.onClose());
+    expect(within(dialog()).getByTestId('measurement-value').textContent).toBe('40 mm');
+    act(() => staleA.onSaveLabel('Saved by A'));
+    expect(queryDialog()).not.toBeNull();
+    expect(saveA).not.toHaveBeenCalled();
+    expect(saveB).not.toHaveBeenCalled();
+    expect([a.textExpr, b.textExpr]).toEqual(['{length}', '{length}']);
+    expect(undoStack).toHaveLength(0);
+
+    // B's own Save still works, once.
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Edit label' }));
+    fireEvent.change(within(dialog()).getByTestId('measurement-label-input'), {
+      target: { value: 'B {length}' },
+    });
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Save label' }));
+    await waitFor(() => expect(queryDialog()).toBeNull());
+    expect(saveB).toHaveBeenCalledTimes(1);
+    expect([a.textExpr, b.textExpr]).toEqual(['{length}', 'B {length}']);
+  });
+
+  it('closes on another slice of the same stack; its Save is refused after', () => {
+    const { app } = renderLoaded();
+    const ruler = annotation('ruler', 25, 'unit.mm');
+    app.annotations.push(ruler);
+    const onSave = dwvSave(app, ruler);
+    doubleClick(ruler, onSave);
+    const stale = latestDialogProps();
+    showSlice(app, 0);
+    expect(queryDialog()).toBeNull();
+    // Back on the slice: still a closed request.
+    showSlice(app, 1);
+    act(() => stale.onSaveLabel('late'));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(ruler.textExpr).toBe('{length}');
+  });
+
+  it('stays open for the draw layer’s events and the same slice', () => {
+    const { app } = renderLoaded();
+    const ruler = annotation('ruler', 25, 'unit.mm');
+    app.annotations.push(ruler);
+    doubleClick(ruler, dwvSave(app, ruler));
+    act(() => app.fire('positionchange', { dataid: '0' }));
+    act(() => app.fire('positionchange', { dataid: '0', valid: true }));
+    showSlice(app, 1);
+    expect(within(dialog()).getByTestId('measurement-value').textContent).toBe('25 mm');
+  });
+
+  it('closes on an invalid position (no image on screen)', () => {
+    const { app } = renderLoaded();
+    const ruler = annotation('ruler', 25, 'unit.mm');
+    app.annotations.push(ruler);
+    const onSave = dwvSave(app, ruler);
+    doubleClick(ruler, onSave);
+    const stale = latestDialogProps();
+    act(() => app.fire('positionchange', { dataid: '0', valid: false }));
+    expect(queryDialog()).toBeNull();
+    act(() => stale.onSaveLabel('late'));
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('opened without a valid image on screen: unavailable, and nothing is saved', async () => {
+    const { app } = renderLoaded();
+    act(() => app.fire('positionchange', { dataid: '0', valid: false }));
+    const ruler = annotation('ruler', 25, 'unit.mm');
+    app.annotations.push(ruler);
+    const onSave = dwvSave(app, ruler);
+    doubleClick(ruler, onSave);
+    expect(within(dialog()).getByTestId('measurement-unavailable')).toBeTruthy();
+    expect(within(dialog()).getByTestId('measurement-label').dataset.state).toBe('unverified');
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Edit label' }));
+    fireEvent.change(within(dialog()).getByTestId('measurement-label-input'), {
+      target: { value: 'x' },
+    });
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Save label' }));
+    await waitFor(() => expect(queryDialog()).toBeNull());
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('a drawing of another slice than the one on screen is unavailable', () => {
+    const { app } = renderLoaded();
+    app.index = 0;
+    const ruler = annotation('ruler', 25, 'unit.mm');
+    app.annotations.push(ruler);
+    doubleClick(ruler, dwvSave(app, ruler));
+    expect(within(dialog()).getByTestId('measurement-unavailable')).toBeTruthy();
+    expect(within(dialog()).queryByTestId('measurement-calibration')).toBeNull();
+  });
+
+  it('shows no value once another slice is on screen, before dwv reports it', () => {
+    const { app } = renderLoaded();
+    const ruler = annotation('ruler', 25, 'unit.mm');
+    app.annotations.push(ruler);
+    doubleClick(ruler, dwvSave(app, ruler));
+    expect(within(dialog()).getByTestId('measurement-value').textContent).toBe('25 mm');
+    // dwv moved on; an update re-reads the measurement first.
+    act(() => {
+      app.index = 0;
+      app.fire('annotationupdate', { data: ruler, keys: ['mathShape'] });
+    });
+    expect(within(dialog()).getByTestId('measurement-unavailable')).toBeTruthy();
+    expect(within(dialog()).queryByTestId('measurement-value')).toBeNull();
+  });
+
+  it('revalidates the slice on screen when saving, before dwv reports it', async () => {
+    const { app } = renderLoaded();
+    const ruler = annotation('ruler', 25, 'unit.mm');
+    app.annotations.push(ruler);
+    const onSave = dwvSave(app, ruler);
+    doubleClick(ruler, onSave);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Edit label' }));
+    fireEvent.change(within(dialog()).getByTestId('measurement-label-input'), {
+      target: { value: 'x' },
+    });
+    // dwv moved on; its positionchange has not been handled yet.
+    app.index = 0;
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Save label' }));
+    await waitFor(() => expect(queryDialog()).toBeNull());
+    expect(onSave).not.toHaveBeenCalled();
+    expect(ruler.textExpr).toBe('{length}');
+  });
+
+  it('refuses a save when the load was replaced, even back on the same image UID', () => {
+    const { app } = renderLoaded();
+    const ruler = annotation('ruler', 25, 'unit.mm');
+    app.annotations.push(ruler);
+    const onSave = dwvSave(app, ruler);
+    doubleClick(ruler, onSave);
+    const stale = latestDialogProps();
+    act(() => {
+      app.fire('loadstart', { dataid: '1' });
+      app.fire('loadend', { dataid: '1' });
+    });
+    expect(queryDialog()).toBeNull();
+    act(() => stale.onSaveLabel('late'));
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('closes on Clean at once; its Save is refused after', () => {
+    const { app } = renderLoaded(CALIBRATED, <DicomViewer list={['/a', '/b']} isClean />);
+    const ruler = annotation('ruler', 25, 'unit.mm');
+    app.annotations.push(ruler);
+    const onSave = dwvSave(app, ruler);
+    doubleClick(ruler, onSave);
+    const stale = latestDialogProps();
+    fireEvent.click(screen.getByTestId('clean'));
+    expect(queryDialog()).toBeNull();
+    act(() => stale.onSaveLabel('late'));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(app.enableShortcuts).toHaveBeenLastCalledWith(true);
+  });
+
+  it('unmounted: a stale Save does nothing', () => {
+    const { app, unmount } = renderLoaded();
+    const ruler = annotation('ruler', 25, 'unit.mm');
+    app.annotations.push(ruler);
+    const onSave = dwvSave(app, ruler);
+    doubleClick(ruler, onSave);
+    const stale = latestDialogProps();
+    unmount();
+    stale.onSaveLabel('late');
+    stale.onClose();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(ruler.textExpr).toBe('{length}');
+  });
+
+  it('under StrictMode, stale callbacks of A never reach B; B saves once', async () => {
+    const { app } = renderLoaded(
+      CALIBRATED,
+      <StrictMode>
+        <DicomViewer list={['/a', '/b']} />
+      </StrictMode>
+    );
+    const a = annotation('ruler', 25, 'unit.mm');
+    const b = annotation('ruler', 40, 'unit.mm');
+    app.annotations.push(a, b);
+    const saveA = dwvSave(app, a);
+    const saveB = dwvSave(app, b);
+    doubleClick(a, saveA);
+    const staleA = latestDialogProps();
+    doubleClick(b, saveB);
+    act(() => {
+      staleA.onSaveLabel('A');
+      staleA.onClose();
+    });
+    expect(screen.getAllByTestId('measurement-dialog')).toHaveLength(1);
+    expect(within(dialog()).getByTestId('measurement-value').textContent).toBe('40 mm');
+    act(() => latestDialogProps().onSaveLabel('B'));
+    await waitFor(() => expect(queryDialog()).toBeNull());
+    expect(saveA).not.toHaveBeenCalled();
+    expect(saveB).toHaveBeenCalledTimes(1);
+    expect(undoStack).toHaveLength(1);
+  });
+});
+
+describe('Measurement dialog: fail-closed presentation', () => {
+  it('Pixel Aspect Ratio only: no label value, no calibration badge, nothing to copy', () => {
+    const { app } = renderLoaded(
+      meta({ '00080018': { 1: ['uid-0'], 2: ['uid-1'] }, '00280034': ['1', '1'] })
+    );
+    app.spacing = { x: 1, y: 1 };
+    const ruler = annotation('ruler', 86.33, 'unit.mm');
+    const getText = jest.spyOn(ruler, 'getText');
+    app.annotations.push(ruler);
+    doubleClick(ruler, dwvSave(app, ruler));
+    expect(dialog().textContent).not.toMatch(/86\.33|\d\s*mm\b/);
+    expect(within(dialog()).queryByTestId('measurement-calibration')).toBeNull();
+    expect(within(dialog()).getByTestId('measurement-label').dataset.state).toBe('unverified');
+    expect(getText).not.toHaveBeenCalled();
+    expect(within(dialog()).getByRole('button', { name: 'Copy' })).toHaveProperty('disabled', true);
+  });
+
+  it('Pixel Spacing dwv did not measure with: no green calibration, no value', () => {
+    const { app } = renderLoaded();
+    app.spacing = { x: 0.7, y: 0.7 };
+    const ruler = annotation('ruler', 17.5, 'unit.mm');
+    app.annotations.push(ruler);
+    doubleClick(ruler, dwvSave(app, ruler));
+    expect(within(dialog()).getByTestId('measurement-unavailable')).toBeTruthy();
+    expect(within(dialog()).queryByTestId('measurement-calibration')).toBeNull();
+    expect(dialog().textContent).not.toMatch(/17\.5|Calibrated \(Pixel Spacing\)/);
+  });
+
+  it('a malformed value whose dwv label throws: unavailable, no crash', () => {
+    const { app } = renderLoaded();
+    const ruler = annotation('ruler', 25, 'unit.mm');
+    ruler.quantification = { length: { value: '25', unit: 'unit.mm' } };
+    ruler.getText = () => {
+      throw new TypeError('e.toPrecision is not a function');
+    };
+    app.annotations.push(ruler);
+    doubleClick(ruler, dwvSave(app, ruler));
+    expect(within(dialog()).getByTestId('measurement-unavailable')).toBeTruthy();
+    expect(within(dialog()).getByTestId('measurement-label').dataset.state).toBe('unverified');
+  });
+
+  it('a verified value whose label dwv cannot resolve: the value, label unreadable', () => {
+    const { app } = renderLoaded();
+    const ruler = annotation('ruler', 25, 'unit.mm');
+    ruler.getText = () => {
+      throw new TypeError('broken');
+    };
+    app.annotations.push(ruler);
+    doubleClick(ruler, dwvSave(app, ruler));
+    expect(within(dialog()).getByTestId('measurement-value').textContent).toBe('25 mm');
+    expect(within(dialog()).getByTestId('measurement-label').dataset.state).toBe('unreadable');
   });
 });
