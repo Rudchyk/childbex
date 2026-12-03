@@ -216,6 +216,15 @@ Use the default DPR 2.5 of this screen as a third DPR if you wish.
 | G4 | `patient` 2, `privatePatient` 1 | Focus mode; leave with Esc; enter again, leave with the focus button; try F11. | Fullscreen is real, the dialog works inside it, and the values are unchanged after leaving. |
 | I4 | `patient` 1 | Open the dialog, then Edit label; type a note with real keys, including Delete, Backspace and arrows; save. | The drawing and slice are unchanged, and the note is shown on the canvas on its own line, prefixed `Note:`. Copy contains only the measurement, its calibration and any limitation, **without** the note. |
 
+**Physician review (D5, E6).** `PHYSICIAN-REVIEW-80.3.md` lists every
+limitation and unavailable-reason text. They were extracted verbatim from
+the production policy, each with the synthetic scenario that shows it, and
+empty columns for the physician. Nothing in it is pre-filled.
+
+**Manual acceptance.** The owner's manual checks are being guided by the
+independent reviewer. They are recorded here only from the owner's actual
+results. Until then, B6, D5, E6, F4, G4 and I4 remain NOT TESTED.
+
 ## 5. Sign-off
 
 | Item | Value |
