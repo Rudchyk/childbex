@@ -1,0 +1,30 @@
+{
+ "summary": {
+  "runs": 50,
+  "recorded": 50,
+  "checks": 3959,
+  "passed": 3957,
+  "failed": 2,
+  "xfail": 0
+ },
+ "failed": [
+  {
+   "run": "contradictory@1",
+   "name": "dialog-ruler: dialog unavailable with an expected code",
+   "ok": false,
+   "detail": {
+    "value": null,
+    "code": "incompleteCalibration"
+   }
+  },
+  {
+   "run": "contradictory@1",
+   "name": "dialog-rectangle: dialog unavailable with an expected code",
+   "ok": false,
+   "detail": {
+    "value": null,
+    "code": "incompleteCalibration"
+   }
+  }
+ ]
+}
