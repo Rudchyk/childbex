@@ -1,0 +1,79 @@
+
+# result-baseline-dpr2.json
+PASS   aniso: run completed
+PASS   aniso: oracle 35.3412 mm, canvas "35.34 mm"
+PASS   aniso: oracle 4.8 cm², canvas "4.800 cm²"
+PASS   aniso: x = columns ("25.00 mm", "40.00 mm")
+PASS   F reproduced: free text "12.5 mm" painted as a measurement
+PASS   F reproduced: {width}/{height} painted "W 15.00 mm H 32.00 mm"
+PASS   aniso: preview reproduced: 198 dwv-formatted strings painted while drawing
+PASS   aspect: run completed
+PASS   A reproduced: Pixel Aspect Ratio only painted "72.11 mm (NOT calibrated)"
+PASS   aspect: preview reproduced: 198 dwv-formatted strings painted while drawing
+PASS   none: run completed
+PASS   D reproduced: uncalibrated area painted "1200 pixels"
+PASS   none: preview reproduced: 198 dwv-formatted strings painted while drawing
+
+# result-baseline-dpr2.json
+PASS   psUnitImager: run completed
+PASS   psUnitImager: preview reproduced: 198 dwv-formatted strings painted while drawing
+PASS   mixed: run completed
+PASS   C reproduced: slices 1 and 0 (PS 0.8\0.5 vs 0.4\0.25) both painted "17.67 mm" / "17.67 mm"; dwv spacing {"x":0.25,"y":0.4}, toolbar "mm · 0.8 × 0.5 mm/px"
+PASS   mixed: preview reproduced: 198 dwv-formatted strings painted while drawing
+PASS   dupInstanceMixed: run completed
+PASS   R4 observed: ruler drawn after the slice change has no dwv annotation; its label stays "30.87 mm"; banner: "DICOM details incomplete: the images of …"
+PASS   dupInstanceMixed: preview reproduced: 122 dwv-formatted strings painted while drawing
+
+# result-hook-dpr2.json
+PASS   aniso: run completed
+PASS   aniso: paints recorded (628)
+PASS   aniso: all 628 painted strings are guard output [patient]
+PASS   aniso: creation preview painted "…" (80 times)
+PASS   aniso: dwv length 35.34119409414458 = oracle 35.3412 mm
+PASS   aniso: dwv area 4.799999999999996 = oracle 4.8 cm²
+PASS   aniso: ruler canvas "35.34 mm"
+PASS   aniso: rectangle canvas "4.8 cm²"
+PASS   aniso: horizontal 50 px "25 mm", vertical 50 px "40 mm" (x = columns)
+PASS   aniso: free text "12.5 mm" painted as a note: "54.67 mm\n“12.5 mm”"
+PASS   aniso: {width}/{height} not resolved: "4.8 cm²\n“W  H”"
+PASS   aniso: label undo "4.8 cm²" / redo "4.8 cm²\n“W  H”"
+PASS   aspect: run completed
+PASS   aspect: paints recorded (674)
+PASS   aspect: all 674 painted strings are guard output [unavailable]
+PASS   aspect: creation preview painted "…" (80 times)
+PASS   none: run completed
+PASS   none: paints recorded (381)
+PASS   none: all 381 painted strings are guard output [pixel]
+PASS   none: creation preview painted "…" (80 times)
+
+# result-hook-dpr2.json
+PASS   psUnitImager: run completed
+PASS   psUnitImager: paints recorded (682)
+PASS   psUnitImager: all 682 painted strings are guard output [unavailable]
+PASS   psUnitImager: creation preview painted "…" (80 times)
+PASS   mixed: run completed
+PASS   mixed: paints recorded (377)
+PASS   mixed: all 377 painted strings are guard output [unavailable]
+PASS   mixed: creation preview painted "…" (80 times)
+PASS   mixed: slice-2 ruler "Measurement unavailable"
+PASS   dupInstanceMixed: run completed
+PASS   dupInstanceMixed: paints recorded (258)
+XFAIL  dupInstanceMixed: all 258 painted strings are guard output [unavailable] — 192 not: draw:ruler|35.34 mm ; draw:v|35.34 mm ; draw:v|40 mm ; |35.34 mm ; |40 mm ; draw:rect|35.34 mm
+       known gap: R4: the odd slice's Pixel Spacing is lost from the merged header, so the prototype sees a uniform 0.8\0.5 and shows values (80.2: detect lost tags, fail closed)
+PASS   dupInstanceMixed: creation preview painted "…" (62 times)
+
+# two-dpr1.json
+PASS   E reproduced (two-dpr1.json): viewer A (PS 0.8\0.5) painted "68.27 mm (at detector)"
+PASS   E under the guard: viewer A painted "68.27 mm\n“(at detector)”"
+PASS   E under the guard: viewer B painted "25.6 mm (detector)\n“(at detector)”"
+PASS   E under the guard: 6 distinct strings painted while drawing are guard output
+PASS   E under the guard: viewer A never painted a detector-plane value
+
+# two-dpr2.json
+PASS   E reproduced (two-dpr2.json): viewer A (PS 0.8\0.5) painted "68.27 mm (at detector)"
+PASS   E under the guard: viewer A painted "68.27 mm\n“(at detector)”"
+PASS   E under the guard: viewer B painted "25.6 mm (detector)\n“(at detector)”"
+PASS   E under the guard: 6 distinct strings painted while drawing are guard output
+PASS   E under the guard: viewer A never painted a detector-plane value
+
+ALL PASSED (1 known prototype gaps: XFAIL)
