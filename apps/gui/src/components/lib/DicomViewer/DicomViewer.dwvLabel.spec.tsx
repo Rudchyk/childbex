@@ -101,6 +101,10 @@ const volumeOf = (header: InstanceHeader, dwvSpacing: { x: number; y: number }) 
   });
 const CALIBRATED = volumeOf(
   {
+    // A synthetic single-frame CT cross-sectional image (Issue #80 F1).
+    sopClassUid: ['1.2.840.10008.5.1.4.1.1.2'],
+    modality: ['CT'],
+    imageType: ['ORIGINAL', 'PRIMARY', 'AXIAL'],
     pixelSpacing: ['0.5', '0.5'],
     imageOrientation: ['1', '0', '0', '0', '1', '0'],
     imagePosition: ['0', '0', '0'],
@@ -112,6 +116,10 @@ const ASPECT_ONLY = volumeOf({ pixelAspectRatio: ['1', '1'] }, { x: 1, y: 1 });
 /** Pixel Spacing in the header, but dwv measured with another spacing. */
 const MISMATCHED = volumeOf(
   {
+    // A synthetic single-frame CT cross-sectional image (Issue #80 F1).
+    sopClassUid: ['1.2.840.10008.5.1.4.1.1.2'],
+    modality: ['CT'],
+    imageType: ['ORIGINAL', 'PRIMARY', 'AXIAL'],
     pixelSpacing: ['0.5', '0.5'],
     imageOrientation: ['1', '0', '0', '0', '1', '0'],
     imagePosition: ['0', '0', '0'],

@@ -10,6 +10,7 @@ import {
   describeVolume,
   formatMeasurementValue,
   measurementClipboardText,
+  sameSpacing,
   parseLabelExpression,
   readMeasurement,
   snapshotInstanceHeader,
@@ -35,6 +36,7 @@ const ct = (uid: string, extra: Partial<Record<keyof InstanceHeader, string[] | 
     sopClassUid: [CT],
     sopInstanceUid: [uid],
     modality: ['CT'],
+    imageType: ['ORIGINAL', 'PRIMARY', 'AXIAL'],
     rows: ['256'],
     columns: ['256'],
     imageOrientation: ['1', '0', '0', '0', '1', '0'],
@@ -162,11 +164,12 @@ describe('classifyInstance: provenance (PS3.3 §10.7)', () => {
   });
 
   it('modality alone never proves a calibration: projection Pixel Spacing alone is unknown', () => {
-    for (const [sopClass, modality] of [
-      [DX, 'DX'],
-      [CR, 'CR'],
-      [CT, 'MG'],
-      [DX, 'OT'],
+    for (const [sopClass, modality, code] of [
+      [DX, 'DX', 'unknownProvenance'],
+      [CR, 'CR', 'unknownProvenance'],
+      // A CT SOP Class with another Modality (and no Image Type) is not a CT image.
+      [CT, 'MG', 'unsupportedImageType'],
+      [DX, 'OT', 'unknownProvenance'],
     ]) {
       expect(
         classifyInstance(
@@ -181,7 +184,7 @@ describe('classifyInstance: provenance (PS3.3 §10.7)', () => {
             modality
           )
         )
-      ).toEqual({ ok: false, code: 'unknownProvenance' });
+      ).toEqual({ ok: false, code });
     }
   });
 
@@ -215,6 +218,7 @@ describe('classifyInstance: provenance (PS3.3 §10.7)', () => {
           pixelSpacing: ['0.2', '0.2'],
           imagerPixelSpacing: ['0.2', '0.2'],
           calibrationType: ['GEOMETRY'],
+          calibrationDescription: ['Synthetic'],
         })
       )
     ).toEqual({ ok: false, code: 'contradictoryCalibration' });
@@ -245,7 +249,13 @@ describe('classifyInstance: provenance (PS3.3 §10.7)', () => {
     });
     // Stated without Imager Pixel Spacing too.
     expect(
-      classifyInstance(projection('a', { pixelSpacing: ['0.16', '0.16'], calibrationType: [type] }))
+      classifyInstance(
+        projection('a', {
+          pixelSpacing: ['0.16', '0.16'],
+          calibrationType: [type],
+          calibrationDescription: ['Synthetic'],
+        })
+      )
     ).toMatchObject({ ok: true, calibration: { basis } });
   });
 
@@ -271,7 +281,11 @@ describe('classifyInstance: provenance (PS3.3 §10.7)', () => {
   it('a calibration type without Pixel Spacing contradicts it', () => {
     expect(
       classifyInstance(
-        projection('a', { imagerPixelSpacing: ['0.2', '0.2'], calibrationType: ['FIDUCIAL'] })
+        projection('a', {
+          imagerPixelSpacing: ['0.2', '0.2'],
+          calibrationType: ['FIDUCIAL'],
+          calibrationDescription: ['Synthetic'],
+        })
       )
     ).toEqual({ ok: false, code: 'contradictoryCalibration' });
   });
@@ -587,13 +601,13 @@ describe('readMeasurement: verified values (oracle)', () => {
   it.each([
     [{ imagerPixelSpacing: ['0.2', '0.3'] }, { x: 0.3, y: 0.2 }, '12.11 mm (detector plane)', 'detector'],
     [
-      { pixelSpacing: ['0.16', '0.16'], calibrationType: ['GEOMETRY'] },
+      { pixelSpacing: ['0.16', '0.16'], calibrationType: ['GEOMETRY'], calibrationDescription: ['Synthetic'] },
       { x: 0.16, y: 0.16 },
       '12.11 mm (magnification-corrected)',
       'geometry',
     ],
     [
-      { pixelSpacing: ['0.16', '0.16'], calibrationType: ['FIDUCIAL'] },
+      { pixelSpacing: ['0.16', '0.16'], calibrationType: ['FIDUCIAL'], calibrationDescription: ['Synthetic'] },
       { x: 0.16, y: 0.16 },
       '12.11 mm (fiducial-calibrated)',
       'fiducial',
@@ -755,7 +769,7 @@ describe('labels: dynamic tokens and notes', () => {
     );
     if (!detector.available) throw new Error('unavailable');
     expect(measurementClipboardText(detector)).toBe(
-      'Length: 12.11 mm (detector plane) — At detector plane, not corrected for magnification'
+      'Length: 12.11 mm (detector plane) — At detector plane, not corrected for magnification. At the detector plane: not corrected for geometric magnification, not a size in the patient.'
     );
   });
 });
@@ -779,5 +793,268 @@ describe('describeVolume (toolbar): the same policy', () => {
     expect(
       describeVolume(verified(none, { dwvSpacing: { x: 1, y: 1 }, dwvLengthUnit: 'unit.pixel' }))
     ).toMatchObject({ label: 'Not calibrated (pixels)', tone: 'warning' });
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Phase 80.2.1: independent review findings F1, F3, F4                */
+/* ------------------------------------------------------------------ */
+
+const MR = '1.2.840.10008.5.1.4.1.1.4';
+const PET = '1.2.840.10008.5.1.4.1.1.128';
+const PLANE = {
+  imageOrientation: ['1', '0', '0', '0', '1', '0'],
+  imagePosition: ['0', '0', '0'],
+  pixelSpacing: ['0.8', '0.5'],
+};
+
+describe('F1: a size in the patient only for positively supported cross-sectional images', () => {
+  it('valid cross-sectional CT (Image Type AXIAL, also DERIVED / oblique) is a size in the patient', () => {
+    expect(classifyInstance(ct('a'))).toEqual({
+      ok: true,
+      calibration: { basis: 'patient', source: 'pixelSpacing', rowSpacing: 0.8, columnSpacing: 0.5 },
+    });
+    expect(
+      classifyInstance(ct('a', { imageType: ['DERIVED', 'SECONDARY', 'AXIAL'] }))
+    ).toMatchObject({ ok: true, calibration: { basis: 'patient' } });
+    const s = Math.SQRT1_2.toFixed(8);
+    expect(
+      classifyInstance(ct('a', { imageOrientation: [s, s, '0', '0', '0', '-1'] }))
+    ).toMatchObject({ ok: true, calibration: { basis: 'patient' } });
+  });
+
+  it('MR and PET cross-sectional images with their own Modality', () => {
+    expect(
+      classifyInstance(
+        projection('a', { ...PLANE, imageType: ['ORIGINAL', 'PRIMARY', 'M', 'ND'] }, MR, 'MR')
+      )
+    ).toMatchObject({ ok: true, calibration: { basis: 'patient' } });
+    expect(
+      classifyInstance(projection('a', { ...PLANE, imageType: ['ORIGINAL', 'PRIMARY'] }, PET, 'PT'))
+    ).toMatchObject({ ok: true, calibration: { basis: 'patient' } });
+  });
+
+  it('an unknown SOP Class with an image plane is unknown provenance', () => {
+    expect(
+      classifyInstance(
+        projection('a', { ...PLANE, imageType: ['ORIGINAL', 'PRIMARY', 'AXIAL'] }, '1.2.3.4.5', 'CT')
+      )
+    ).toEqual({ ok: false, code: 'unknownProvenance' });
+  });
+
+  it('missing SOP Class or Modality is unknown provenance', () => {
+    expect(classifyInstance(ct('a', { sopClassUid: undefined }))).toEqual({
+      ok: false,
+      code: 'unknownProvenance',
+    });
+    expect(classifyInstance(ct('a', { modality: undefined }))).toEqual({
+      ok: false,
+      code: 'unknownProvenance',
+    });
+    expect(classifyInstance(ct('a', { sopClassUid: [''], modality: [''] }))).toEqual({
+      ok: false,
+      code: 'unknownProvenance',
+    });
+    // The 80.2 fixtures' shape: no identity at all, only an image plane.
+    expect(
+      classifyInstance({ sopInstanceUid: ['a'], rows: ['64'], columns: ['64'], ...PLANE })
+    ).toEqual({ ok: false, code: 'unknownProvenance' });
+  });
+
+  it('Secondary Capture with image-plane attributes is never a size in the patient', () => {
+    for (const modality of ['OT', 'CT']) {
+      expect(
+        classifyInstance(
+          projection('a', { ...PLANE, imageType: ['DERIVED', 'SECONDARY', 'AXIAL'] }, SC, modality)
+        )
+      ).toEqual({ ok: false, code: 'unknownProvenance' });
+    }
+  });
+
+  it('a CT localizer (Image Type Value 3 LOCALIZER) is a projection', () => {
+    expect(classifyInstance(ct('a', { imageType: ['ORIGINAL', 'PRIMARY', 'LOCALIZER'] }))).toEqual({
+      ok: false,
+      code: 'localizer',
+    });
+    expect(classifyInstance(ct('a', { imageType: [' original ', 'primary', 'localizer'] }))).toEqual({
+      ok: false,
+      code: 'localizer',
+    });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['empty', ['']],
+    ['one value', ['ORIGINAL']],
+    ['no Value 3', ['ORIGINAL', 'PRIMARY']],
+    ['an undefined Value 3', ['ORIGINAL', 'PRIMARY', 'SCOUT']],
+    ['an empty Value 1', ['', 'PRIMARY', 'AXIAL']],
+  ])('CT Image Type %s is not a supported CT image', (_name, imageType) => {
+    expect(classifyInstance(ct('a', { imageType }))).toEqual({
+      ok: false,
+      code: 'unsupportedImageType',
+    });
+  });
+
+  it('an MR projection image, and a SOP Class with another Modality, are unsupported', () => {
+    expect(
+      classifyInstance(
+        projection('a', { ...PLANE, imageType: ['DERIVED', 'SECONDARY', 'PROJECTION IMAGE'] }, MR, 'MR')
+      )
+    ).toEqual({ ok: false, code: 'unsupportedImageType' });
+    expect(
+      classifyInstance(projection('a', { ...PLANE, imageType: ['ORIGINAL', 'PRIMARY', 'AXIAL'] }, CT, 'MR'))
+    ).toEqual({ ok: false, code: 'unsupportedImageType' });
+  });
+
+  it('one localizer in a series disables the whole volume', () => {
+    expect(
+      verifyVolume(facts([ct('1.1'), ct('1.2', { imageType: ['ORIGINAL', 'PRIMARY', 'LOCALIZER'] }), ct('1.3')]))
+    ).toEqual({ status: 'unavailable', code: 'localizer' });
+  });
+
+  it('a stated GEOMETRY / FIDUCIAL calibration or a detector / scanned spacing does not depend on the SOP Class', () => {
+    expect(
+      classifyInstance(projection('a', { imagerPixelSpacing: ['0.2', '0.2'] }, SC, 'OT'))
+    ).toMatchObject({ ok: true, calibration: { basis: 'detector' } });
+  });
+});
+
+describe('F3: spacing comparison without an absolute floor', () => {
+  it('tiny spacings are compared relatively: 1e-10 and 1e-9 differ', () => {
+    expect(sameSpacing(1e-10, 1e-9)).toBe(false);
+    expect(sameSpacing(1e-10, 1.0001e-10)).toBe(false);
+    expect(sameSpacing(1e-10, 1e-10)).toBe(true);
+  });
+
+  it('materially different spacings differ, the same decimal in any notation does not', () => {
+    expect(sameSpacing(0.5, 0.5001)).toBe(false);
+    expect(sameSpacing(0.5, 0.5000001)).toBe(false);
+    expect(sameSpacing(Number('0.5'), Number('5e-1'))).toBe(true);
+    expect(sameSpacing(Number('0.80000'), Number('.8'))).toBe(true);
+    // Binary rounding of the same value (one ulp).
+    expect(sameSpacing(0.1 + 0.2, 0.3)).toBe(true);
+  });
+
+  it('never matches zero, negative or non-finite values', () => {
+    expect(sameSpacing(0, 0)).toBe(false);
+    expect(sameSpacing(-0.5, -0.5)).toBe(false);
+    expect(sameSpacing(NaN, NaN)).toBe(false);
+    expect(sameSpacing(Infinity, Infinity)).toBe(false);
+  });
+
+  it('a volume of tiny but different spacings is mixed, never verified', () => {
+    expect(
+      verifyVolume(
+        facts([ct('1.1', { pixelSpacing: ['1e-10', '1e-10'] }), ct('1.2', { pixelSpacing: ['1e-9', '1e-9'] })], {
+          dwvSpacing: { x: 1e-10, y: 1e-10 },
+        })
+      )
+    ).toEqual({ status: 'unavailable', code: 'mixedCalibration' });
+  });
+
+  it('row and column must each match; matching representations verify', () => {
+    expect(
+      verifyVolume(
+        facts([ct('1.1', { pixelSpacing: ['0.8', '0.5'] }), ct('1.2', { pixelSpacing: ['8e-1', '0.50'] })], {
+          dwvSpacing: { x: 0.5, y: 0.8 },
+        })
+      )
+    ).toMatchObject({ status: 'verified' });
+    expect(
+      verifyVolume(
+        facts([ct('1.1', { pixelSpacing: ['0.8', '0.5'] }), ct('1.2', { pixelSpacing: ['0.8', '0.5001'] })], {
+          dwvSpacing: { x: 0.5, y: 0.8 },
+        })
+      )
+    ).toEqual({ status: 'unavailable', code: 'mixedCalibration' });
+  });
+
+  it('dwv spacing differing from the headers, even slightly or only when tiny, is not verified', () => {
+    for (const dwvSpacing of [
+      { x: 0.5, y: 0.8001 },
+      { x: 0.5000001, y: 0.8 },
+    ]) {
+      expect(verifyVolume(facts(SERIES, { dwvSpacing }))).toEqual({
+        status: 'unavailable',
+        code: 'notVerified',
+      });
+    }
+    const tiny = [ct('1.1', { pixelSpacing: ['1e-10', '1e-10'] })];
+    expect(verifyVolume(facts(tiny, { dwvSpacing: { x: 1e-9, y: 1e-9 } }))).toEqual({
+      status: 'unavailable',
+      code: 'notVerified',
+    });
+    expect(verifyVolume(facts(tiny, { dwvSpacing: { x: 1e-10, y: 1e-10 } }))).toMatchObject({
+      status: 'verified',
+    });
+  });
+});
+
+describe('F4: calibration provenance (PS3.3 Table 10-10) and copied limitations', () => {
+  const corrected = (extra: Partial<Record<keyof InstanceHeader, string[] | undefined>>) =>
+    projection('1.2', { pixelSpacing: ['0.16', '0.16'], imagerPixelSpacing: ['0.2', '0.2'], ...extra });
+
+  it.each(['GEOMETRY', 'FIDUCIAL'])('Calibration Type %s without its Type 1C description is incomplete', (type) => {
+    for (const calibrationDescription of [undefined, [''], ['  ']]) {
+      expect(classifyInstance(corrected({ calibrationType: [type], calibrationDescription }))).toEqual({
+        ok: false,
+        code: 'incompleteCalibration',
+      });
+    }
+  });
+
+  it('a calibration description without a Calibration Type contradicts the macro', () => {
+    expect(classifyInstance(corrected({ calibrationDescription: ['Synthetic'] }))).toEqual({
+      ok: false,
+      code: 'incompleteCalibration',
+    });
+    expect(classifyInstance(ct('a', { calibrationDescription: ['Synthetic'] }))).toEqual({
+      ok: false,
+      code: 'incompleteCalibration',
+    });
+  });
+
+  it('GEOMETRY / FIDUCIAL limitations and description travel with the copied value', () => {
+    for (const [type, limitation] of [
+      ['GEOMETRY', 'Valid only for objects close to the central ray at the assumed depth in the patient.'],
+      ['FIDUCIAL', 'Valid only for objects close to the central ray at the depth of the fiducial.'],
+    ]) {
+      const volume = verified(
+        [corrected({ calibrationType: [type], calibrationDescription: ['Synthetic  sphere\n25 mm'] })],
+        { dwvSpacing: { x: 0.16, y: 0.16 } }
+      );
+      const readout = readMeasurement(ruler(12.1104), volume);
+      if (!readout.available) throw new Error('unavailable');
+      const copied = measurementClipboardText(readout);
+      expect(copied).toContain(limitation);
+      expect(copied).toContain('Calibration description in the images: “Synthetic sphere 25 mm”.');
+      expect(copied).not.toMatch(/\n/);
+    }
+  });
+
+  it('detector-plane and scanned-media qualifications stay distinct when copied', () => {
+    const copy = (header: InstanceHeader, spacing: number) => {
+      const readout = readMeasurement(
+        ruler(12.1104),
+        verified([header], { dwvSpacing: { x: spacing, y: spacing } })
+      );
+      if (!readout.available) throw new Error('unavailable');
+      return measurementClipboardText(readout);
+    };
+    const detector = copy(projection('1.2', { imagerPixelSpacing: ['0.2', '0.2'] }), 0.2);
+    const media = copy(projection('1.2', { nominalScannedPixelSpacing: ['0.25', '0.25'] }, SC, 'OT'), 0.25);
+    const film = copy(
+      projection('1.2', { nominalScannedPixelSpacing: ['0.25', '0.25'], conversionType: ['DF'] }, SC, 'OT'),
+      0.25
+    );
+    expect(detector).toContain('(detector plane)');
+    expect(detector).toContain('not corrected for geometric magnification, not a size in the patient');
+    expect(detector).not.toMatch(/scanned/);
+    expect(media).toContain('(on scanned media)');
+    expect(media).toContain('A size on the scanned medium (not stated to be film), not in the patient.');
+    expect(media).not.toMatch(/detector|on scanned film/);
+    expect(film).toContain('A size on the scanned film, not in the patient.');
+    expect(new Set([detector, media, film]).size).toBe(3);
   });
 });

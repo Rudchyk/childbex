@@ -31,6 +31,7 @@ export const POLICY_TAGS = {
   sopClassUid: '00080016',
   sopInstanceUid: '00080018',
   modality: '00080060',
+  imageType: '00080008',
   conversionType: '00080064',
   numberOfFrames: '00280008',
   rows: '00280010',
@@ -128,9 +129,20 @@ const aspectPair = (values: readonly string[] | undefined): PairState => {
   return { state: 'valid', row, column };
 };
 
-/** Same value, allowing for decimal rounding (a relative 1e-9). */
-const same = (a: number, b: number) =>
-  Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+/**
+ * The same positive spacing (or ratio): equal within a purely relative
+ * 1e-9, i.e. only binary rounding of the same decimal. There is no
+ * absolute floor, so tiny values are compared as strictly as large ones
+ * (1e-10 and 1e-9 differ); zero, negative and non-finite values never
+ * match anything.
+ */
+export const sameSpacing = (a: number, b: number) =>
+  Number.isFinite(a) &&
+  Number.isFinite(b) &&
+  a > 0 &&
+  b > 0 &&
+  Math.abs(a - b) <= 1e-9 * Math.max(a, b);
+const same = sameSpacing;
 const samePair = (a: Pair, b: Pair) => same(a.row, b.row) && same(a.column, b.column);
 
 const single = (values: readonly string[] | undefined) =>
@@ -183,6 +195,9 @@ export type UnavailableCode =
   | 'unknownProvenance'
   | 'multiframe'
   | 'unsupportedGeometry'
+  | 'unsupportedImageType'
+  | 'localizer'
+  | 'incompleteCalibration'
   | 'notVerified'
   | 'notLoaded'
   | 'unsupportedView'
@@ -211,6 +226,12 @@ export const UNAVAILABLE_REASON: Record<UnavailableCode, string> = {
     'The images do not state how their Pixel Spacing was obtained, so it cannot be presented as a physical size.',
   multiframe: 'Measurements on multi-frame images are not supported.',
   unsupportedGeometry: 'The image geometry of these images is not supported for measurements.',
+  unsupportedImageType:
+    'Measurements in the patient are supported only for single-frame CT, MR and PET cross-sectional images whose SOP Class, Modality and Image Type agree.',
+  localizer:
+    'These are localizer (scout) images: a projection, so their Pixel Spacing is not a size in the patient.',
+  incompleteCalibration:
+    'The Pixel Spacing calibration of these images is incomplete: a Pixel Spacing Calibration Type requires its Pixel Spacing Calibration Description, and a description requires its type (DICOM PS3.3 Table 10-10).',
   notVerified:
     'The spacing the viewer measured with is not the verified calibration of these images.',
   notLoaded: 'The annotated image is not part of the volume loaded in this viewer.',
@@ -237,31 +258,50 @@ export type InstanceCalibration =
   | { ok: true; calibration: Calibration }
   | { ok: false; code: UnavailableCode };
 
-/** Projection radiography modalities (PS3.3 C.7.3.1.1.1; retired ones too). */
-const PROJECTION_MODALITIES = new Set([
-  'CR', 'DX', 'MG', 'IO', 'PX', 'RG', 'XA', 'RF', 'DF', 'DS', 'CF', 'VF',
-]);
-/** Projection radiography SOP Classes (CR, DX, MG, IO, XA, XRF, breast projection). */
-const PROJECTION_SOP_CLASSES = new Set([
-  '1.2.840.10008.5.1.4.1.1.1',
-  '1.2.840.10008.5.1.4.1.1.1.1',
-  '1.2.840.10008.5.1.4.1.1.1.1.1',
-  '1.2.840.10008.5.1.4.1.1.1.2',
-  '1.2.840.10008.5.1.4.1.1.1.2.1',
-  '1.2.840.10008.5.1.4.1.1.1.3',
-  '1.2.840.10008.5.1.4.1.1.1.3.1',
-  '1.2.840.10008.5.1.4.1.1.12.1',
-  '1.2.840.10008.5.1.4.1.1.12.1.1',
-  '1.2.840.10008.5.1.4.1.1.12.2',
-  '1.2.840.10008.5.1.4.1.1.12.2.1',
-  '1.2.840.10008.5.1.4.1.1.12.3',
-  '1.2.840.10008.5.1.4.1.1.13.1.4',
-  '1.2.840.10008.5.1.4.1.1.13.1.5',
-]);
+/**
+ * The image types whose Pixel Spacing is, by definition, a size in the
+ * patient (Image Plane Module, PS3.3 C.7.6.2: "Physical distance in the
+ * patient between the center of each pixel"): the single-frame CT, MR and
+ * PET Image Storage SOP Classes, each with the Modality of its IOD. A
+ * positive list: any other or missing SOP Class (Secondary Capture,
+ * projection radiography, unknown) never yields a size in the patient from
+ * Image Orientation / Position alone.
+ */
+const CROSS_SECTIONAL: Readonly<Record<string, 'CT' | 'MR' | 'PT'>> = {
+  '1.2.840.10008.5.1.4.1.1.2': 'CT',
+  '1.2.840.10008.5.1.4.1.1.4': 'MR',
+  '1.2.840.10008.5.1.4.1.1.128': 'PT',
+};
 
-const isProjection = (header: InstanceHeader) =>
-  PROJECTION_MODALITIES.has(single(header.modality)?.toUpperCase() ?? '') ||
-  PROJECTION_SOP_CLASSES.has(single(header.sopClassUid) ?? '');
+/**
+ * Whether the image is a supported cross-sectional image, from its SOP
+ * Class, Modality and Image Type (0008,0008), Type 1 in the CT, MR and PET
+ * Image Modules (PS3.3 C.8.2.1.1.1, C.8.3.1.1.1, C.8.9.4.1.1):
+ * - CT: Value 3 must be AXIAL ("a CT Cross-sectional Image", which covers
+ *   transverse, coronal, sagittal and oblique); LOCALIZER is a projection
+ *   (scout); any other Value 3 is not a defined term;
+ * - MR: Value 3 PROJECTION IMAGE is a projection; its other defined terms
+ *   (maps, MPR, …) and vendor terms keep the image plane;
+ * - PET: no Value 3 terms are defined.
+ */
+const crossSectional = (header: InstanceHeader): UnavailableCode | undefined => {
+  const sopClass = single(header.sopClassUid);
+  const modality = single(header.modality)?.toUpperCase();
+  if (!sopClass || !modality) return 'unknownProvenance';
+  const kind = CROSS_SECTIONAL[sopClass];
+  if (!kind) return 'unknownProvenance';
+  if (modality !== kind) return 'unsupportedImageType';
+  const imageType = (header.imageType ?? []).map((value) => value.trim().toUpperCase());
+  // Type 1: at least Value 1 (ORIGINAL / DERIVED) and Value 2 (PRIMARY / SECONDARY).
+  if (imageType.length < 2 || !imageType[0] || !imageType[1]) return 'unsupportedImageType';
+  const value3 = imageType[2];
+  if (kind === 'CT') {
+    if (value3 === 'LOCALIZER') return 'localizer';
+    if (value3 !== 'AXIAL') return 'unsupportedImageType';
+  }
+  if (kind === 'MR' && value3 === 'PROJECTION IMAGE') return 'unsupportedImageType';
+  return undefined;
+};
 
 /**
  * A cross-sectional image plane (Image Plane Module): Image Orientation
@@ -331,7 +371,13 @@ export const classifyInstance = (header: InstanceHeader): InstanceCalibration =>
   if (correction === null) return fail('unknownProvenance');
   const description = isEmpty(header.calibrationDescription)
     ? undefined
-    : header.calibrationDescription?.join('\\').trim();
+    : header.calibrationDescription?.join('\\').replace(/\s+/g, ' ').trim();
+  // PS3.3 Table 10-10: Pixel Spacing Calibration Description is Type 1C,
+  // "Required if Pixel Spacing Calibration Type (0028,0A02) is present"
+  // (and, without "May be present otherwise", absent otherwise).
+  if ((correction === undefined) !== (description === undefined)) {
+    return fail('incompleteCalibration');
+  }
   // Imager and Nominal Scanned together: which medium is meant is unclear.
   if (imager.state === 'valid' && nominal.state === 'valid') return fail('contradictoryCalibration');
   const scanned: CalibrationBasis =
@@ -354,13 +400,15 @@ export const classifyInstance = (header: InstanceHeader): InstanceCalibration =>
       }
     } else if (correction) {
       basis = correction;
-    } else if (isProjection(header)) {
-      // Projection Pixel Spacing without provenance "cannot be determined".
-      return fail('unknownProvenance');
-    } else if (hasImagePlane(header)) {
-      basis = 'patient';
     } else {
-      return fail('unknownProvenance');
+      // A size in the patient only for a positively supported
+      // cross-sectional image with a valid image plane. Anything else
+      // (projection, Secondary Capture, unknown) "cannot be determined"
+      // (§10.7.1.1).
+      const unsupported = crossSectional(header);
+      if (unsupported) return fail(unsupported);
+      if (!hasImagePlane(header)) return fail('unknownProvenance');
+      basis = 'patient';
     }
     calibration = {
       basis,
@@ -574,6 +622,11 @@ export interface CalibrationStatus {
   level: 'patient' | 'qualified' | 'uncalibrated';
   label: string;
   detail: string;
+  /**
+   * What the value is not, in one sentence: kept with every copy of the
+   * value (Copy Measurement); empty for a size in the patient.
+   */
+  limitation: string;
 }
 
 /** Unit and qualifier shown after the value, by basis. */
@@ -601,6 +654,7 @@ export const calibrationStatus = (calibration: Calibration): CalibrationStatus =
         basis: 'patient',
         level: 'patient',
         label: 'Calibrated (Pixel Spacing)',
+        limitation: '',
         detail:
           'From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it.',
       };
@@ -609,6 +663,8 @@ export const calibrationStatus = (calibration: Calibration): CalibrationStatus =
         basis: 'detector',
         level: 'qualified',
         label: 'At detector plane, not corrected for magnification',
+        limitation:
+          'At the detector plane: not corrected for geometric magnification, not a size in the patient.',
         detail:
           calibration.source === 'imagerPixelSpacing'
             ? 'From the Imager Pixel Spacing (0018,1164): a size at the detector plane, not corrected for geometric magnification. Not a size in the patient.'
@@ -619,6 +675,8 @@ export const calibrationStatus = (calibration: Calibration): CalibrationStatus =
         basis: 'geometry',
         level: 'qualified',
         label: 'Magnification-corrected (GEOMETRY)',
+        limitation:
+          `Valid only for objects close to the central ray at the assumed depth in the patient.${description}`,
         detail: `The Pixel Spacing was corrected for an assumed or known geometric magnification at an unspecified depth in the patient (Pixel Spacing Calibration Type GEOMETRY): valid only for objects close to the central ray and at that depth.${description}`,
       };
     case 'fiducial':
@@ -626,6 +684,8 @@ export const calibrationStatus = (calibration: Calibration): CalibrationStatus =
         basis: 'fiducial',
         level: 'qualified',
         label: 'Calibrated against a fiducial (FIDUCIAL)',
+        limitation:
+          `Valid only for objects close to the central ray at the depth of the fiducial.${description}`,
         detail: `The Pixel Spacing was calibrated against an object of known size in the image (Pixel Spacing Calibration Type FIDUCIAL): valid only for objects close to the central ray and at the depth of that object.${description}`,
       };
     case 'scannedFilm':
@@ -633,6 +693,8 @@ export const calibrationStatus = (calibration: Calibration): CalibrationStatus =
         basis: 'scannedFilm',
         level: 'qualified',
         label: 'On scanned film (Nominal Scanned Pixel Spacing)',
+        limitation:
+          'A size on the scanned film, not in the patient.',
         detail:
           'From the Nominal Scanned Pixel Spacing (0018,2010) of digitized film: a size on the film, not in the patient.',
       };
@@ -641,6 +703,8 @@ export const calibrationStatus = (calibration: Calibration): CalibrationStatus =
         basis: 'scannedMedia',
         level: 'qualified',
         label: 'On scanned media (Nominal Scanned Pixel Spacing)',
+        limitation:
+          'A size on the scanned medium (not stated to be film), not in the patient.',
         detail:
           'From the Nominal Scanned Pixel Spacing (0018,2010): a size on the scanned medium, not in the patient. The images do not state that the medium is film.',
       };
@@ -649,6 +713,8 @@ export const calibrationStatus = (calibration: Calibration): CalibrationStatus =
         basis: 'pixel',
         level: 'uncalibrated',
         label: 'Not calibrated (image pixels)',
+        limitation:
+          'Image pixels, not millimetres.',
         detail: 'The images have no pixel spacing: the value is in image pixels, not millimetres.',
       };
   }
@@ -805,10 +871,18 @@ export const canvasLabelText = (readout: MeasurementReadout, label: LabelExpress
   return lines.join('\n');
 };
 
-/** What Copy puts on the clipboard: value, unit and calibration; never a note. */
+/**
+ * What Copy puts on the clipboard: value, unit, calibration and its
+ * limitation (GEOMETRY / FIDUCIAL with the images' calibration
+ * description), so a copied value keeps its qualification; never a note.
+ */
 export const measurementClipboardText = (
   readout: Extract<MeasurementReadout, { available: true }>
-) => `${MEASUREMENT_KIND_LABEL[readout.kind]}: ${readout.text} — ${readout.calibration.label}`;
+) => {
+  const { label, limitation } = readout.calibration;
+  const text = `${MEASUREMENT_KIND_LABEL[readout.kind]}: ${readout.text} — ${label}`;
+  return limitation ? `${text}. ${limitation}` : text;
+};
 
 /* ------------------------------------------------------------------ */
 /* Toolbar                                                             */

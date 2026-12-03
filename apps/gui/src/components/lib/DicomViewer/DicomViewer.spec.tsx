@@ -1555,6 +1555,10 @@ describe('DicomViewer', () => {
       const SIZE_64 = { '00280010': { value: ['64'] }, '00280011': { value: ['64'] } };
       const IN_PLANE = {
         ...SIZE_64,
+        // A synthetic single-frame CT cross-sectional image (Issue #80 F1).
+        '00080016': { value: ['1.2.840.10008.5.1.4.1.1.2'] },
+        '00080060': { value: ['CT'] },
+        '00080008': { value: ['ORIGINAL', 'PRIMARY', 'AXIAL'] },
         '00200037': { value: ['1', '0', '0', '0', '1', '0'] },
         '00200032': { value: ['0', '0', '0'] },
       };

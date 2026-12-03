@@ -183,6 +183,10 @@ const recordingContext = (canvas: HTMLCanvasElement) => {
 const SIZE_64 = { '00280010': ['64'], '00280011': ['64'] };
 const CALIBRATED = {
   ...SIZE_64,
+  // A synthetic single-frame CT cross-sectional image (Issue #80 F1).
+  '00080016': ['1.2.840.10008.5.1.4.1.1.2'],
+  '00080060': ['CT'],
+  '00080008': ['ORIGINAL', 'PRIMARY', 'AXIAL'],
   '00200037': ['1', '0', '0', '0', '1', '0'],
   '00200032': ['0', '0', '0'],
   '00280030': ['0.5', '0.5'],
