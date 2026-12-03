@@ -65,7 +65,7 @@ acceptance of DICOM measurement calibration on
 | D2 | `geometry` | `mm · magnification-corrected`; the GEOMETRY limitation and its description | Auto |
 | D3 | `fiducial` | `mm · fiducial-calibrated`; the FIDUCIAL limitation and its description | Auto |
 | D4 | `scannedFilm`, `scannedMedia` | `mm on scanned film` / `mm on scanned media`; the scanned limitation | Auto |
-| D5 | A physician reads every limitation text. | It is clear and suggests no diagnosis. | Owner |
+| D5 | A physician reads every limitation text. | It is clear and suggests no diagnosis. | Physician (deferred; see L) |
 
 ## E. Fail closed: no mm anywhere
 
@@ -79,7 +79,7 @@ canvas, the toolbar, the dialog or in Copy.
 | E3 | Unknown provenance: `unknownSopClass`, `noSopClass`, `noModality`, `scPlane` | unknown provenance | Auto |
 | E4 | Contradictory or incomplete calibration: `contradictory`, `geometryNoDescription`, `descriptionNoType` | contradictory, incomplete calibration | Auto |
 | E5 | Mixed calibration: `mixedTiny` and the other mixed scenarios | mixed calibration | Auto |
-| E6 | A physician reads every unavailable reason. | It is understandable and suggests no diagnosis. | Owner |
+| E6 | A physician reads every unavailable reason. | It is understandable and suggests no diagnosis. | Physician (deferred; see L) |
 
 ## F. Viewing and navigation (invariance)
 
@@ -128,9 +128,16 @@ canvas, the toolbar, the dialog or in Copy.
 
 | Item | Value |
 |---|---|
-| Tester / role | |
-| Date | |
-| Build SHA | |
-| Browser / OS / DPRs | |
-| Owner rows (B6, D5, E6, F4, G4, I4) | |
-| Result | ACCEPT / ACCEPT WITH NOTES / REJECT |
+| Tester / role | Owner, guided by the independent reviewer (manual rows); CDP harness (Auto rows) |
+| Date | 2026-12-03 (manual results recorded) |
+| Build SHA | Production code of `1944c35` |
+| Browser / OS / DPRs | Chrome 159, Windows 11, DPR 1 and 2 (real) |
+| Owner rows (B6, D5, E6, F4, G4, I4) | B6, F4, G4, I4: PASS. D5, E6: NOT TESTED (physician review pending) |
+| Result | Technical acceptance: 37 of 39 PASS, 0 FAIL, 2 NOT TESTED (D5, E6). Details in `REPORT-80.3.md`. |
+
+## L. Pending before clinical use
+
+D5 and E6 need a physician and are deferred to a separate physician wording
+review, using `PHYSICIAN-REVIEW-80.3.md`. They stay NOT TESTED until a
+physician performs that review. **The review is required before clinical
+use.**

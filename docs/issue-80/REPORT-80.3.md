@@ -4,13 +4,16 @@ Branch `fix/80-dicom-measurement-calibration`. The production code is that
 of `1944c35` (F1–F5 and F1.1, accepted in independent review). Phase 80.3
 changes no production code: it adds the checklist
 (`ACCEPTANCE-80.3.md`), headed support in the browser harness, and this
-report. Only synthetic data was used. There was no PR, merge or deployment.
+report. Only synthetic data was used. There was no merge or deployment.
 
 **Status:**
 - **Automated headed acceptance: complete.** It found no safety regression.
-- **Owner acceptance: pending.** Six owner criteria are NOT TESTED; §4 is the
-  guide for them.
-- **Sign-off: not given.**
+- **Manual technical acceptance: complete.** The owner performed B6, F4, G4
+  and I4 by hand, guided by the independent reviewer; all four are PASS.
+- **Technical acceptance: 37 of 39 criteria PASS, 0 FAIL, 2 NOT TESTED**
+  (D5 and E6).
+- **Physician wording review (D5, E6): pending.** It is deferred to a
+  separate review and is **required before clinical use** (§5).
 
 ## 1. How the acceptance was run
 
@@ -75,7 +78,9 @@ another window had the foreground. This is not an app defect:
 ## 2. Acceptance criteria
 
 The IDs are those of `ACCEPTANCE-80.3.md`. An **Owner** row is PASS only
-when the owner has performed it; none has been yet.
+when the owner has performed it. B6, F4, G4 and I4 were performed by the
+owner, guided by the independent reviewer, and are recorded here as the
+owner reported them. D5 and E6 need a physician and have not been performed.
 
 ### B. Measurement correctness
 
@@ -86,7 +91,7 @@ when the owner has performed it; none has been yet.
 | B3 | Canvas = dialog = Copy, and the toolbar agrees | **PASS** | The dialog value equals both the independent value and the canvas; Copy equals the independent value, calibration and limitation. In every verified run, the toolbar shows the expected calibration. |
 | B4 | The same image-pixel geometry gives the same value at DPR 1 and 2 | **PASS** | `fixed-geometry`: a Ruler from image (90, 60) to (170, 110). Same geometry at both DPRs (±0.05 px), and the same value, 56.65 mm. |
 | B5 | Every label paint is checked | **PASS** | 5051 visible label paints, each equal to the independent value of its geometry at that paint. |
-| B6 | Labels look legible and placed at DPR 1 and 2 | **NOT TESTED** | Owner (§4). |
+| B6 | Labels look legible and placed at DPR 1 and 2 | **PASS** | Owner, by hand: public viewer at DPR 1, public viewer at DPR 2, private viewer at DPR 2. |
 
 ### C. Supported cross-sectional images
 
@@ -105,14 +110,14 @@ when the owner has performed it; none has been yet.
 | D2 | `geometry` | **PASS** | `13.5 mm (magnification-corrected)`; the GEOMETRY limitation and “SYNTHETIC MAGNIFICATION 1.11”. |
 | D3 | `fiducial` | **PASS** | `18.75 mm (fiducial-calibrated)`; the FIDUCIAL limitation and “SYNTHETIC BALL”. |
 | D4 | `scannedFilm`, `scannedMedia` | **PASS** | `22.5 mm (on scanned film)` / `(on scanned media)`, each with its limitation. |
-| D5 | A physician reads every limitation text | **NOT TESTED** | Owner (§4). |
+| D5 | A physician reads every limitation text | **NOT TESTED** | Deferred to the physician wording review (`PHYSICIAN-REVIEW-80.3.md`); required before clinical use. |
 
 ### E. Fail closed: no mm anywhere
 
 | ID | Criterion | Result | Evidence |
 | --- | --- | --- | --- |
 | E1–E5 | Missing, malformed, unknown, contradictory, incomplete and mixed calibration | **PASS** | In 32 unavailable runs: the toolbar shows "Measurement unavailable"; the dialog has the expected code, no value and no calibration badge; Copy is disabled and nothing is copied. Every visible paint is the policy's. Three Series dwv cannot display show no tools and no draw layer. |
-| E6 | A physician reads every unavailable reason | **NOT TESTED** | Owner (§4). |
+| E6 | A physician reads every unavailable reason | **NOT TESTED** | Deferred to the physician wording review (`PHYSICIAN-REVIEW-80.3.md`); required before clinical use. |
 
 ### F. Viewing and navigation (invariance)
 
@@ -121,7 +126,7 @@ when the owner has performed it; none has been yet.
 | F1 | Zoom, pan, fit, 1:1 | **PASS** | Each keeps the same image geometry (±0.05 px) and the same text, at DPR 1 and 2. |
 | F2 | Window resize | **PASS** | The real window was resized to a 1100 × 680 viewport and back. Same geometry and text, at DPR 1 and 2. |
 | F3 | Slice change and back | **PASS** | On another instance, the first slice's drawings are hidden; back on the first, they are shown. A Ruler drawn on the other slice is measured there. |
-| F4 | Zoom, pan and resize by hand, with no stale or un-guarded flash | **NOT TESTED** | Owner (§4). Automated: every visible paint during these steps is the policy's and equals the independent value. |
+| F4 | Zoom, pan and resize by hand, with no stale or un-guarded flash | **PASS** | Owner, by hand with a real mouse or touchpad. Automated: every visible paint during these steps is the policy's and equals the independent value. |
 
 ### G. Focus mode and real fullscreen
 
@@ -130,7 +135,7 @@ when the owner has performed it; none has been yet.
 | G1 | Focus mode enters real fullscreen | **PASS** (see note) | `request → granted → real:on` for `patient` and `privatePatient` at DPR 1 and 2. In the final run, `patient@2` was refused by the browser (window not in front; §1); it was granted in the re-run. |
 | G2 | The dialog is visible inside fullscreen, with the same value | **PASS** | The dialog is inside the fullscreen element and not covered; its value equals the independent value and the canvas. The same `patient@2` exception and re-run apply. |
 | G3 | Leaving fullscreen keeps the values | **PASS** | `focus-exit`: fullscreen left (`real:off`); same geometry and text. |
-| G4 | Real fullscreen with Esc and F11 by hand, and its look | **NOT TESTED** | Owner (§4). |
+| G4 | Real fullscreen with Esc and F11 by hand, and its look | **PASS** | Owner, by hand. |
 
 ### H. Editing
 
@@ -147,7 +152,7 @@ when the owner has performed it; none has been yet.
 | I1 | #70/#76: the review panel's vote | **PASS** | `privatePatient` (DPR 1 and 2) and `privateFailedFile`: one vote saved per run, with its precondition, and no vote request in any other run. |
 | I2 | Keys while the dialog is open | **PASS** | Delete, Backspace, Ctrl+Z and Ctrl+↑/↓ changed no drawing and no slice; the dialog stayed open. |
 | I3 | #77: no browser prompt | **PASS** | 0 prompts in all 52 displayed runs. |
-| I4 | Typing a note by hand | **NOT TESTED** | Owner (§4). |
+| I4 | Typing a note by hand | **PASS** | Owner, by hand with a real keyboard. |
 
 ### J. Series switching and loading
 
@@ -157,11 +162,12 @@ when the owner has performed it; none has been yet.
 | J2 | No tools while files are in flight | **PASS** | `privateDrawPending`: with the first file loaded and its image shown, the Ruler was disabled; no draw layer, no drawing and no calibration. The tools came only after every file completed. |
 | J3 | A failed or incomplete load is unavailable | **PASS** | `privateFailedFile`, `privateMixed` and `privateMixedPresence` are unavailable, never a partial volume. |
 
-**Totals:**
-- 33 criteria are PASS: B1–B5, C1–C4, D1–D4, E1–E5, F1–F3, G1–G3, H1–H3,
-  I1–I3, J1–J3.
+**Totals: 37 of 39 PASS, 0 FAIL, 2 NOT TESTED.**
+- 33 automated criteria are PASS: B1–B5, C1–C4, D1–D4, E1–E5, F1–F3,
+  G1–G3, H1–H3, I1–I3, J1–J3.
+- 4 owner criteria are PASS: B6, F4, G4, I4.
 - 0 are FAIL.
-- 6 are NOT TESTED, all owner checks: B6, D5, E6, F4, G4, I4.
+- 2 are NOT TESTED: D5 and E6, the physician wording review.
 
 ## 3. Observations and limitations
 
@@ -221,16 +227,25 @@ limitation and unavailable-reason text. They were extracted verbatim from
 the production policy, each with the synthetic scenario that shows it, and
 empty columns for the physician. Nothing in it is pre-filled.
 
-**Manual acceptance.** The owner's manual checks are being guided by the
-independent reviewer. They are recorded here only from the owner's actual
-results. Until then, B6, D5, E6, F4, G4 and I4 remain NOT TESTED.
+**Manual acceptance.** The independent reviewer guided the owner through
+the manual checks. The owner reported B6 (public DPR 1, public DPR 2,
+private DPR 2), F4, G4 and I4 as PASS, and they are recorded in §2 as
+reported. D5 and E6 remain NOT TESTED.
 
 ## 5. Sign-off
 
 | Item | Value |
 | --- | --- |
-| Automated headed acceptance | Complete. 33 PASS, 0 FAIL. |
-| Owner criteria | B6, D5, E6, F4, G4, I4: NOT TESTED |
+| Automated headed acceptance | Complete. 33 PASS, 0 FAIL. The original results are kept as recorded (§1). |
+| Manual technical acceptance | B6, F4, G4, I4: PASS, performed by the owner, guided by the independent reviewer. |
+| Technical acceptance | **37 of 39 PASS, 0 FAIL, 2 NOT TESTED (D5, E6).** |
+| Physician wording review | D5, E6: **NOT TESTED. Pending, required before clinical use.** |
 | Safety regression | None found |
-| Owner sign-off | **Pending.** Awaiting the owner's checks and final review. |
-| Issue #80 | Remains open. No PR, merge or deployment. |
+| Issue #80 | Remains open. A PR to `main` is created for review; no merge or deployment. |
+
+### Follow-ups
+
+| Follow-up | Status |
+| --- | --- |
+| **Physician wording review (D5, E6).** A physician reviews every limitation and unavailable-reason text in `PHYSICIAN-REVIEW-80.3.md` and signs it. | **Pending. Required before clinical use.** Not part of the technical completion of #80. |
+| **Drawings outside the image bounds** (§3): decide whether they are measured, refused or flagged. | Follow-up improvement, not part of #80. |
