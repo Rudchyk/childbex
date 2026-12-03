@@ -1,4 +1,4 @@
-# Issue #80 — Phase 80.2 browser verification
+# Issue #80 — Phase 80.2 / 80.2.1 browser verification
 
 Real dwv 0.35.1 in the **production build** of ChildBEx (no injected guard,
 no patched dwv), driven in headless Chrome over the DevTools protocol.
@@ -9,11 +9,12 @@ are blocked (and recorded).
 | File | Role |
 | --- | --- |
 | `manifest.mjs` | The complete scenario manifest: fixture, expected policy outcome (from DICOM PS3.3 and the approved policy), required steps, DPRs. |
-| `make-dicom.mjs` | Synthetic single-Series generator (spacing, provenance, frames, plane, Instance Number); every image barcoded with its index. |
+| `make-dicom.mjs` | Synthetic single-Series generator (spacing, provenance, SOP Class, Modality, Image Type, frames, plane, Instance Number); every image barcoded with its index. |
 | `serve.mjs` | Static server for the build and a stateful mock API (one Series, votes as the backend rules them, per-file delays and failures, request trace). |
 | `cdp.mjs` | Minimal CDP driver; a synthetic signed-in reviewer for the private viewer. |
-| `run.mjs` | The driver: records, per run, everything painted on draw layers (whole history, with visibility), drawings' geometry in image pixels, the image on screen (barcode), toolbar, dialog, Copy, requests. Asserts nothing. |
+| `run.mjs` | The driver: records, per run, everything painted on draw layers (whole history, with visibility), every Ruler / Rectangle label Konva paints with its geometry at that paint, drawings' geometry in image pixels, the image on screen (barcode), toolbar changes and file completions (page time), dialog, Copy, requests. Asserts nothing. |
 | `check.mjs` | The checks, from the manifest and the drawings' own geometry (oracle: image pixels × the fixture's spacing). No XFAIL; a missing run, step or record fails. |
+| `summarize.mjs` | The sanitized per-run summary (`summary.json`) of a run and its check report. |
 | `orphans.mjs` | Diagnostic only (reads dwv through React internals; not an acceptance check): drawings left without an annotation after slice changes. |
 
 ## Reproduce
@@ -26,6 +27,7 @@ mkdir -p <out>/dicom
 node docs/issue-80/verify/serve.mjs dist/apps/gui 4380 <out>/dicom &
 node docs/issue-80/verify/run.mjs http://localhost:4380 <out> 9500
 node docs/issue-80/verify/check.mjs <out>/results.json <out>/report.json
+node docs/issue-80/verify/summarize.mjs <out>/results.json <out>/report.json <out>/summary.json
 node docs/issue-80/verify/orphans.mjs http://localhost:4380 <out> 9600
 ```
 
@@ -44,5 +46,20 @@ Notes on the manifest:
   the admissible instances; everywhere else exactly one.
 - No step clicks the viewport for focus: dwv takes keys on the window, and a
   click with a draw tool starts a drawing that then keeps the arrow keys.
-The results of the run reported in `../REPORT-80.2.md` are summarised in
-`../results/80.2/`.
+- Phase 80.2.1: every visible label paint is checked numerically against
+  the oracle of its geometry at that paint; pending is checked against the
+  completion of every requested file (private viewer); Copy is checked for
+  the Ruler and the Rectangle of every scenario, with the calibration's
+  limitation; `guardFailure` breaks a label node on the real page to show
+  the production guard conceals its layer.
+- Focus mode runs with an **emulated** Fullscreen API (headless Chrome
+  refuses the real one): it checks the viewer's behaviour, not a real
+  headed fullscreen, which needs a manual acceptance.
+- A page holds one viewer (the production UI has no multi-viewer page):
+  in the browser, isolation is shown only for successive Series in one
+  page (`successive`: nothing of the first Series' calibration reaches the
+  second); two viewers at once are covered by the Jest integration test
+  (real Konva layers, the production guard, fake dwv apps).
+
+Results: Phase 80.2 in `../results/80.2/` (`../REPORT-80.2.md`), Phase
+80.2.1 in `../results/80.2.1/` (`../REPORT-80.2.1.md`).

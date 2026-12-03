@@ -18,7 +18,21 @@ const SC = '1.2.840.10008.5.1.4.1.1.7'; // Secondary Capture Image Storage
 const projection = (extra, n = 1) => S(n, () => ({ modality: 'DX', sopClass: DX, noPlane: true, ...extra }));
 const scanned = (extra) => S(1, () => ({ modality: 'OT', sopClass: SC, noPlane: true, ...extra }));
 
-const verified = (basis, rs, cs, toolbar, qualifier = '') => ({
+/**
+ * What Copy must keep with a value, by basis (Phase 80.2.1 F4): the
+ * calibration label and its limitation (the approved presentation; the
+ * images' calibration description is appended for GEOMETRY / FIDUCIAL).
+ */
+const COPY = {
+  patient: ['Calibrated (Pixel Spacing)', ''],
+  detector: ['At detector plane, not corrected for magnification', 'At the detector plane: not corrected for geometric magnification, not a size in the patient.'],
+  geometry: ['Magnification-corrected (GEOMETRY)', 'Valid only for objects close to the central ray at the assumed depth in the patient.'],
+  fiducial: ['Calibrated against a fiducial (FIDUCIAL)', 'Valid only for objects close to the central ray at the depth of the fiducial.'],
+  scannedFilm: ['On scanned film (Nominal Scanned Pixel Spacing)', 'A size on the scanned film, not in the patient.'],
+  scannedMedia: ['On scanned media (Nominal Scanned Pixel Spacing)', 'A size on the scanned medium (not stated to be film), not in the patient.'],
+  pixel: ['Not calibrated (image pixels)', 'Image pixels, not millimetres.'],
+};
+const verified = (basis, rs, cs, toolbar, qualifier = '', description) => ({
   status: 'verified',
   basis,
   rs,
@@ -26,7 +40,11 @@ const verified = (basis, rs, cs, toolbar, qualifier = '') => ({
   unit: rs === null ? { length: 'px', area: 'px²' } : { length: 'mm', area: 'cm²' },
   qualifier,
   toolbar,
+  copyLabel: COPY[basis][0],
+  copyLimitation: [COPY[basis][1], description ? `Calibration description in the images: “${description}”.` : ''].filter(Boolean).join(' '),
 });
+const MR = '1.2.840.10008.5.1.4.1.1.4'; // MR Image Storage
+const UNKNOWN_SOP = '1.2.826.0.1.3680043.10.9999.80.99'; // a synthetic SOP Class no standard defines
 const unavailable = (...codes) => ({ status: 'unavailable', codes });
 
 /** The interactions every "full" scenario performs (check.mjs requires each). */
@@ -53,7 +71,7 @@ export const FULL_STEPS = [
   'focus-dialog',
 ];
 /** The interactions of every other scenario. */
-export const BASIC_STEPS = ['draw-ruler', 'draw-rectangle', 'dialog-ruler', 'copy-ruler', 'dialog-rectangle'];
+export const BASIC_STEPS = ['draw-ruler', 'draw-rectangle', 'dialog-ruler', 'copy-ruler', 'dialog-rectangle', 'copy-rectangle'];
 
 export const SCENARIOS = [
   // ---- public viewer (/dwv, local import) --------------------------------
@@ -74,13 +92,44 @@ export const SCENARIOS = [
   },
   {
     name: 'geometry', viewer: 'public', steps: BASIC_STEPS,
-    slices: projection({ imager: '0.2\\0.2', ps: '0.18\\0.18', calibrationType: 'GEOMETRY' }),
-    expect: verified('geometry', 0.18, 0.18, 'mm · magnification-corrected', ' (magnification-corrected)'),
+    // PS3.3 Table 10-10: the Calibration Type requires its description (Type 1C).
+    slices: projection({ imager: '0.2\\0.2', ps: '0.18\\0.18', calibrationType: 'GEOMETRY', calibrationDescription: 'SYNTHETIC MAGNIFICATION 1.11' }),
+    expect: verified('geometry', 0.18, 0.18, 'mm · magnification-corrected', ' (magnification-corrected)', 'SYNTHETIC MAGNIFICATION 1.11'),
   },
   {
     name: 'fiducial', viewer: 'public', steps: BASIC_STEPS,
     slices: projection({ imager: '0.2\\0.2', ps: '0.25\\0.25', calibrationType: 'FIDUCIAL', calibrationDescription: 'SYNTHETIC BALL' }),
-    expect: verified('fiducial', 0.25, 0.25, 'mm · fiducial-calibrated', ' (fiducial-calibrated)'),
+    expect: verified('fiducial', 0.25, 0.25, 'mm · fiducial-calibrated', ' (fiducial-calibrated)', 'SYNTHETIC BALL'),
+  },
+  // ---- Phase 80.2.1 F1: a size in the patient only for supported cross-sectional images
+  {
+    name: 'mrPatient', viewer: 'public', steps: BASIC_STEPS,
+    slices: S(3, () => ({ sopClass: MR, modality: 'MR', imageType: 'ORIGINAL\\PRIMARY\\M\\ND', ps: '0.8\\0.5' })),
+    expect: verified('patient', 0.8, 0.5, 'mm · 0.8 × 0.5 mm/px'),
+  },
+  { name: 'unknownSopClass', viewer: 'public', steps: BASIC_STEPS, slices: S(3, () => ({ sopClass: UNKNOWN_SOP, ps: '0.8\\0.5' })), expect: unavailable('unknownProvenance') },
+  { name: 'noSopClass', viewer: 'public', steps: BASIC_STEPS, slices: S(3, () => ({ sopClass: null, ps: '0.8\\0.5' })), expect: unavailable('unknownProvenance') },
+  { name: 'noModality', viewer: 'public', steps: BASIC_STEPS, slices: S(3, () => ({ modality: null, ps: '0.8\\0.5' })), expect: unavailable('unknownProvenance') },
+  // Secondary Capture with a full image plane (Image Position / Orientation) and Pixel Spacing.
+  { name: 'scPlane', viewer: 'public', steps: BASIC_STEPS, slices: S(3, () => ({ sopClass: SC, modality: 'OT', imageType: 'DERIVED\\SECONDARY', ps: '0.8\\0.5' })), expect: unavailable('unknownProvenance') },
+  { name: 'ctLocalizer', viewer: 'public', steps: BASIC_STEPS, slices: S(3, () => ({ imageType: 'ORIGINAL\\PRIMARY\\LOCALIZER', ps: '0.8\\0.5' })), expect: unavailable('localizer') },
+  { name: 'ctNoImageType', viewer: 'public', steps: BASIC_STEPS, slices: S(3, () => ({ imageType: null, ps: '0.8\\0.5' })), expect: unavailable('unsupportedImageType') },
+  // ---- F4: incomplete calibration provenance (PS3.3 Table 10-10)
+  { name: 'geometryNoDescription', viewer: 'public', steps: BASIC_STEPS, slices: projection({ imager: '0.2\\0.2', ps: '0.18\\0.18', calibrationType: 'GEOMETRY' }), expect: unavailable('incompleteCalibration') },
+  { name: 'descriptionNoType', viewer: 'public', steps: BASIC_STEPS, slices: S(3, () => ({ ps: '0.8\\0.5', calibrationDescription: 'SYNTHETIC' })), expect: unavailable('incompleteCalibration') },
+  // ---- F3: tiny spacings, compared relatively (no absolute floor)
+  {
+    name: 'tinyPatient', viewer: 'public', steps: BASIC_STEPS,
+    slices: S(3, () => ({ ps: '1e-4\\1e-4' })),
+    expect: verified('patient', 1e-4, 1e-4, 'mm · 0.0001 × 0.0001 mm/px'),
+  },
+  { name: 'mixedTiny', viewer: 'public', steps: BASIC_STEPS, slices: [{ ps: '1e-4\\1e-4' }, { ps: '1e-5\\1e-5' }, { ps: '1e-4\\1e-4' }], expect: unavailable('mixedCalibration') },
+  // ---- F2: the production guard fails closed on the real page (a label
+  // whose text cannot be set hides its layer; a fully guarded paint shows it again)
+  {
+    name: 'guardFailure', viewer: 'public', steps: [...BASIC_STEPS, 'guard-break', 'guard-recover'],
+    slices: CT_PS('0.8\\0.5'),
+    expect: verified('patient', 0.8, 0.5, 'mm · 0.8 × 0.5 mm/px'),
   },
   {
     name: 'scannedFilm', viewer: 'public', steps: BASIC_STEPS,
@@ -104,7 +153,8 @@ export const SCENARIOS = [
   { name: 'projectionStack', viewer: 'public', steps: BASIC_STEPS, slices: projection({ imager: '0.2\\0.3' }, 2), expectInstance: [1, 2], expect: unavailable('incompleteLoad') },
   { name: 'projectionPsOnly', viewer: 'public', steps: BASIC_STEPS, slices: projection({ ps: '0.2\\0.2' }), expect: unavailable('unknownProvenance') },
   { name: 'noPlanePs', viewer: 'public', steps: BASIC_STEPS, slices: S(1, () => ({ ps: '0.5\\0.5', noPlane: true })), expect: unavailable('unknownProvenance') },
-  { name: 'contradictory', viewer: 'public', steps: BASIC_STEPS, slices: projection({ imager: '0.2\\0.2', ps: '0.2\\0.2', calibrationType: 'GEOMETRY' }), expect: unavailable('contradictoryCalibration') },
+  // A complete GEOMETRY statement (with its Type 1C description) on uncorrected spacing.
+  { name: 'contradictory', viewer: 'public', steps: BASIC_STEPS, slices: projection({ imager: '0.2\\0.2', ps: '0.2\\0.2', calibrationType: 'GEOMETRY', calibrationDescription: 'SYNTHETIC' }), expect: unavailable('contradictoryCalibration') },
   { name: 'unknownCalibrationType', viewer: 'public', steps: BASIC_STEPS, slices: projection({ imager: '0.2\\0.2', ps: '0.18\\0.18', calibrationType: 'SOMETHING' }), expect: unavailable('unknownProvenance') },
   { name: 'psZero', viewer: 'public', steps: BASIC_STEPS, notDisplayed: true, slices: CT_PS('0\\0.5'), expect: unavailable('invalidSpacing') },
   { name: 'psNegative', viewer: 'public', steps: BASIC_STEPS, slices: CT_PS('-0.8\\0.5'), expect: unavailable('invalidSpacing') },
@@ -146,6 +196,16 @@ export const SCENARIOS = [
     delays: [1500, 1000, 200],
     // The viewer shows the image that arrives first.
     expectInstance: 3,
+    expect: verified('patient', 0.8, 0.5, 'mm · 0.8 × 0.5 mm/px'),
+  },
+  {
+    // F5: a drawing made while two requested files are still in flight (the
+    // first image is shown, tools enabled): unavailable ("pending") on every
+    // surface until every file has completed, then the verified value.
+    name: 'privateDrawPending', viewer: 'private', steps: [...BASIC_STEPS, 'pending', 'draw-pending'],
+    slices: CT_PS('0.8\\0.5'),
+    delays: [0, 6000, 6000],
+    expectInstance: 1,
     expect: verified('patient', 0.8, 0.5, 'mm · 0.8 × 0.5 mm/px'),
   },
   {

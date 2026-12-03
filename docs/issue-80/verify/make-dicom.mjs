@@ -6,7 +6,11 @@
 //   spec: { root: '80.N', slices: [ slice, ... ] }, every field optional:
 //     instance: number | null (null omits Instance Number; repeat to duplicate)
 //     ps, imager, nominal: raw DS strings ('0.8\\0.5'); aspect: raw IS string
-//     modality ('CT'), sopClass (CT Image Storage), conversionType ('DF', …)
+//     modality ('CT'), sopClass (CT Image Storage), conversionType ('DF', …);
+//       null omits the data set's Modality / SOP Class UID (the file meta
+//       keeps a Media Storage SOP Class: CT)
+//     imageType: raw CS string (default ORIGINAL\PRIMARY\AXIAL for CT
+//       Image Storage, none otherwise); null omits it
 //     calibrationType ('GEOMETRY', …), calibrationDescription
 //     frames: Number of Frames (> 1 repeats the pixel data per frame)
 //     noPlane: true omits Image Position / Orientation (Patient)
@@ -47,10 +51,11 @@ const opt = (value, make) => (value === undefined ? [] : [make(value)]);
 
 spec.slices.forEach((s, index) => {
   const sop = `${ROOT}.3.${index + 1}`;
-  const sopClass = s.sopClass ?? CT;
+  const sopClass = s.sopClass === undefined ? CT : s.sopClass;
+  const imageType = s.imageType === undefined ? (sopClass === CT ? 'ORIGINAL\\PRIMARY\\AXIAL' : undefined) : s.imageType;
   const meta = Buffer.concat([
     element(0x0002, 0x0001, 'OB', Buffer.from([0, 1])),
-    text(0x0002, 0x0002, 'UI', sopClass),
+    text(0x0002, 0x0002, 'UI', sopClass ?? CT),
     text(0x0002, 0x0003, 'UI', sop),
     text(0x0002, 0x0010, 'UI', EXPLICIT_LE),
     text(0x0002, 0x0012, 'UI', `${ROOT}.0`),
@@ -71,9 +76,10 @@ spec.slices.forEach((s, index) => {
   const pixels = Buffer.concat(Array.from({ length: frames }, () => frame));
   const instance = s.instance === undefined ? index + 1 : s.instance;
   const data = Buffer.concat([
-    text(0x0008, 0x0016, 'UI', sopClass),
+    ...(imageType ? [text(0x0008, 0x0008, 'CS', imageType)] : []),
+    ...(sopClass !== null ? [text(0x0008, 0x0016, 'UI', sopClass)] : []),
     text(0x0008, 0x0018, 'UI', sop),
-    text(0x0008, 0x0060, 'CS', s.modality ?? 'CT'),
+    ...(s.modality !== null ? [text(0x0008, 0x0060, 'CS', s.modality ?? 'CT')] : []),
     ...opt(s.conversionType, (v) => text(0x0008, 0x0064, 'CS', v)),
     text(0x0010, 0x0010, 'PN', 'SYNTHETIC^PHANTOM'),
     text(0x0010, 0x0020, 'LO', 'SYNTH-0080'),

@@ -5,8 +5,13 @@
 // the canvas was visible then, the whole history, never cleared), each
 // drawing's geometry in image pixels (Konva, the public `window.Konva`), the
 // image on screen (its barcode), the toolbar, the Measurement dialog, what
-// Copy wrote, the requests made. It asserts nothing: check.mjs does, from
-// the manifest. No React internals are read.
+// Copy wrote, the requests made. Phase 80.2.1: also every Ruler / Rectangle
+// label Konva paints with its geometry at that paint (a wrapper of Konva's
+// Layer#drawScene that only reads), when each requested file completed (XHR
+// loadend) and every toolbar change, all in page time. It asserts nothing:
+// check.mjs does, from the manifest. No React internals are read. The
+// Fullscreen API is emulated (headless Chrome refuses it): focus-mode checks
+// are of the viewer's behaviour, not a real headed fullscreen acceptance.
 // Usage: node run.mjs <baseUrl> <outDir> <cdpPort> [scenario@dpr,...]
 //   baseUrl: serve.mjs, started on <outDir>/dicom as its fixtures root.
 import { execFileSync } from 'node:child_process';
@@ -44,7 +49,76 @@ const INSTRUMENT = `
   window.__phase = 'init';
   const content = new WeakMap();
   const layerOf = (canvas) => canvas && canvas.closest && canvas.closest('.drawLayer');
-  const visible = (canvas) => getComputedStyle(canvas).visibility === 'visible' && canvas.isConnected;
+  // Shown: connected, not hidden by the viewer's CSS (visibility) nor by
+  // Konva's own layer visibility (display: none on the layer's canvas).
+  const visible = (canvas) => canvas.isConnected && getComputedStyle(canvas).visibility === 'visible' && getComputedStyle(canvas).display !== 'none';
+  // Phase 80.2.1 F5: when each requested file actually completed (XHR
+  // loadend, page time), and every change of the toolbar's calibration
+  // (MutationObserver), so pending is checked against real completion.
+  window.__files = [];
+  const open = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    if (/\\/file(?:$|[?#])/.test(String(url))) {
+      this.addEventListener('loadend', () => window.__files.push({ t: performance.now(), status: this.status }));
+    }
+    return open.call(this, method, url, ...rest);
+  };
+  window.__toolbar = [];
+  const readToolbar = () => {
+    const c = document.querySelector('[data-testid="length-calibration"]');
+    const now = c ? { status: c.dataset.status ?? null, text: c.textContent } : { status: null, text: null };
+    const last = window.__toolbar[window.__toolbar.length - 1];
+    if (!last || last.status !== now.status || last.text !== now.text) {
+      window.__toolbar.push({ t: performance.now(), filesDone: window.__files.length, ...now });
+    }
+  };
+  new MutationObserver(readToolbar).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-status'] });
+  // Every Ruler / Rectangle label Konva paints on a draw layer, with its
+  // drawing's geometry in image pixels at that moment (recorded after the
+  // layer's paint, so after the viewer's guard ran in beforeDraw): the
+  // numerical check of every label actually painted.
+  window.__labels = [];
+  const hookKonva = (K) => {
+    if (!K || !K.Layer || K.__labelsHooked) return;
+    K.__labelsHooked = true;
+    const drawScene = K.Layer.prototype.drawScene;
+    K.Layer.prototype.drawScene = function (...args) {
+      const result = drawScene.apply(this, args);
+      try {
+        const canvas = this.getCanvas()._canvas;
+        if (layerOf(canvas)) {
+          const shown = visible(canvas) && this.isVisible();
+          const inverse = this.getAbsoluteTransform().copy().invert();
+          for (const t of this.find('.text')) {
+            const label = t.getParent();
+            const group = label && label.getParent();
+            const kind = group && { 'ruler-group': 'ruler', 'rectangle-group': 'rectangle' }[group.name()];
+            if (!kind || !t.isVisible()) continue;
+            const shape = group.findOne('.shape');
+            let a; let b;
+            if (shape.getClassName() === 'Line') { const p = shape.points(); a = { x: p[0], y: p[1] }; b = { x: p[2], y: p[3] }; }
+            else { a = { x: 0, y: 0 }; b = { x: shape.width(), y: shape.height() }; }
+            const m = inverse.copy().multiply(shape.getAbsoluteTransform());
+            window.__labels.push({ t: performance.now(), phase: window.__phase, kind, id: group.id(), text: t.text(), visible: shown,
+              committed: group.getParent() && group.getParent().name() === 'position-group', imgA: m.point(a), imgB: m.point(b) });
+          }
+        }
+      } catch (e) {
+        window.__labels.push({ error: String(e), phase: window.__phase });
+      }
+      return result;
+    };
+  };
+  // Konva puts itself on window first and registers Layer on that object
+  // later (Konva._injectGlobal, then _registerNode): hook when Layer comes.
+  let konva;
+  Object.defineProperty(window, 'Konva', { configurable: true, enumerable: true, get: () => konva, set: (value) => {
+    konva = value;
+    if (value && !value.Layer) {
+      let layer;
+      Object.defineProperty(value, 'Layer', { configurable: true, enumerable: true, get: () => layer, set: (cls) => { layer = cls; hookKonva(value); } });
+    } else hookKonva(value);
+  } });
   const fill = CanvasRenderingContext2D.prototype.fillText;
   CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
     const c = this.canvas;
@@ -123,6 +197,12 @@ const PAGE = `window.__v = {
       if (d[0] > 128) value |= 1 << bit;
     }
     return value;
+  },
+  /** The draw layer's guard state: its container mark, Konva visibility, canvas CSS. */
+  layerState() {
+    const st = this.stage(); const l = this.layer(); if (!st || !l) return null;
+    const c = l.getCanvas()._canvas; const cs = getComputedStyle(c);
+    return { guarded: st.container().getAttribute('data-measurement-labels'), konvaVisible: l.visible(), display: cs.display, visibility: cs.visibility };
   },
   toolbar() { const c = document.querySelector('[data-testid="length-calibration"]'); return c ? { text: c.textContent, status: c.dataset.status } : null; },
   dialog() {
@@ -229,15 +309,6 @@ for (const run of RUNS) {
       await fetch(`${base}/__series?dir=${sc.name}`);
       await fetch(`${base}/__files?delays=${(sc.delays ?? []).join(',')}&fail=${(sc.fail ?? []).join(',')}`);
       await b.send('Page.navigate', { url: `${base}${SERIES_ROUTE}` });
-      if (sc.steps.includes('pending')) {
-        // While the (delayed) files load: never a calibration claim.
-        const pendingSeen = [];
-        for (let i = 0; i < 30; i++) {
-          await sleep(100);
-          pendingSeen.push(await ev('__v.toolbar()'));
-        }
-        rec.steps.pending = { toolbars: pendingSeen };
-      }
     }
     if (sc.notDisplayed) {
       // dwv cannot show this Series: nothing to measure. What the page shows.
@@ -251,29 +322,64 @@ for (const run of RUNS) {
       await b.screenshot(`${sc.name}-not-displayed`);
       throw Object.assign(new Error('not displayed (expected)'), { expected: true });
     }
+    /** The id of a drawing of `kind` not among `known` (the one just drawn). */
+    const newId = async (kind, known = []) => (await ev(`__v.groups(${JSON.stringify(kind)}).map((g) => g.id())`)).find((id) => !known.includes(id));
+    const centre = async () => {
+      const vp = await rect('[data-testid="dicom-viewport"]');
+      return { x: Math.round(vp.left + vp.w * 0.5), y: Math.round(vp.top + vp.h * 0.5) };
+    };
+    if (sc.steps.includes('draw-pending')) {
+      // F5: try to draw while requested files are still in flight (the first
+      // file has completed and dwv shows its image). The viewer sets up its
+      // tools only after dwv's loadend (its settle step): what the page allows then.
+      await b.waitFor(`window.__files.length >= 1 && !!document.querySelector('[data-testid="dicom-viewport"] canvas')`, 30000);
+      await sleep(300);
+      await phase('draw-pending');
+      const state = () => b.evaluate(`({ filesDone: window.__files.length, t: performance.now(),
+        rulerDisabled: document.querySelector('[aria-label="Ruler (length)"]')?.disabled ?? null,
+        drawLayers: document.querySelectorAll('[data-testid="dicom-viewport"] .drawLayer').length,
+        drawings: (window.Konva?.stages ?? []).reduce((n, s) => n + s.find('.ruler-group').length + s.find('.rectangle-group').length, 0),
+        toolbar: document.querySelector('[data-testid="length-calibration"]')?.dataset.status ?? null })`);
+      const before = await state();
+      const p0 = await centre();
+      const ruler = await rect('button[aria-label="Ruler (length)"]');
+      if (ruler) await b.click(ruler);
+      await sleep(300);
+      await b.drag({ x: p0.x - 120, y: p0.y + 60 }, { x: p0.x - 40, y: p0.y + 100 });
+      await sleep(400);
+      rec.steps['draw-pending'] = { before, after: await state() };
+      await b.screenshot(`${key.replace('@', '-')}-draw-pending`);
+      await phase('pending-wait');
+    }
     await b.waitFor(LOADED, 30000);
-    // Every file the load asked for has been delivered (or failed) and settled.
-    await sleep(sc.delays ? Math.max(...sc.delays) + 800 : 1200);
+    const c = await centre();
+    const pendingShapes = [];
+    // Private viewer: every file the load asked for has completed (XHR
+    // loadend; check.mjs requires all of them), then settled. The public
+    // viewer reads local files (no request): settled after a pause.
+    if (sc.viewer === 'private') await b.waitFor(`window.__files.length >= ${sc.slices.length}`, 30000).catch(() => undefined);
+    await sleep(1200);
+    if (sc.steps.includes('pending')) {
+      rec.steps.pending = { files: await b.evaluate('window.__files'), toolbar: await b.evaluate('window.__toolbar') };
+    }
     await phase('loaded');
-    rec.loaded = await step('loaded');
+    rec.loaded = await step('loaded', pendingShapes);
 
     // ---- drawings -------------------------------------------------------
     await tool('Actual pixels 1:1');
-    const vp = await rect('[data-testid="dicom-viewport"]');
-    const c = { x: Math.round(vp.left + vp.w * 0.5), y: Math.round(vp.top + vp.h * 0.5) };
     await tool('Ruler (length)');
     await phase('draw-ruler');
     await b.drag(c, { x: c.x + 60, y: c.y + 45 });
     await sleep(500);
-    const rulerId = (await ev(`__v.shape('ruler', 0)`))?.id;
+    const rulerId = await newId('ruler', pendingShapes.map(([, id]) => id));
     await step('draw-ruler', [['ruler', rulerId]]);
     await tool('Area (rectangle)');
     await phase('draw-rectangle');
     await b.drag({ x: c.x - 150, y: c.y - 140 }, { x: c.x - 90, y: c.y - 90 });
     await sleep(500);
-    const rectId = (await ev(`__v.shape('rectangle', 0)`))?.id;
+    const rectId = await newId('rectangle');
     await step('draw-rectangle', [['ruler', rulerId], ['rectangle', rectId]]);
-    let both = [['ruler', rulerId], ['rectangle', rectId]];
+    let both = [['ruler', rulerId], ['rectangle', rectId], ...pendingShapes];
 
     // ---- dialogs and Copy ----------------------------------------------
     await phase('dialog-ruler');
@@ -287,6 +393,34 @@ for (const run of RUNS) {
     await copy('copy-rectangle');
     await escape();
 
+    if (sc.steps.includes('guard-break')) {
+      // F2 on the real page, with the production guard: the ruler's Konva
+      // text node stops taking any text (its setter is ignored and it reads
+      // back a stale value, as a broken node would). dwv's next repaint (a
+      // zoom) must conceal the layer; the stale text is never painted visibly.
+      await phase('guard-break');
+      const broke = await ev(`(() => {
+        const g = __v.groups('ruler').find((x) => x.id() === ${JSON.stringify(rulerId)});
+        const t = g && g.findOne('.text');
+        if (!t) return false;
+        window.__restoreText = () => { delete t.text; };
+        t.text = function (value) { return value === undefined ? 'STALE 99.99 mm' : this; };
+        return true;
+      })()`);
+      await tool('Zoom and pan');
+      await b.wheel(c, -200);
+      await sleep(700);
+      rec.steps['guard-break'] = { broke, layer: await ev('__v.layerState()') };
+      await step('guard-break');
+      await phase('guard-recover');
+      // The node takes text again: the next repaint (dwv, zoom) is fully
+      // guarded, so the layer is shown again with the policy's text.
+      await b.evaluate('window.__restoreText && window.__restoreText()');
+      await b.wheel(c, 200);
+      await sleep(700);
+      rec.steps['guard-recover'] = { layer: await ev('__v.layerState()') };
+      await step('guard-recover', both);
+    }
     if (sc.steps.includes('note-label')) {
       // A note in the label (the editor is single-line: one note line).
       await phase('note-label');
@@ -437,6 +571,9 @@ for (const run of RUNS) {
   try {
     rec.painted = await b.evaluate('window.__painted');
     rec.shown = await b.evaluate('window.__shown');
+    rec.labels = await b.evaluate('window.__labels');
+    rec.files = await b.evaluate('window.__files');
+    rec.toolbarLog = await b.evaluate('window.__toolbar');
     rec.console = b.consoleLog.slice(0, 50);
     if (sc.viewer === 'private') rec.trace = await (await fetch(`${base}/__trace`)).json();
   } catch (error) {

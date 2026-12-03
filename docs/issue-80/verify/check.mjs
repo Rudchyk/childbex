@@ -20,6 +20,8 @@ const KIND = { ruler: 'Length', rectangle: 'Area' };
 /** The text the policy must paint for a drawing (its first line). */
 const oracle = (expect, s) => {
   if (expect.status !== 'verified') return UNAVAILABLE;
+  // No geometry recorded: no value can be expected (the check then fails).
+  if (!s?.imgA || !s?.imgB) return null;
   const dx = s.imgB.x - s.imgA.x;
   const dy = s.imgB.y - s.imgA.y;
   const pixels = expect.rs === null;
@@ -64,7 +66,13 @@ for (const { scenario, dpr } of RUNS) {
   for (const name of required) check(key, `step recorded: ${name}`, !!rec.steps[name], 'missing');
 
   // After a second load, everything (its steps and the end) is the second Series'.
-  const expectFor = (phase) => (sc.second && (/^second-/.test(phase) || phase === 'end') ? sc.second.expect : sc.expect);
+  // A drawing made while requested files are in flight: pending (F5).
+  const PENDING = { status: 'unavailable', codes: ['pending'] };
+  const expectFor = (phase) =>
+    phase === 'draw-pending' ? PENDING : sc.second && (/^second-/.test(phase) || phase === 'end') ? sc.second.expect : sc.expect;
+  // While waiting for the load to complete: still pending, or (once every
+  // file completed and the volume verified) the verified value.
+  const pendingWait = (phase) => phase === 'pending-wait';
 
   // Toolbar: the volume's calibration, as the manifest states it.
   const tb = rec.steps.loaded?.toolbar;
@@ -103,6 +111,7 @@ for (const { scenario, dpr } of RUNS) {
     const shape = step.shapes?.[step.shapeId];
     const canvas = shape?.text ?? null;
     if (expect.status === 'verified') {
+      check(key, `${name}: dialog value = oracle (numeric)`, !!shape && d.value === oracle(expect, shape), { value: d.value, oracle: shape && oracle(expect, shape) });
       check(key, `${name}: dialog value = canvas`, !!shape && d.value === firstLine(canvas), { value: d.value, canvas });
       check(key, `${name}: dialog label = canvas`, !!shape && d.labelText === canvas, { label: d.labelText, canvas });
       check(key, `${name}: dialog basis`, d.basis === expect.basis, d.basis);
@@ -113,17 +122,20 @@ for (const { scenario, dpr } of RUNS) {
       check(key, `${name}: no calibration badge`, d.calibration === null, d.calibration);
       check(key, `${name}: Copy disabled`, d.copyDisabled === true, d.copyDisabled);
     }
-    if (name === 'focus-dialog') check(key, 'focus-dialog: inside the fullscreen element', d.inFullscreen === true, d.inFullscreen);
+    if (name === 'focus-dialog') check(key, 'focus-dialog (emulated fullscreen): inside the fullscreen element', d.inFullscreen === true, d.inFullscreen);
   }
+  // Copy: the oracle's value, the manifest's calibration label and its
+  // limitation (F4), for the Ruler and the Rectangle of every scenario.
   for (const [name, dialogName, kind] of [['copy-ruler', 'dialog-ruler', 'ruler'], ['copy-rectangle', 'dialog-rectangle', 'rectangle'], ['note-copy', 'note-label', 'ruler'], ['second-dialog', 'second-dialog', 'ruler']]) {
     if (!sc.steps.includes(name)) continue;
     const step = rec.steps[name];
-    const d = rec.steps[dialogName]?.dialog;
+    const dialogStep = rec.steps[dialogName];
+    const shape = dialogStep?.shapes?.[dialogStep?.shapeId];
     const expect = expectFor(name);
     if (expect.status === 'verified') {
-      const label = d?.calibration?.split('.')[0];
-      const want = `${KIND[kind]}: ${d?.value} — ${label}`;
-      check(key, `${name}: Copy = value — calibration`, step?.copied?.length === 1 && step.copied[0] === want, { copied: step?.copied, want });
+      const value = shape && oracle(expect, shape);
+      const want = `${KIND[kind]}: ${value} — ${expect.copyLabel}${expect.copyLimitation ? `. ${expect.copyLimitation}` : ''}`;
+      check(key, `${name}: Copy = oracle value — calibration. limitation`, !!shape && step?.copied?.length === 1 && step.copied[0] === want, { copied: step?.copied, want });
       check(key, `${name}: no note copied`, !(step?.copied ?? []).some((t) => /Lesion|Note/.test(t)), step?.copied);
     } else {
       check(key, `${name}: nothing copied`, (step?.copied ?? []).length === 0 && step?.copyDisabled === true, step);
@@ -138,9 +150,73 @@ for (const { scenario, dpr } of RUNS) {
   // Everything ever painted on a shown draw layer, and what a layer held when shown.
   const painted = rec.painted ?? [];
   check(key, 'paint history recorded (non-vacuous)', painted.length > 0, painted.length);
-  const bad = painted.filter((p) => p.visible && !allowedPaint(expectFor(p.phase), p.text));
+  const bad = painted.filter((p) => p.visible && !allowedPaint(expectFor(p.phase), p.text) && !(pendingWait(p.phase) && (allowedPaint(PENDING, p.text) || allowedPaint(sc.expect, p.text))));
   check(key, 'every visible paint is the policy’s', bad.length === 0, bad.slice(0, 10));
-  const badShown = (rec.shown ?? []).flatMap((s) => s.texts.filter((t) => !allowedPaint(expectFor(s.phase), t)).map((t) => ({ t, phase: s.phase })));
+  const badShown = (rec.shown ?? []).flatMap((s) => s.texts.filter((t) => !allowedPaint(expectFor(s.phase), t) && !(pendingWait(s.phase) && (allowedPaint(PENDING, t) || allowedPaint(sc.expect, t)))).map((t) => ({ t, phase: s.phase })));
+
+  // F5: every Ruler / Rectangle label Konva painted visibly, checked
+  // numerically against the oracle of its drawing's geometry at that paint
+  // (not only its format). A drawing still being drawn shows the preview.
+  const labels = rec.labels ?? [];
+  check(key, 'label recorder: no error', labels.every((l) => !l.error), labels.filter((l) => l.error).slice(0, 3));
+  const visibleLabels = labels.filter((l) => l.visible && !l.error);
+  const labelOk = (l) => {
+    const line = firstLine(l.text);
+    if (!noteLines(l.text).every((n) => n.startsWith('Note: '))) return false;
+    if (!l.committed && line === PREVIEW) return true;
+    const want = [expectFor(l.phase), ...(pendingWait(l.phase) ? [PENDING, sc.expect] : [])].map((e) => oracle(e, l));
+    return want.includes(line);
+  };
+  const badLabels = visibleLabels.filter((l) => !labelOk(l));
+  check(key, 'every visible label paint = oracle of its geometry (numeric)', badLabels.length === 0, badLabels.slice(0, 6).map((l) => ({ phase: l.phase, kind: l.kind, text: l.text, oracle: oracle(expectFor(l.phase), l), a: l.imgA, b: l.imgB })));
+  const committedVisible = visibleLabels.filter((l) => l.committed);
+  check(key, 'visible committed label paints checked (non-vacuous)', committedVisible.length >= 2, committedVisible.length);
+
+  // F5: pending against the actual completion of every requested file.
+  if (sc.viewer === 'private') {
+    const files = rec.files ?? [];
+    check(key, 'pending: every requested file completed (XHR loadend)', files.length === sc.slices.length, files.length);
+    const lastDone = Math.max(...files.map((f) => f.t));
+    const log = rec.toolbarLog ?? [];
+    const early = log.filter((e) => e.t < lastDone);
+    check(key, 'pending: no calibration claimed before every file completed', early.every((e) => e.status === null || e.status === 'pending' || e.status === 'unavailable') && early.every((e) => e.status !== 'verified'), early);
+    check(key, 'pending: verified only once every file completed', log.filter((e) => e.status === 'verified').every((e) => e.t >= lastDone && e.filesDone === sc.slices.length), log.filter((e) => e.status === 'verified').slice(0, 3));
+    const earlyLabels = visibleLabels.filter((l) => l.t < lastDone && l.committed);
+    check(key, 'pending: no measurement value painted before every file completed', earlyLabels.every((l) => firstLine(l.text) === UNAVAILABLE), earlyLabels.slice(0, 5));
+    if (sc.steps.includes('pending')) {
+      // The toolbar is set up only after dwv's loadend: while files are in
+      // flight it is absent (null), never a calibration.
+      const firstDone = Math.min(...files.map((f) => f.t));
+      check(key, 'pending: a real in-flight window (first file done ≥ 500 ms before the last)', lastDone - firstDone >= 500, { firstDone, lastDone });
+      check(key, 'pending: toolbar observed during that window, no calibration in it', early.length > 0 && early.every((e) => e.status === null || e.status === 'pending'), early);
+      if (sc.expect.status === 'verified') {
+        check(key, 'pending: never unavailable on the way to verified', !log.some((e) => e.status === 'unavailable'), log);
+        check(key, 'pending: verified at the end', log.at(-1)?.status === 'verified', log.at(-1));
+      }
+    }
+  }
+  if (sc.steps.includes('draw-pending')) {
+    // The viewer sets up its tools only after dwv's loadend: an attempt to
+    // draw while files are in flight creates nothing and shows no value.
+    const s = rec.steps['draw-pending'];
+    const n = sc.slices.length;
+    check(key, 'draw-pending: attempted while requested files were in flight (image shown)', s?.before?.filesDone >= 1 && s?.before?.filesDone < n && s?.after?.filesDone < n, { before: s?.before, after: s?.after, n });
+    check(key, 'draw-pending: drawing tools disabled while incomplete', s?.before?.rulerDisabled === true && s?.after?.rulerDisabled === true, s);
+    check(key, 'draw-pending: no drawing and no draw layer created', s?.after?.drawings === 0 && s?.after?.drawLayers === 0, s?.after);
+    check(key, 'draw-pending: no calibration shown while incomplete', [s?.before?.toolbar, s?.after?.toolbar].every((t) => t === null || t === 'pending'), s);
+    check(key, 'draw-pending: nothing painted on a draw layer while incomplete', !painted.some((p) => p.phase === 'draw-pending') && !labels.some((l) => l.phase === 'draw-pending'), null);
+  }
+
+  // F2 on the real page: a label the production guard cannot rewrite.
+  if (sc.steps.includes('guard-break')) {
+    const br = rec.steps['guard-break'];
+    check(key, 'guard-break: the label node was broken', br?.broke === true, br?.broke);
+    check(key, 'guard-break: layer concealed (mark removed, Konva hidden, canvas not displayed)', br?.layer?.guarded === null && br?.layer?.konvaVisible === false && br?.layer?.display === 'none', br?.layer);
+    check(key, 'guard-break: the stale text never painted visibly', !painted.some((p) => p.visible && /STALE/.test(p.text)) && !visibleLabels.some((l) => /STALE/.test(l.text)), null);
+    check(key, 'guard-break: the toolbar still verified (only the layer failed)', br?.toolbar?.status === 'verified', br?.toolbar);
+    const rc = rec.steps['guard-recover'];
+    check(key, 'guard-recover: shown again after a fully guarded paint', rc?.layer?.guarded === 'guarded' && rc?.layer?.konvaVisible === true && rc?.layer?.display !== 'none', rc?.layer);
+  }
   check(key, 'every layer shows only the policy’s text when first shown', badShown.length === 0, badShown.slice(0, 10));
   if (sc.expect.status === 'verified') {
     const ruler = Object.values(rec.steps['draw-ruler']?.shapes ?? {})[0];
@@ -179,7 +255,9 @@ for (const { scenario, dpr } of RUNS) {
   }
   if (sc.steps.includes('focus-mode')) {
     const f = rec.steps['focus-mode'];
-    check(key, 'focus-mode: viewer in focus mode, fullscreen requested', f?.state?.focus === 'true' && f.state.fs.includes('request'), f?.state);
+    // Headless Chrome refuses the Fullscreen API: run.mjs emulates a granted
+    // one. This checks the viewer's behaviour, not real headed fullscreen.
+    check(key, 'focus-mode (emulated fullscreen): viewer in focus mode, fullscreen requested', f?.state?.focus === 'true' && f.state.fs.includes('request'), f?.state);
   }
   check(key, 'no browser prompt (#77)', rec.final?.state?.prompts === 0, rec.final?.state?.prompts);
   check(key, 'every draw layer guarded at the end', (rec.final?.state?.guardedLayers ?? []).every((g) => g === 'guarded') && (rec.final?.state?.guardedLayers ?? []).length > 0, rec.final?.state?.guardedLayers);
@@ -199,10 +277,6 @@ for (const { scenario, dpr } of RUNS) {
     if (sc.steps.includes('vote')) {
       const v = rec.steps.vote;
       check(key, 'vote saved with its precondition (#70/#76)', v?.found && v.votesAfter === v.votesBefore + 1 && v.lastVote?.expected === true, v);
-    }
-    if (sc.steps.includes('pending')) {
-      const seen = rec.steps.pending?.toolbars ?? [];
-      check(key, 'pending: never verified before the load settles, never unavailable', seen.length > 0 && seen.every((t) => t === null || t.status === 'pending' || t.status === 'verified') && seen.some((t) => t === null || t.status === 'pending'), seen);
     }
   }
   const external = rec.requests.filter((r) => /^https?:\/\//.test(r.url) && !/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(r.url));
