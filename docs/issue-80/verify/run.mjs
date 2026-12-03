@@ -1,0 +1,453 @@
+// Issue #80 verification driver: the production build of ChildBEx (no
+// injected guard, no patched dwv), real dwv 0.35.1 in headless Chrome over
+// CDP, synthetic DICOM only. For each run of the manifest it records what
+// the page shows: every string painted on a draw-layer canvas (with whether
+// the canvas was visible then, the whole history, never cleared), each
+// drawing's geometry in image pixels (Konva, the public `window.Konva`), the
+// image on screen (its barcode), the toolbar, the Measurement dialog, what
+// Copy wrote, the requests made. It asserts nothing: check.mjs does, from
+// the manifest. No React internals are read.
+// Usage: node run.mjs <baseUrl> <outDir> <cdpPort> [scenario@dpr,...]
+//   baseUrl: serve.mjs, started on <outDir>/dicom as its fixtures root.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { FAKE_KEYCLOAK, importFiles, launch, LOADED, sleep } from './cdp.mjs';
+import { RUNS, SCENARIOS } from './manifest.mjs';
+
+const [base, outDir, portArg, onlyArg] = process.argv.slice(2);
+const HERE = import.meta.dirname;
+const FIXTURES = resolve(outDir, 'dicom');
+mkdirSync(FIXTURES, { recursive: true });
+const SERIES_ROUTE =
+  '/patients/11111111-1111-4111-8111-111111111111/studies/44444444-4444-4444-8444-444444444444/series/55555555-5555-4555-8555-555555555555';
+const only = onlyArg ? new Set(onlyArg.split(',')) : null;
+
+/** Generates a scenario's files; returns them in the order to import. */
+const fixture = (name, sc, idx) => {
+  const dir = resolve(FIXTURES, name);
+  execFileSync(process.execPath, [resolve(HERE, 'make-dicom.mjs'), dir, JSON.stringify({ root: `80.2.${idx + 1}`, slices: sc.slices })]);
+  const files = readdirSync(dir).sort().map((f) => resolve(dir, f));
+  if (sc.subset) return sc.subset.map((i) => files[i]);
+  if (sc.order) return sc.order.map((i) => files[i]);
+  return files;
+};
+
+// ---- page instrumentation (installed before the app's scripts) ------------
+// Test instrumentation only, in the page of the test browser: records text
+// painted on draw-layer canvases (dwv's "drawLayer" divs) and what each
+// canvas holds when the viewer shows it; spies on Copy and the prompt;
+// emulates a granted fullscreen (headless Chrome refuses the API).
+const INSTRUMENT = `
+  window.__painted = [];
+  window.__shown = [];
+  window.__phase = 'init';
+  const content = new WeakMap();
+  const layerOf = (canvas) => canvas && canvas.closest && canvas.closest('.drawLayer');
+  const visible = (canvas) => getComputedStyle(canvas).visibility === 'visible' && canvas.isConnected;
+  const fill = CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+    const c = this.canvas;
+    if (layerOf(c)) {
+      content.set(c, [...(content.get(c) ?? []), String(text)]);
+      window.__painted.push({ text: String(text), visible: visible(c), phase: window.__phase, t: Math.round(performance.now()) });
+    }
+    return fill.call(this, text, ...rest);
+  };
+  const clear = CanvasRenderingContext2D.prototype.clearRect;
+  CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+    if (layerOf(this.canvas)) content.set(this.canvas, []);
+    return clear.apply(this, args);
+  };
+  // A draw layer the viewer starts showing: what its canvas holds then.
+  new MutationObserver((records) => {
+    for (const r of records) {
+      const el = r.target;
+      if (el.classList?.contains('drawLayer') && el.getAttribute('data-measurement-labels') === 'guarded') {
+        for (const c of el.querySelectorAll('canvas')) window.__shown.push({ texts: [...(content.get(c) ?? [])], phase: window.__phase });
+      }
+    }
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-measurement-labels'] });
+  window.__prompts = 0;
+  window.prompt = () => { window.__prompts += 1; return null; };
+  window.__copied = [];
+  if (navigator.clipboard) {
+    const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+    navigator.clipboard.writeText = (text) => { window.__copied.push(text); return write(text).catch(() => undefined); };
+  }
+  window.__fsCalls = [];
+  let fsElement = null;
+  Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => true });
+  Object.defineProperty(Document.prototype, 'fullscreenElement', { get: () => fsElement });
+  Element.prototype.requestFullscreen = function () { window.__fsCalls.push('request'); fsElement = this; setTimeout(() => document.dispatchEvent(new Event('fullscreenchange'))); return Promise.resolve(); };
+  Document.prototype.exitFullscreen = function () { window.__fsCalls.push('exit'); fsElement = null; setTimeout(() => document.dispatchEvent(new Event('fullscreenchange'))); return Promise.resolve(); };
+`;
+
+// Reads the page (DOM and the public Konva global only).
+const PAGE = `window.__v = {
+  vp() { return document.querySelector('[data-testid="dicom-viewport"]'); },
+  stages() { const vp = this.vp(); return (window.Konva?.stages ?? []).filter((s) => vp && vp.contains(s.container()) && s.container().classList.contains('drawLayer')); },
+  stage() { const all = this.stages(); return all[all.length - 1]; },
+  layer() { return this.stage()?.getLayers()[0]; },
+  groups(kind) { return this.stage()?.find('.' + kind + '-group') ?? []; },
+  scale() { const st = this.stage(); const r = st.content.getBoundingClientRect(); return { r, sx: r.width / st.width(), sy: r.height / st.height() }; },
+  client(node, pt) { const { r, sx, sy } = this.scale(); const p = node.getAbsoluteTransform().point(pt); return { x: r.left + p.x * sx, y: r.top + p.y * sy }; },
+  /** A point of a node in the draw layer's own coordinates: image pixels. */
+  image(node, pt) { const t = this.layer().getAbsoluteTransform().copy().invert().multiply(node.getAbsoluteTransform()); const p = t.point(pt); return { x: p.x, y: p.y }; },
+  imageToClient(pt) { const { r, sx, sy } = this.scale(); const p = this.layer().getAbsoluteTransform().point(pt); return { x: r.left + p.x * sx, y: r.top + p.y * sy }; },
+  shape(kind, id) {
+    const g = this.groups(kind).find((x) => x.id() === id) ?? (typeof id === 'number' ? this.groups(kind)[id] : null);
+    if (!g) return null;
+    const shape = g.findOne('.shape'); const label = g.findOne('.label'); const text = g.findOne('.text');
+    let a; let b;
+    if (shape.getClassName() === 'Line') { const p = shape.points(); a = { x: p[0], y: p[1] }; b = { x: p[2], y: p[3] }; }
+    else { a = { x: 0, y: 0 }; b = { x: shape.width(), y: shape.height() }; }
+    const lr = label.getClientRect(); const { r, sx, sy } = this.scale();
+    const ticks = g.find((n) => /tick/i.test(n.name())).map((n) => n.isVisible());
+    return { id: g.id(), visible: g.isVisible(), text: text?.text() ?? null, imgA: this.image(shape, a), imgB: this.image(shape, b),
+      clientA: this.client(shape, a), clientB: this.client(shape, b),
+      label: { x: r.left + (lr.x + lr.width / 2) * sx, y: r.top + (lr.y + lr.height / 2) * sy }, ticksVisible: ticks.filter(Boolean).length };
+  },
+  /** The instance on screen: its barcode (index + 1), read from the image canvas. */
+  barcode() {
+    const vp = this.vp(); if (!this.stage()) return null;
+    const canvas = [...vp.querySelectorAll('canvas')].filter((c) => !c.closest('.drawLayer')).sort((x, y) => y.width * y.height - x.width * x.height)[0];
+    if (!canvas) return null;
+    const ctx = canvas.getContext('2d'); const cr = canvas.getBoundingClientRect();
+    let value = 0;
+    for (let bit = 0; bit < 9; bit++) {
+      const p = this.imageToClient({ x: 16 + bit * 24 + 8, y: 14 });
+      const px = Math.round((p.x - cr.left) * canvas.width / cr.width); const py = Math.round((p.y - cr.top) * canvas.height / cr.height);
+      if (px < 0 || py < 0 || px >= canvas.width || py >= canvas.height) return null;
+      const d = ctx.getImageData(px, py, 1, 1).data;
+      if (d[0] > 128) value |= 1 << bit;
+    }
+    return value;
+  },
+  toolbar() { const c = document.querySelector('[data-testid="length-calibration"]'); return c ? { text: c.textContent, status: c.dataset.status } : null; },
+  dialog() {
+    const d = document.querySelector('[data-testid="measurement-dialog"] [role="dialog"]');
+    if (!d) return null;
+    const q = (id) => d.querySelector('[data-testid="' + id + '"]');
+    const r = d.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { kind: q('measurement-kind')?.textContent ?? null, value: q('measurement-value')?.textContent ?? null,
+      unavailableCode: q('measurement-unavailable')?.dataset.code ?? null, unavailable: q('measurement-unavailable')?.textContent ?? null,
+      calibration: q('measurement-calibration')?.textContent ?? null, basis: q('measurement-calibration')?.dataset.basis ?? null, level: q('measurement-calibration')?.dataset.level ?? null,
+      labelText: q('measurement-label-text')?.textContent ?? null, noteHelp: !!q('measurement-note-help'),
+      copyDisabled: [...d.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Copy')?.disabled ?? null,
+      visible: d.contains(hit), inFullscreen: document.fullscreenElement ? document.fullscreenElement.contains(d) : null };
+  },
+  state() { return { painted: window.__painted.length, prompts: window.__prompts, copied: [...window.__copied], fs: [...window.__fsCalls],
+    focus: document.querySelector('[data-testid="dicom-viewer"]')?.dataset.focusMode ?? null,
+    guardedLayers: [...document.querySelectorAll('.drawLayer')].map((d) => d.getAttribute('data-measurement-labels')) }; },
+};`;
+
+const results = { runs: [], started: new Date().toISOString() };
+const idxOf = (name) => SCENARIOS.findIndex((s) => s.name === name);
+
+for (const run of RUNS) {
+  const key = `${run.scenario}@${run.dpr}`;
+  if (only && !only.has(key) && !only.has(run.scenario)) continue;
+  const sc = SCENARIOS.find((s) => s.name === run.scenario);
+  const rec = { key, scenario: sc.name, viewer: sc.viewer, dpr: run.dpr, steps: {}, requests: [], errors: [] };
+  results.runs.push(rec);
+  const port = Number(portArg ?? 9480) + results.runs.length;
+  const b = await launch(resolve(outDir, 'chrome'), { port, width: 1366, height: 768, dpr: run.dpr });
+  try {
+    await b.send('Browser.grantPermissions', { origin: new URL(base).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => undefined);
+    if (sc.viewer === 'private') await b.send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_KEYCLOAK });
+    await b.send('Page.addScriptToEvaluateOnNewDocument', { source: INSTRUMENT });
+    await b.send('Network.enable');
+    // Local only: the app's sign-in check and web fonts are attempted
+    // (recorded) but never leave the machine.
+    await b.send('Network.setBlockedURLs', { urls: ['*://*.childbex.com/*', '*://fonts.googleapis.com/*', '*://fonts.gstatic.com/*'] });
+    b.listeners.push((msg) => {
+      if (msg.method === 'Network.requestWillBeSent') rec.requests.push({ method: msg.params.request.method, url: msg.params.request.url.replace(base, '') });
+    });
+    const ev = (expression) => b.evaluate(`(() => { ${PAGE}; return ${expression}; })()`);
+    const phase = (p) => b.evaluate(`window.__phase = ${JSON.stringify(p)}`);
+    const rect = (selector) => b.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, top: r.top, left: r.left }; })()`);
+    const tool = async (label) => { const r = await rect(`button[aria-label="${label}"]`); if (!r) throw new Error('no button ' + label); await b.click(r); await sleep(300); };
+    const dblclick = async (p) => {
+      await b.mouse('mouseMoved', p.x, p.y, { button: 'none' });
+      await b.mouse('mousePressed', p.x, p.y, { clickCount: 1 });
+      await b.mouse('mouseReleased', p.x, p.y, { clickCount: 1 });
+      await b.mouse('mousePressed', p.x, p.y, { clickCount: 2 });
+      await b.mouse('mouseReleased', p.x, p.y, { clickCount: 2 });
+      await sleep(600);
+    };
+    const escape = () => b.key('Escape', 'Escape', 27);
+    /** Clicks the (first) button whose accessible name or text matches. */
+    const button = async (pattern) => {
+      const p = await b.evaluate(`(() => { const e = [...document.querySelectorAll('button')].find((x) => ${pattern}.test((x.getAttribute('aria-label') || x.textContent).trim())); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      if (p) await b.click(p);
+      return !!p;
+    };
+    const dialogButton = async (name) => {
+      const p = await b.evaluate(`(() => { const d = document.querySelector('[data-testid="measurement-dialog"] [role="dialog"]'); const e = d && [...d.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || x.textContent).trim() === ${JSON.stringify(name)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      if (!p) throw new Error('no dialog button ' + name);
+      await b.click(p);
+      await sleep(400);
+    };
+    /** A step: what the page shows after it (the shapes given, toolbar, barcode). */
+    const step = async (name, shapes = []) => {
+      const snapshot = { toolbar: await ev('__v.toolbar()'), barcode: await ev('__v.barcode()'), state: await ev('__v.state()'), shapes: {} };
+      for (const [kind, id] of shapes) snapshot.shapes[id] = { kind, ...(await ev(`__v.shape(${JSON.stringify(kind)}, ${JSON.stringify(id)})`)) };
+      rec.steps[name] = { ...(rec.steps[name] ?? {}), ...snapshot };
+      return snapshot;
+    };
+    const openDialog = async (kind, id, name) => {
+      const s = await ev(`__v.shape(${JSON.stringify(kind)}, ${JSON.stringify(id)})`);
+      await dblclick(s.label);
+      const dialog = await ev('__v.dialog()');
+      rec.steps[name] = { ...(rec.steps[name] ?? {}), dialog, shapeId: id };
+      return dialog;
+    };
+    const copy = async (name) => {
+      const before = (await ev('__v.state()')).copied.length;
+      const d = await ev('__v.dialog()');
+      if (d && d.copyDisabled === false) await dialogButton('Copy');
+      await sleep(300);
+      const copied = (await ev('__v.state()')).copied.slice(before);
+      rec.steps[name] = { ...(rec.steps[name] ?? {}), copied, copyDisabled: d?.copyDisabled ?? null };
+    };
+
+    // ---- load -----------------------------------------------------------
+    const idx = idxOf(sc.name);
+    const files = fixture(sc.name, sc, idx);
+    await phase('load');
+    if (sc.viewer === 'public') {
+      await b.send('Page.navigate', { url: `${base}/dwv` });
+      await sleep(800);
+      await importFiles(b, files);
+      if (sc.openPart) {
+        // The import offers the Series in parts: open the one chosen.
+        await b.waitFor(`[...document.querySelectorAll('button')].some((x) => (x.getAttribute('aria-label') || '').includes(${JSON.stringify(sc.openPart)}))`, 15000);
+        if (!(await button(`/${sc.openPart}$/`))) throw new Error('no part ' + sc.openPart);
+      }
+    } else {
+      await fetch(`${base}/__series?dir=${sc.name}`);
+      await fetch(`${base}/__files?delays=${(sc.delays ?? []).join(',')}&fail=${(sc.fail ?? []).join(',')}`);
+      await b.send('Page.navigate', { url: `${base}${SERIES_ROUTE}` });
+      if (sc.steps.includes('pending')) {
+        // While the (delayed) files load: never a calibration claim.
+        const pendingSeen = [];
+        for (let i = 0; i < 30; i++) {
+          await sleep(100);
+          pendingSeen.push(await ev('__v.toolbar()'));
+        }
+        rec.steps.pending = { toolbars: pendingSeen };
+      }
+    }
+    if (sc.notDisplayed) {
+      // dwv cannot show this Series: nothing to measure. What the page shows.
+      await sleep(8000);
+      rec.notDisplayed = await b.evaluate(`(() => ({
+        toolsEnabled: ${LOADED},
+        drawLayers: document.querySelectorAll('[data-testid="dicom-viewport"] .drawLayer').length,
+        toolbar: document.querySelector('[data-testid="length-calibration"]')?.textContent ?? null,
+        notice: [...document.querySelectorAll('[role="alert"], .MuiAlert-message')].map((e) => e.textContent).join(' | ').slice(0, 400),
+      }))()`);
+      await b.screenshot(`${sc.name}-not-displayed`);
+      throw Object.assign(new Error('not displayed (expected)'), { expected: true });
+    }
+    await b.waitFor(LOADED, 30000);
+    // Every file the load asked for has been delivered (or failed) and settled.
+    await sleep(sc.delays ? Math.max(...sc.delays) + 800 : 1200);
+    await phase('loaded');
+    rec.loaded = await step('loaded');
+
+    // ---- drawings -------------------------------------------------------
+    await tool('Actual pixels 1:1');
+    const vp = await rect('[data-testid="dicom-viewport"]');
+    const c = { x: Math.round(vp.left + vp.w * 0.5), y: Math.round(vp.top + vp.h * 0.5) };
+    await tool('Ruler (length)');
+    await phase('draw-ruler');
+    await b.drag(c, { x: c.x + 60, y: c.y + 45 });
+    await sleep(500);
+    const rulerId = (await ev(`__v.shape('ruler', 0)`))?.id;
+    await step('draw-ruler', [['ruler', rulerId]]);
+    await tool('Area (rectangle)');
+    await phase('draw-rectangle');
+    await b.drag({ x: c.x - 150, y: c.y - 140 }, { x: c.x - 90, y: c.y - 90 });
+    await sleep(500);
+    const rectId = (await ev(`__v.shape('rectangle', 0)`))?.id;
+    await step('draw-rectangle', [['ruler', rulerId], ['rectangle', rectId]]);
+    let both = [['ruler', rulerId], ['rectangle', rectId]];
+
+    // ---- dialogs and Copy ----------------------------------------------
+    await phase('dialog-ruler');
+    await openDialog('ruler', rulerId, 'dialog-ruler');
+    await step('dialog-ruler', both);
+    await copy('copy-ruler');
+    await escape();
+    await phase('dialog-rectangle');
+    await openDialog('rectangle', rectId, 'dialog-rectangle');
+    await step('dialog-rectangle', both);
+    await copy('copy-rectangle');
+    await escape();
+
+    if (sc.steps.includes('note-label')) {
+      // A note in the label (the editor is single-line: one note line).
+      await phase('note-label');
+      await openDialog('ruler', rulerId, 'note-open');
+      await dialogButton('Edit label');
+      await b.key('a', 'KeyA', 65, 2);
+      await b.send('Input.insertText', { text: 'Lesion A {length}' });
+      await sleep(200);
+      await dialogButton('Save label');
+      await sleep(400);
+      await openDialog('ruler', rulerId, 'note-label');
+      await step('note-label', both);
+      await copy('note-copy');
+      await escape();
+    }
+    if (sc.steps.includes('anchor-edit')) {
+      await phase('anchor-edit');
+      await tool('Ruler (length)');
+      const s = await ev(`__v.shape('ruler', ${JSON.stringify(rulerId)})`);
+      await b.click(s.label);
+      await sleep(300);
+      const s2 = await ev(`__v.shape('ruler', ${JSON.stringify(rulerId)})`);
+      await b.drag(s2.clientB, { x: s2.clientB.x + 30, y: s2.clientB.y - 20 });
+      await sleep(500);
+      await escape();
+      await step('anchor-edit', both);
+      await phase('undo');
+      await b.key('z', 'KeyZ', 90, 2);
+      await step('undo', both);
+      await phase('redo');
+      await b.key('y', 'KeyY', 89, 2);
+      await step('redo', both);
+    }
+    if (sc.steps.includes('zoom')) {
+      await tool('Zoom and pan');
+      await phase('zoom');
+      await b.wheel(c, -300);
+      await b.wheel(c, -300);
+      await sleep(400);
+      await step('zoom', both);
+      await phase('pan');
+      await b.drag({ x: c.x + 100, y: c.y + 100 }, { x: c.x + 40, y: c.y + 60 });
+      await step('pan', both);
+      await phase('fit');
+      await tool('Fit to window');
+      await step('fit', both);
+      await phase('actual-pixels');
+      await tool('Actual pixels 1:1');
+      await step('actual-pixels', both);
+    }
+    if (sc.steps.includes('slice-change')) {
+      await phase('slice-change');
+      // dwv takes keys on the window: no click (with a draw tool, a click
+      // starts a drawing, which then keeps the arrow keys).
+      // To a neighbouring slice: up, or down when the first one is the last.
+      const startBarcode = await ev('__v.barcode()');
+      let [away, back] = [['ArrowUp', 38], ['ArrowDown', 40]];
+      await b.key(away[0], away[0], away[1], 2 | 8);
+      await sleep(600);
+      if ((await ev('__v.barcode()')) === startBarcode) {
+        [away, back] = [back, away];
+        await b.key(away[0], away[0], away[1], 2 | 8);
+        await sleep(600);
+      }
+      rec.steps['slice-change'] = { direction: away[0] };
+      await b.screenshot(`${key.replace('@', '-')}-slice-change`);
+      await step('slice-change', both);
+      if (sc.steps.includes('slice-draw')) {
+        await tool('Ruler (length)');
+        await phase('slice-draw');
+        await b.drag({ x: c.x - 60, y: c.y + 80 }, { x: c.x + 20, y: c.y + 80 });
+        await sleep(500);
+        const all = await ev(`__v.groups('ruler').map((g) => g.id())`);
+        const otherId = all.find((id) => id !== rulerId);
+        rec.steps['slice-draw'] = { otherId };
+        await step('slice-draw', [...both, ['ruler', otherId]]);
+        await openDialog('ruler', otherId, 'slice-draw');
+        await escape();
+      }
+      await phase('slice-back');
+      await b.key(back[0], back[0], back[1], 2 | 8);
+      await sleep(600);
+      await step('slice-back', both);
+    }
+    if (sc.steps.includes('focus-mode')) {
+      await phase('focus-mode');
+      await b.click(await rect('[data-testid="focus-mode-toggle"]'));
+      await sleep(800);
+      await step('focus-mode', both);
+      await openDialog('ruler', rulerId, 'focus-dialog');
+      await step('focus-dialog', both);
+      await escape();
+      await b.click(await rect('[data-testid="focus-mode-toggle"]'));
+      await sleep(600);
+    }
+    if (sc.steps.includes('vote')) {
+      // #70/#76: a vote from the review panel still saves (and only it).
+      await phase('vote');
+      const before = await (await fetch(`${base}/__stats`)).json();
+      // The review panel's own Vote button (its default choice).
+      const p = await button('/^Vote$/');
+      await sleep(1200);
+      const after = await (await fetch(`${base}/__stats`)).json();
+      rec.steps.vote = { found: !!p, votesBefore: before.votes.length, votesAfter: after.votes.length, rejected: after.rejected.length, lastVote: after.votes.at(-1) && { id: after.votes.at(-1).id, vote: after.votes.at(-1).body.vote, expected: !!after.votes.at(-1).body.expected } };
+    }
+    if (sc.second) {
+      // A second Series in the same viewer (Clean, then import).
+      await phase('second-load');
+      const cleanBtn = await rect('button[title="Clean"]');
+      if (!cleanBtn) throw new Error('no Clean');
+      await b.click(cleanBtn);
+      await sleep(800);
+      // Clean returns to the imported Series list: choose other files there.
+      if (!(await button('/^Choose other files$/'))) throw new Error('no "Choose other files"');
+      await sleep(500);
+      const files2 = fixture(sc.second.name, sc.second, SCENARIOS.length + idx);
+      await importFiles(b, files2);
+      await b.waitFor(LOADED, 30000);
+      await sleep(1200);
+      await step('second-load');
+      await tool('Actual pixels 1:1');
+      await tool('Ruler (length)');
+      await phase('second-draw');
+      await b.drag(c, { x: c.x + 60, y: c.y + 45 });
+      await sleep(500);
+      const id2 = (await ev(`__v.shape('ruler', 0)`))?.id;
+      rec.steps['second-draw'] = { id: id2 };
+      await step('second-draw', [['ruler', id2]]);
+      await openDialog('ruler', id2, 'second-dialog');
+      await step('second-dialog', [['ruler', id2]]);
+      await copy('second-dialog');
+      await escape();
+      // The first Series (and its drawings) was replaced.
+      both = [['ruler', id2]];
+    }
+    await phase('end');
+    rec.final = await step('end', both);
+  } catch (error) {
+    if (!error?.expected) {
+      rec.errors.push(String(error?.stack ?? error).slice(0, 800));
+      try {
+        await b.screenshot(`${key.replace('@', '-')}-error`);
+      } catch {
+        // No screenshot: the error is recorded anyway.
+      }
+    }
+  }
+  try {
+    rec.painted = await b.evaluate('window.__painted');
+    rec.shown = await b.evaluate('window.__shown');
+    rec.console = b.consoleLog.slice(0, 50);
+    if (sc.viewer === 'private') rec.trace = await (await fetch(`${base}/__trace`)).json();
+  } catch (error) {
+    rec.errors.push('collect: ' + String(error).slice(0, 300));
+  }
+  b.close();
+  console.log(`${key}: ${rec.errors.length ? 'ERROR ' + rec.errors[0].split('\n')[0] : 'recorded'} (${Object.keys(rec.steps).length} steps, ${rec.painted?.length ?? 0} paints)`);
+  await sleep(500);
+}
+results.finished = new Date().toISOString();
+const file = resolve(outDir, `results${onlyArg ? '-partial' : ''}.json`);
+writeFileSync(file, JSON.stringify(results, null, 1));
+console.log('wrote', file);
+process.exit(0);
