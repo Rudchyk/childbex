@@ -7,6 +7,7 @@ export * from './lib/Slug.schema.js';
 export * from './lib/Patient.schemas.js';
 export * from './lib/PatientImage.schema.js';
 export * from './lib/PatientImageReviewVote.schema.js';
+export * from './lib/ResearchProject.schema.js';
 export * from './lib/CreatePatientRequestBody.schema.js';
 export * from './lib/UploadSession.schema.js';
 export * from './lib/UpdatePatientRequestBody.schema.js';

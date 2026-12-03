@@ -11,6 +11,7 @@ import { dropPatientImageClustersMigration } from './202610010000-drop-patient-i
 import { datasetSnapshotsMigration } from './202610020000-dataset-snapshots';
 import { seriesReviewCompletionsMigration } from './202610050000-series-review-completions';
 import { reviewVoteRevisionMigration } from './202611300000-review-vote-revision';
+import { researchProjectFoundationMigration } from './202612030000-research-project-foundation';
 import type { Migration } from './types';
 
 export type { Migration, MigrationContext } from './types';
@@ -34,4 +35,5 @@ export const migrations: Migration[] = [
   datasetSnapshotsMigration,
   seriesReviewCompletionsMigration,
   reviewVoteRevisionMigration,
+  researchProjectFoundationMigration,
 ];
