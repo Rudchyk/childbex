@@ -103,7 +103,7 @@ canvas, the toolbar, the dialog or in Copy.
 
 | ID | Criterion | Who |
 |---|---|---|
-| H1 | Note editing: the label keeps the measured value plus `Note:` lines; Copy includes the note. | Auto |
+| H1 | Note editing: the canvas label keeps the measured value, with the note on its own line prefixed `Note:`. Copy does **not** include the note: only the measurement, its calibration and the applicable limitation. | Auto |
 | H2 | Dragging an end point: the value updates; undo restores it; redo re-applies it. | Auto |
 | H3 | Deleting a drawing removes it and its label (no orphan); undo brings it back with the same value. | Auto |
 
