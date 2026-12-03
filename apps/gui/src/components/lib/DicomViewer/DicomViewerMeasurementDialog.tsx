@@ -17,25 +17,22 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import EditIcon from '@mui/icons-material/Edit';
 import {
   MEASUREMENT_KIND_LABEL,
+  MEASUREMENT_TOKEN,
+  NOTE_PREFIX,
   measurementClipboardText,
-  type MeasurementKind,
-  type MeasurementLabel,
+  unsupportedTokens,
   type MeasurementReadout,
-} from './DicomViewer.measurement';
-
-/** The placeholder dwv replaces with the measured value, per kind. */
-const PLACEHOLDER: Record<MeasurementKind, string> = {
-  length: '{length}',
-  area: '{surface}',
-};
+} from './DicomViewer.measurementPolicy';
 
 export interface DicomViewerMeasurementDialogProps {
   /** The annotation's measurement (`readMeasurement`). */
   readout: MeasurementReadout;
   /** The annotation's label expression as stored (e.g. "{length}"). */
   labelExpression: string;
-  /** The label on the image, resolved by dwv (`measurementLabel`). */
-  label: MeasurementLabel;
+  /** The label on the image exactly as painted (`canvasLabelText`). */
+  labelText: string;
+  /** The user's own text in the label (shown as notes, never copied). */
+  noteLines: readonly string[];
   /** Closes without changing the annotation (Close, Escape, backdrop). */
   onClose: () => void;
   /** Saves a changed label expression (only ever called with a change). */
@@ -46,12 +43,16 @@ export interface DicomViewerMeasurementDialogProps {
  * A drawing's computed measurement (Ruler: length, Rectangle: area), its
  * unit and calibration, with Copy and Close, and an explicit label editor.
  * Reading, copying and closing never change the annotation; only Save
- * with a changed label does. One mount per opened annotation.
+ * with a changed label does. One mount per opened annotation. Every value
+ * comes from the viewer's measurement policy, as on the image; the user's
+ * own label text is always presented as notes, never as a measurement, and
+ * is never copied.
  */
 export const DicomViewerMeasurementDialog: FC<DicomViewerMeasurementDialogProps> = ({
   readout,
   labelExpression,
-  label,
+  labelText,
+  noteLines,
   onClose,
   onSaveLabel,
 }) => {
@@ -68,7 +69,8 @@ export const DicomViewerMeasurementDialog: FC<DicomViewerMeasurementDialogProps>
   }, []);
 
   const kindLabel = readout.kind ? MEASUREMENT_KIND_LABEL[readout.kind] : 'Measurement';
-  const placeholder = readout.kind ? PLACEHOLDER[readout.kind] : undefined;
+  const placeholder = readout.kind ? MEASUREMENT_TOKEN[readout.kind] : undefined;
+  const otherTokens = unsupportedTokens(draft, readout.kind);
   const isChanged = draft !== labelExpression;
 
   const onCopy = () => {
@@ -127,7 +129,11 @@ export const DicomViewerMeasurementDialog: FC<DicomViewerMeasurementDialogProps>
                 {readout.text}
               </Typography>
             ) : (
-              <Alert severity="warning" data-testid="measurement-unavailable">
+              <Alert
+                severity="warning"
+                data-testid="measurement-unavailable"
+                data-code={readout.code}
+              >
                 <strong>Measurement unavailable.</strong> {readout.reason}
               </Alert>
             )}
@@ -138,6 +144,7 @@ export const DicomViewerMeasurementDialog: FC<DicomViewerMeasurementDialogProps>
               variant="outlined"
               data-testid="measurement-calibration"
               data-level={readout.calibration.level}
+              data-basis={readout.calibration.basis}
             >
               <strong>{readout.calibration.label}.</strong> {readout.calibration.detail}
             </Alert>
@@ -155,32 +162,47 @@ export const DicomViewerMeasurementDialog: FC<DicomViewerMeasurementDialogProps>
                   htmlInput: { 'data-testid': 'measurement-label-input', spellCheck: false },
                 }}
                 helperText={
-                  placeholder
-                    ? draft.includes(placeholder)
-                      ? `${placeholder} shows the measured ${kindLabel.toLowerCase()} on the image.`
-                      : `Without ${placeholder} the label on the image does not show the measurement.`
-                    : undefined
+                  placeholder ? (
+                    <span data-testid="measurement-label-help">
+                      {draft.includes(placeholder)
+                        ? `${placeholder} shows the verified ${kindLabel.toLowerCase()} on the image.`
+                        : `Without ${placeholder} the label on the image does not show the measurement.`}{' '}
+                      Any other text is shown as a note
+                      {otherTokens.length
+                        ? `; ${otherTokens.join(', ')} ${otherTokens.length === 1 ? 'is' : 'are'} shown as typed, never as a value.`
+                        : '.'}
+                    </span>
+                  ) : undefined
                 }
               />
             </Box>
           ) : (
-            <Typography
-              variant="body2"
-              color="text.secondary"
-              data-testid="measurement-label"
-              data-state={label.state}
-            >
-              {label.state === 'shown' ? (
-                <>
-                  Label on the image: {label.text ? <q>{label.text}</q> : <em>none</em>}
-                </>
-              ) : label.state === 'unverified' ? (
-                // Never repeated here: it may show the unverified value as a size.
-                <>The label on the image is not shown here: any value in it is unverified.</>
-              ) : (
-                <>The label on the image could not be read.</>
+            <Box data-testid="measurement-label">
+              <Typography variant="body2" color="text.secondary">
+                Label on the image:{labelText ? '' : ' '}
+                {!labelText && <em>none</em>}
+              </Typography>
+              {!!labelText && (
+                <Typography
+                  variant="body2"
+                  component="pre"
+                  data-testid="measurement-label-text"
+                  sx={{ m: 0, fontFamily: 'inherit', whiteSpace: 'pre-wrap' }}
+                >
+                  {labelText}
+                </Typography>
               )}
-            </Typography>
+              {noteLines.length > 0 && (
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  component="p"
+                  data-testid="measurement-note-help"
+                >
+                  “{NOTE_PREFIX.trim()}” lines are your own text: not measurements, and never copied.
+                </Typography>
+              )}
+            </Box>
           )}
         </Stack>
       </DialogContent>

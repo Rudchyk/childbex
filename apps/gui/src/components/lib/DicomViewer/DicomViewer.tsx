@@ -25,7 +25,6 @@ import {
   Index,
   Point2D,
   ViewConfig,
-  custom,
 } from 'dwv';
 import { DicomViewerFooter } from './DicomViewerFooter';
 import { DicomViewerTools } from './DicomViewerTools';
@@ -50,10 +49,21 @@ import {
 import { presentLoadError, type DicomLoadError } from './DicomViewer.loadErrors';
 import { DicomViewerDropbox } from './DicomViewerDropbox';
 import {
-  getLengthCalibration,
-  measurementLabelTexts,
-  type LengthCalibration,
-} from './DicomViewer.calibration';
+  canvasLabelText,
+  parseLabelExpression,
+  readMeasurement,
+  snapshotInstanceHeader,
+  UNAVAILABLE_TEXT,
+  verifyVolume,
+  type InstanceHeader,
+  type MeasurementKind,
+  type VolumeCalibration,
+} from './DicomViewer.measurementPolicy';
+import {
+  attachLabelGuard,
+  detachLabelGuard,
+  type GuardLayer,
+} from './DicomViewer.labelGuard';
 import {
   actualPixelsZoom,
   effectivePixelRatio,
@@ -63,11 +73,6 @@ import {
 import { refitKeepingView, type ContainerSize } from './DicomViewer.refit';
 import { keepRulerEndTicksHidden } from './DicomViewer.rulerTicks';
 import { fitViewportHeight, useFocusMode } from './DicomViewer.focus';
-import {
-  measurementLabel,
-  readMeasurement,
-  type AnnotatedImage,
-} from './DicomViewer.measurement';
 import {
   registerRoiDialogOwner,
   suspendViewerShortcuts,
@@ -346,6 +351,54 @@ const cancelFrame = (id: number) =>
     ? window.cancelAnimationFrame(id)
     : window.clearTimeout(id);
 
+/** dwv's draw layers of `app` (none when it cannot tell). */
+const drawLayersOf = (app: App) => {
+  try {
+    return app.getDrawLayers() ?? [];
+  } catch {
+    return [];
+  }
+};
+/** A draw layer's Konva layer and its container (dwv `DrawLayer`). */
+const konvaOf = (drawLayer: ReturnType<App['getDrawLayers']>[number]) => ({
+  layer: drawLayer.getKonvaLayer() as unknown as GuardLayer,
+  container: drawLayer.getKonvaStage?.()?.container?.() ?? null,
+});
+/**
+ * Removes this viewer's label guards from its draw layers (unmount, a new
+ * load): unguarded layers are hidden (`DicomViewer.labelGuard`).
+ */
+const releaseLabelGuards = (app: App) => {
+  for (const drawLayer of drawLayersOf(app)) {
+    try {
+      const { layer, container } = konvaOf(drawLayer);
+      detachLabelGuard(layer, container);
+    } catch {
+      // A layer dwv already disposed of.
+    }
+  }
+};
+/**
+ * Repaints the draw layers now (their labels follow the policy again), in
+ * the same task as the change: a value no longer verified is never shown
+ * for another frame.
+ */
+const redrawDrawLayers = (app: App) => {
+  for (const drawLayer of drawLayersOf(app)) {
+    try {
+      drawLayer.getKonvaLayer().draw();
+    } catch {
+      // A layer dwv already disposed of.
+    }
+  }
+};
+/** What the toolbar and labels show of a volume calibration (changes only). */
+const volumeKey = (volume: VolumeCalibration) =>
+  volume.status === 'verified'
+    ? JSON.stringify([volume.status, volume.calibration, volume.sliceUids.size])
+    : `${volume.status}:${volume.code}`;
+const UNKNOWN_VOLUME: VolumeCalibration = { status: 'unavailable', code: 'notLoaded' };
+
 /**
  * Frees everything dwv holds: `reset` only empties the display, so each
  * data (decoded volume) is removed with `abortLoad`, which also stops it
@@ -354,6 +407,7 @@ const cancelFrame = (id: number) =>
  * reports "Cannot find data to update" for them (a stale `error`).
  */
 const releaseDwvData = (app: App) => {
+  releaseLabelGuards(app);
   app.abortAllLoads();
   for (const dataId of app.getDataIds()) app.abortLoad(dataId);
   app.reset();
@@ -412,11 +466,33 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   const [currentMetaData, setCurrentMetaData] = useState<
     Record<string, DataElement>
   >({});
-  const [calibration, setCalibration] = useState<LengthCalibration>();
+  /**
+   * The measurement calibration of the loaded volume, as last published to
+   * the toolbar (`DicomViewer.measurementPolicy`); undefined: nothing loaded.
+   */
+  const [volumeCalibration, setVolumeCalibration] = useState<VolumeCalibration>();
   const [currentImageId, setCurrentImageId] = useState<string | undefined>();
   /** What the current load stored or failed (`DicomViewer.loadAccount`). */
   const [loadAccount, setLoadAccount] = useState<LoadSummary | null>(null);
   const loadTrackerRef = useRef<LoadTracker | null>(null);
+  /**
+   * The DICOM header of each item dwv reported for the current load
+   * (`loaditem`), copied before dwv merges it into the volume's metadata.
+   */
+  const instanceHeadersRef = useRef<InstanceHeader[]>([]);
+  /**
+   * The volume's calibration, verified from dwv and the load (`getVolume`):
+   * recomputed when stale (`volumeStaleRef`, set by every load event).
+   */
+  const volumeRef = useRef<VolumeCalibration | null>(null);
+  const volumeStaleRef = useRef(true);
+  /**
+   * dwv's slice UIDs of a data id, as last read (`showStack` or
+   * `computeVolume`); cleared by every load event, so read once per change.
+   */
+  const sliceUidsRef = useRef<{ dataId: string; uids: (string | undefined)[] } | null>(null);
+  /** What the toolbar and labels last showed (`publishVolume`). */
+  const publishedVolumeKeyRef = useRef<string | undefined>(undefined);
   /** Inputs of the load about to start (read on its `loadstart`). */
   const loadInputsRef = useRef<readonly unknown[]>([]);
   /**
@@ -542,6 +618,11 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   const forgetLoad = () => {
     cancelReconcile();
     loadTrackerRef.current = null;
+    instanceHeadersRef.current = [];
+    volumeRef.current = null;
+    volumeStaleRef.current = true;
+    sliceUidsRef.current = null;
+    publishedVolumeKeyRef.current = undefined;
     endedDataIdRef.current = undefined;
     itemSourcesRef.current = {};
     itemSourcesChangedRef.current = false;
@@ -564,7 +645,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     setIsLoadSuccessful(false);
     setCurrentImageId(undefined);
     setCurrentMetaData({});
-    setCalibration(undefined);
+    setVolumeCalibration(undefined);
     setIsDataLoaded(false);
     setLoadStateError(null);
     setCanWindowLevel(false);
@@ -643,6 +724,56 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     const source = shown ? itemSourcesRef.current[shown.imageUid] : undefined;
     return shown && source ? { ...shown, source } : null;
   }, [getDisplayedImage]);
+
+  /**
+   * The current load's volume calibration, verified now from dwv (its
+   * slices, spacing and unit), the load account and each item's own header
+   * (`DicomViewer.measurementPolicy`). Unavailable when anything cannot be
+   * read.
+   */
+  const computeVolume = useCallback((): VolumeCalibration => {
+    const app = appRef.current;
+    const dataId = activeDataIdRef.current;
+    const tracker = loadTrackerRef.current;
+    if (!app || !dataId || dataId === REPLACED_LOAD || !tracker || tracker.dataId !== dataId) {
+      return { status: 'unavailable', code: 'noImages' };
+    }
+    try {
+      const image = app.getData(dataId)?.image;
+      const vc = app.getViewLayersByDataId(dataId)?.[0]?.getViewController();
+      let sliceUids: (string | undefined)[] = [];
+      const cached = sliceUidsRef.current;
+      if (cached && cached.dataId === dataId) {
+        sliceUids = cached.uids;
+      } else if (image && vc) {
+        const vals = vc.getCurrentIndex().getValues();
+        const count = image.getGeometry().getSize().get(2);
+        for (let i = 0; i < count; i++) {
+          const idxVals = [...vals];
+          idxVals[2] = i;
+          sliceUids.push(image.getImageUid(new Index(idxVals)));
+        }
+        sliceUidsRef.current = { dataId, uids: sliceUids };
+      }
+      return verifyVolume({
+        load: tracker.summary(),
+        instances: instanceHeadersRef.current,
+        sliceUids,
+        dwvSpacing: vc?.get2DSpacing(),
+        dwvLengthUnit: vc?.getLengthUnit(),
+      });
+    } catch {
+      return { status: 'unavailable', code: 'notVerified' };
+    }
+  }, []);
+  /** `computeVolume`, again only after a load event made it stale. */
+  const getVolume = useCallback((): VolumeCalibration => {
+    if (volumeStaleRef.current || !volumeRef.current) {
+      volumeRef.current = computeVolume();
+      volumeStaleRef.current = false;
+    }
+    return volumeRef.current;
+  }, [computeVolume]);
 
   /** An open request for context actions (one at a time). */
   const [contextRequest, setContextRequest] = useState<{
@@ -723,12 +854,12 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       .some((dataId) => !!app.getData(dataId)?.annotationGroup?.getList().includes(annotation));
   }, []);
   /**
-   * The annotated image, as dwv measured it: on screen now (a valid
-   * position of the stack shown, in the load the dialog was opened in, the
-   * slice it was opened on), and the image the annotation refers to. Null
-   * when any of it is not (any longer).
+   * The calibration the dialog's annotation is measured in: the volume's,
+   * while the annotated image is on screen (a valid position of the stack
+   * shown, in the load the dialog was opened in, the slice it was opened
+   * on); otherwise unavailable.
    */
-  const getAnnotatedImage = (request: MeasurementRequest): AnnotatedImage | null => {
+  const getAnnotatedVolume = (request: MeasurementRequest): VolumeCalibration => {
     const app = appRef.current;
     const dataId = shownDataIdRef.current;
     if (
@@ -738,20 +869,13 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       dataId !== request.dataId ||
       activeDataIdRef.current !== dataId
     ) {
-      return null;
+      return UNKNOWN_VOLUME;
     }
     const imageUid = request.annotation.referencedSopInstanceUID;
-    if (!imageUid || imageUid !== request.imageUid) return null;
-    if (getDisplayedImage()?.imageUid !== imageUid) return null;
-    const image = app.getData(dataId)?.image;
-    const vc = app.getViewLayersByDataId(dataId)?.[0]?.getViewController();
-    if (!image?.includesImageUid(imageUid) || !vc) return null;
-    return {
-      meta: app.getMetaData(dataId) ?? {},
-      imageUid,
-      spacing2D: vc.get2DSpacing(),
-      lengthUnit: vc.getLengthUnit(),
-    };
+    if (!imageUid || imageUid !== request.imageUid) return UNKNOWN_VOLUME;
+    if (getDisplayedImage()?.imageUid !== imageUid) return UNKNOWN_VOLUME;
+    if (!app.getData(dataId)?.image?.includesImageUid(imageUid)) return UNKNOWN_VOLUME;
+    return getVolume();
   };
   /**
    * The only change the dialog makes: a changed label, saved explicitly,
@@ -929,13 +1053,9 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       const vc = app.getViewLayersByDataId(dataId)?.[0]?.getViewController();
       if (!image || !vc) return false;
 
+      // (The tags table only: measurements never read the merged metadata.)
       const metaRoot = app.getMetaData(dataId);
-      if (metaRoot) {
-        setCurrentMetaData(metaRoot);
-        const lengthCalibration = getLengthCalibration(metaRoot);
-        setCalibration(lengthCalibration);
-        custom.labelTexts = measurementLabelTexts(lengthCalibration);
-      }
+      if (metaRoot) setCurrentMetaData(metaRoot);
       const vals = vc.getCurrentIndex().getValues();
       const sliceCount = image.getGeometry().getSize().get(2);
       const _loadedSlicesMapping: typeof loadedSlicesMapping = {};
@@ -944,6 +1064,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
         idxVals[2] = i;
         _loadedSlicesMapping[i] = image.getImageUid(new Index(idxVals));
       }
+      sliceUidsRef.current = { dataId, uids: Object.values(_loadedSlicesMapping) };
       setLoadedSlicesMapping(_loadedSlicesMapping);
       setSliceCount(sliceCount);
       // The slice on screen is dwv's own position, every time: dwv picks the
@@ -997,6 +1118,24 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     };
 
     /**
+     * Shows a changed volume calibration: in the toolbar, and on the labels
+     * (repainted; each label reads the policy when painted anyway).
+     */
+    const publishVolume = () => {
+      const volume = getVolume();
+      const key = volumeKey(volume);
+      if (key === publishedVolumeKeyRef.current) return;
+      publishedVolumeKeyRef.current = key;
+      setVolumeCalibration(volume);
+      redrawDrawLayers(app);
+    };
+    /** A load event: the volume's calibration is verified again. */
+    const volumeChanged = () => {
+      volumeStaleRef.current = true;
+      sliceUidsRef.current = null;
+    };
+
+    /**
      * Publishes what dwv reported since the last time, at once (one React
      * render), and once dwv's `loadend` came re-reads its stack. Reads the
      * refs when it runs: after Clean, a replacement or unmount there is
@@ -1016,6 +1155,8 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       }
       if (loadTrackerRef.current) setLoadAccount(loadTrackerRef.current.summary());
       if (endedDataIdRef.current !== undefined) settle(endedDataIdRef.current);
+      // After the stack was re-read (its slice UIDs are read once).
+      publishVolume();
     };
     /** At most one reconciliation per frame, however many events come. */
     const scheduleReconcile = () => {
@@ -1034,13 +1175,18 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       invalidPositionRef.current = false;
       endedDataIdRef.current = undefined;
       loadTrackerRef.current = createLoadTracker(dataId, loadInputsRef.current);
+      instanceHeadersRef.current = [];
+      volumeChanged();
       setLoadAccount(loadTrackerRef.current.summary());
+      // "Verifying calibration…" at once (the old volume's labels with it).
+      publishVolume();
     });
     app.addEventListener('loadend', (event: DicomLoadEndEvent) => {
       // An in-flight load can finish while this viewer is being removed,
       // or after it was replaced by another Series.
       if (!isMountedRef.current || isStaleLoadEvent(activeDataIdRef.current, event)) return;
       loadTrackerRef.current?.ended();
+      volumeChanged();
       endedDataIdRef.current = `${event.dataid}`;
       // The (first) stack is shown right away.
       cancelReconcile();
@@ -1052,6 +1198,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     const onDataChange = (event: { dataid?: unknown }) => {
       if (!isMountedRef.current || isStaleLoadEvent(activeDataIdRef.current, event)) return;
       loadTrackerRef.current?.stored();
+      volumeChanged();
       scheduleReconcile();
     };
     app.addEventListener('dataadd', onDataChange);
@@ -1106,6 +1253,11 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     app.addEventListener('loaditem', (event: DicomLoadItemEvent) => {
       if (!isMountedRef.current || isStaleLoadEvent(activeDataIdRef.current, event)) return;
       loadTrackerRef.current?.item(event.source, storedSize(event.dataid));
+      // This item's own header, before dwv merges it (it loses the tags of
+      // slices with duplicate or missing Instance Numbers there).
+      instanceHeadersRef.current.push(snapshotInstanceHeader(event.data));
+      volumeChanged();
+      scheduleReconcile();
       let name = '';
       if (typeof event.source === 'string') {
         name = event.source;
@@ -1131,6 +1283,9 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       const tracker = loadTrackerRef.current;
       if (tracker && event.source === undefined) tracker.failedAll();
       else tracker?.failed(event.source, storedSize(event.dataid));
+      volumeChanged();
+      // A failure after the volume was verified: unavailable at once.
+      if (volumeRef.current?.status === 'verified') publishVolume();
       // Kept only as presented: dwv's message can carry patient details.
       pendingErrorsRef.current.push(presentLoadError(event, loadInputsRef.current));
       scheduleReconcile();
@@ -1146,12 +1301,58 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     };
     app.addEventListener('zoomchange', onViewChange);
     app.addEventListener('offsetchange', onViewChange);
-    // The Ruler is a thin line: no perpendicular end ticks over the edges
-    // of what is measured (Issue #68). dwv adds a draw layer on the first
-    // drawing of a stack.
+    /**
+     * The calibration a draw layer's drawings are measured in: the volume's
+     * when the layer belongs to the stack on screen (its reference view
+     * layer is one of that stack's), otherwise unavailable.
+     */
+    const volumeOfDrawLayer = (
+      drawLayer: ReturnType<App['getDrawLayers']>[number]
+    ): VolumeCalibration => {
+      const dataId = shownDataIdRef.current;
+      if (!isMountedRef.current || !dataId || activeDataIdRef.current !== dataId) {
+        return UNKNOWN_VOLUME;
+      }
+      const referenceId = drawLayer.getReferenceLayerId();
+      const ownImage = (app.getViewLayersByDataId(dataId) ?? []).some(
+        (viewLayer) => viewLayer.getId() === referenceId
+      );
+      return ownImage ? getVolume() : UNKNOWN_VOLUME;
+    };
+    /**
+     * The label text of a drawing of `drawLayer` (its own data: this
+     * viewer's annotations only), from the one measurement policy.
+     * Undefined: no annotation yet (a drawing still being drawn).
+     */
+    const labelResolver =
+      (drawLayer: ReturnType<App['getDrawLayers']>[number]) =>
+      (groupId: string, kind: MeasurementKind) => {
+        const annotation = app.getData(drawLayer.getDataId())?.annotationGroup?.find(groupId);
+        if (!annotation) return undefined;
+        const readout = readMeasurement(annotation, volumeOfDrawLayer(drawLayer));
+        // Not the measurement of its group's shape: not dwv's Ruler / Rectangle.
+        if (readout.kind !== kind) return UNAVAILABLE_TEXT;
+        return canvasLabelText(readout, parseLabelExpression(annotation.textExpr, kind));
+      };
+    // dwv adds a draw layer on the first drawing of a stack (and for data
+    // with annotations). Each of this viewer's draw layers:
+    // - draws the Ruler as a thin line, without perpendicular end ticks over
+    //   the edges of what is measured (Issue #68);
+    // - shows measurement labels only through the policy (Issue #80): the
+    //   guard is attached, the layer repainted and only then shown.
     app.addEventListener('drawlayeradd', () => {
-      for (const drawLayer of app.getDrawLayers()) {
-        keepRulerEndTicksHidden(drawLayer.getKonvaLayer());
+      for (const drawLayer of drawLayersOf(app)) {
+        try {
+          keepRulerEndTicksHidden(drawLayer.getKonvaLayer());
+        } catch {
+          // Ticks shown: dwv's own drawing, not a measurement.
+        }
+        try {
+          const { layer, container } = konvaOf(drawLayer);
+          attachLabelGuard(layer, labelResolver(drawLayer), container);
+        } catch {
+          // The layer stays hidden (never shown unguarded).
+        }
       }
     });
     // The drawing of an open measurement dialog: removed (deleted, its
@@ -1199,8 +1400,9 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       forgetLoad();
       releaseDwvData(app);
     };
-    // closeMeasurement is stable: the dwv App is still created once.
-  }, [closeMeasurement]);
+    // closeMeasurement and getVolume are stable: the dwv App is still
+    // created once.
+  }, [closeMeasurement, getVolume]);
 
   // dwv's dialog hook is module-global: requests for this viewer's own
   // drawings come here (`DicomViewer.roiDialog`), as long as it is mounted.
@@ -1372,7 +1574,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
               canRunTool={canRunTool}
               isDataLoaded={isDataLoaded}
               metaData={currentMetaData}
-              calibration={calibration}
+              volumeCalibration={volumeCalibration}
               isLoadSuccessful={
                 isDataLoaded &&
                 isLoadSuccessful &&
@@ -1413,6 +1615,8 @@ export const DicomViewer: FC<DicomViewerProps> = ({
               <div
                 ref={containerRef}
                 id="layerGroup0"
+                // Scopes the rule that hides unguarded draw layers (#80).
+                className="dicom-viewer-layers"
                 style={{
                   position: 'absolute',
                   left: 0,
@@ -1475,16 +1679,19 @@ export const DicomViewer: FC<DicomViewerProps> = ({
         {!!measurementRequest &&
           (() => {
             // One mount per opened drawing, its actions bound to it. Read
-            // when rendered (and again on dwv's update of it), from dwv's
-            // quantification; the label only beside a verified value.
+            // when rendered (and again on dwv's update of it, or a change of
+            // the volume's calibration), from dwv's quantification through
+            // the same policy as the label on the image, which it shows.
             const { id, annotation } = measurementRequest;
-            const readout = readMeasurement(annotation, getAnnotatedImage(measurementRequest));
+            const readout = readMeasurement(annotation, getAnnotatedVolume(measurementRequest));
+            const label = parseLabelExpression(annotation.textExpr, readout.kind);
             return (
               <DicomViewerMeasurementDialog
                 key={id}
                 readout={readout}
                 labelExpression={measurementRequest.labelExpression}
-                label={measurementLabel(annotation, readout)}
+                labelText={canvasLabelText(readout, label)}
+                noteLines={label.noteLines}
                 onClose={() => closeMeasurement(id)}
                 onSaveLabel={(labelExpression) => saveMeasurementLabel(id, labelExpression)}
               />

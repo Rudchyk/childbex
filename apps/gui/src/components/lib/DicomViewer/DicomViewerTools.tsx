@@ -22,9 +22,9 @@ import CheckIcon from '@mui/icons-material/Check';
 import { green } from '@mui/material/colors';
 import HighlightOffIcon from '@mui/icons-material/HighlightOff';
 import {
-  describeCalibration,
-  type LengthCalibration,
-} from './DicomViewer.calibration';
+  describeVolume,
+  type VolumeCalibration,
+} from './DicomViewer.measurementPolicy';
 
 interface DicomViewerToolsProps {
   tools: readonly string[];
@@ -39,8 +39,11 @@ interface DicomViewerToolsProps {
   isLoadSuccessful: boolean;
   loadErrorEvents: DicomLoadError[];
   metaData: Record<string, unknown>;
-  /** Calibration of lengths of the displayed image. */
-  calibration?: LengthCalibration;
+  /**
+   * The measurement calibration of the loaded volume: the same policy as
+   * every value on the image, in the dialog and copied.
+   */
+  volumeCalibration?: VolumeCalibration;
   onClean?: () => void;
   /** Whether Clean is enabled (default: when data is loaded). */
   canClean?: boolean;
@@ -70,7 +73,7 @@ export const DicomViewerTools: FC<DicomViewerToolsProps> = ({
   onReset,
   onActualPixels,
   metaData,
-  calibration,
+  volumeCalibration,
   loadErrorEvents,
   onClean,
   canClean = isDataLoaded,
@@ -102,7 +105,7 @@ export const DicomViewerTools: FC<DicomViewerToolsProps> = ({
         return null;
     }
   };
-  const calibrationInfo = calibration ? describeCalibration(calibration) : null;
+  const calibrationInfo = volumeCalibration ? describeVolume(volumeCalibration) : null;
 
   return (
     <Stack
@@ -182,10 +185,17 @@ export const DicomViewerTools: FC<DicomViewerToolsProps> = ({
           <Chip
             size="small"
             variant="outlined"
-            color={calibrationInfo.calibrated ? 'default' : 'warning'}
+            color={
+              calibrationInfo.tone === 'ok'
+                ? 'default'
+                : calibrationInfo.tone === 'info'
+                  ? 'info'
+                  : 'warning'
+            }
             icon={<StraightenIcon />}
             label={calibrationInfo.label}
             data-testid="length-calibration"
+            data-status={volumeCalibration?.status}
           />
         </Tooltip>
       )}
