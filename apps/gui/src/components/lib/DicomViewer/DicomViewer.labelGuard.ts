@@ -18,7 +18,12 @@
  * - a draw layer is invisible until its guard is attached and has
  *   repainted it (`DicomViewer.css`: dwv's `drawLayer` class without
  *   `data-measurement-labels`): dwv can paint existing annotations of a new
- *   draw layer before it reports the layer (`drawlayeradd`).
+ *   draw layer before it reports the layer (`drawlayeradd`);
+ * - a layer any of whose labels could not be rewritten and read back, or
+ *   whose guard could not be attached, run or paint (no container, a
+ *   throwing listener registration, a failed first paint or repaint), is
+ *   concealed at once, by its container and by Konva's own visibility
+ *   (`concealLayer`): no old or dwv label stays on screen.
  *
  * Text is only set when it differs (Konva ignores an unchanged value), so a
  * change schedules at most one more draw and never a loop.
@@ -45,6 +50,9 @@ export interface GuardLayer {
   on(event: string, handler: () => void): unknown;
   off(event: string): unknown;
   draw(): unknown;
+  /** Konva's own visibility: a hidden layer is cleared and paints nothing. */
+  visible(): boolean;
+  visible(visible: boolean): unknown;
 }
 
 /** Konva event, namespaced: one guard listener per layer. */
@@ -68,8 +76,19 @@ const POSITION_GROUP = 'position-group';
  */
 export type LabelResolver = (groupId: string, kind: MeasurementKind) => string | undefined;
 
-const setText = (node: GuardTextNode, text: string) => {
-  if (node.text() !== text) node.text(text);
+/**
+ * Sets `text` on a node and reads it back: true only when the node now
+ * holds exactly that text (a setter that throws or ignores the value is a
+ * failure). Text is only set when it differs (Konva ignores an unchanged
+ * value), so a change schedules at most one more draw and never a loop.
+ */
+const rewrite = (node: GuardTextNode, text: string) => {
+  try {
+    if (node.text() !== text) node.text(text);
+    return node.text() === text;
+  } catch {
+    return false;
+  }
 };
 
 /** The guarded text of one Konva text node of a draw layer. */
@@ -92,8 +111,11 @@ const labelText = (node: GuardTextNode, resolve: LabelResolver) => {
 };
 
 /**
- * Sets every label of `layer` to its guarded text (now). False when the
- * layer's labels could not even be found: nothing on it can be trusted.
+ * Sets every label of `layer` to its guarded text (now). True only when
+ * every text node of the layer was found and now holds its guarded text
+ * (or, when that could not be set, "Measurement unavailable"): false means
+ * some label on the layer may still be dwv's own or an old one, so nothing
+ * on it can be shown.
  */
 export const guardLayerLabels = (layer: GuardLayer, resolve: LabelResolver) => {
   let nodes: GuardTextNode[];
@@ -103,45 +125,150 @@ export const guardLayerLabels = (layer: GuardLayer, resolve: LabelResolver) => {
   } catch {
     return false;
   }
+  let safe = true;
   for (const node of nodes) {
+    let text: string;
     try {
-      setText(node, labelText(node, resolve));
+      text = labelText(node, resolve);
     } catch {
-      try {
-        setText(node, UNAVAILABLE_TEXT);
-      } catch {
-        // Nothing more can be done for this node.
-      }
+      text = UNAVAILABLE_TEXT;
     }
+    if (rewrite(node, text)) continue;
+    if (text !== UNAVAILABLE_TEXT && rewrite(node, UNAVAILABLE_TEXT)) continue;
+    safe = false;
   }
-  return true;
+  return safe;
 };
 
 /**
+ * Hides a layer by every means there is, and never throws: its container
+ * loses the guard attribute (`DicomViewer.css` hides it), and Konva's own
+ * visibility is turned off (Konva then hides the layer's canvas, and a
+ * paint in progress clears it and draws nothing: inside `beforeDraw` this
+ * removes the old pixels too, with or without a container).
+ */
+export const concealLayer = (layer: GuardLayer, container?: Element | null) => {
+  try {
+    container?.removeAttribute(LABEL_GUARD_ATTRIBUTE);
+  } catch {
+    // The Konva visibility below still hides it.
+  }
+  try {
+    if (layer.visible() !== false) layer.visible(false);
+  } catch {
+    // The container attribute above still hides it.
+  }
+};
+
+/** The guard of a layer: how often it ran, and whether its last run was safe. */
+interface GuardState {
+  runs: number;
+  safe: boolean;
+}
+const guards = new WeakMap<GuardLayer, GuardState>();
+
+/**
  * Guards `layer` (again: attaching replaces the listener), repaints it at
- * once and only then shows its container. A layer whose labels cannot be
- * guarded is hidden again (its container loses the attribute), in the same
- * task as the paint, so the browser never shows it.
+ * once and only then shows it. Returns whether it is shown.
+ *
+ * On every paint (`beforeDraw`, before Konva clears and paints the layer)
+ * the guard rewrites every label; the layer is shown only when that fully
+ * succeeded and it has a container to show. Otherwise, and on any error
+ * (attaching the listener, the first paint, a paint without the guard
+ * running), it is concealed (`concealLayer`) in the same task, so the
+ * browser never shows an old or dwv's own label. A later fully guarded
+ * paint shows it again.
  */
 export const attachLabelGuard = (
   layer: GuardLayer,
   resolve: LabelResolver,
   container?: Element | null
 ) => {
-  let guarded = true;
-  layer.off(LABEL_GUARD_EVENT);
-  layer.on(LABEL_GUARD_EVENT, () => {
-    guarded = guardLayerLabels(layer, resolve);
-    if (!guarded) container?.removeAttribute(LABEL_GUARD_ATTRIBUTE);
-  });
-  // A synchronous draw (in the same task as dwv's paint of the new layer):
-  // the guarded labels are painted before the browser shows a frame.
-  layer.draw();
-  if (guarded) container?.setAttribute(LABEL_GUARD_ATTRIBUTE, LABEL_GUARD_ON);
+  // Hidden (CSS) until this guard has painted it; Konva's visibility is
+  // left as is, so a layer already shown is not cleared for a frame.
+  try {
+    container?.removeAttribute(LABEL_GUARD_ATTRIBUTE);
+  } catch {
+    concealLayer(layer, container);
+    return false;
+  }
+  const state: GuardState = { runs: 0, safe: false };
+  try {
+    guards.set(layer, state);
+    layer.off(LABEL_GUARD_EVENT);
+    layer.on(LABEL_GUARD_EVENT, () => {
+      state.runs += 1;
+      let safe = false;
+      try {
+        safe = !!container && guardLayerLabels(layer, resolve);
+        if (safe && container) {
+          container.setAttribute(LABEL_GUARD_ATTRIBUTE, LABEL_GUARD_ON);
+          if (layer.visible() !== true) layer.visible(true);
+        }
+      } catch {
+        safe = false;
+      }
+      state.safe = safe;
+      if (!safe) concealLayer(layer, container);
+    });
+    // A synchronous draw (in the same task as dwv's paint of the new
+    // layer): the guarded labels are painted before the browser shows a
+    // frame.
+    layer.draw();
+  } catch {
+    state.safe = false;
+    concealLayer(layer, container);
+    return false;
+  }
+  if (state.runs === 0 || !state.safe) {
+    state.safe = false;
+    concealLayer(layer, container);
+    return false;
+  }
+  return true;
 };
 
-/** Removes the guard: the layer is hidden again (never shown unguarded). */
+/**
+ * Repaints a guarded layer now (after an invalidation: its labels follow the
+ * policy again, in the same task). Conceals it when it is not guarded, the
+ * paint fails, or the guard did not run or failed during it. Never throws.
+ */
+export const redrawLabelGuard = (layer: GuardLayer, container?: Element | null) => {
+  const state = guards.get(layer);
+  if (!state) {
+    concealLayer(layer, container);
+    return false;
+  }
+  const runs = state.runs;
+  try {
+    layer.draw();
+  } catch {
+    state.safe = false;
+    concealLayer(layer, container);
+    return false;
+  }
+  if (state.runs === runs || !state.safe) {
+    state.safe = false;
+    concealLayer(layer, container);
+    return false;
+  }
+  return true;
+};
+
+/**
+ * Removes the guard: the layer is hidden again (never shown unguarded), by
+ * its container, or by Konva's visibility when it has none.
+ */
 export const detachLabelGuard = (layer: GuardLayer, container?: Element | null) => {
-  container?.removeAttribute(LABEL_GUARD_ATTRIBUTE);
+  guards.delete(layer);
+  if (container) {
+    try {
+      container.removeAttribute(LABEL_GUARD_ATTRIBUTE);
+    } catch {
+      concealLayer(layer, container);
+    }
+  } else {
+    concealLayer(layer, container);
+  }
   layer.off(LABEL_GUARD_EVENT);
 };

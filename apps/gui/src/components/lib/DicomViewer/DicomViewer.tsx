@@ -62,6 +62,7 @@ import {
 import {
   attachLabelGuard,
   detachLabelGuard,
+  redrawLabelGuard,
   type GuardLayer,
 } from './DicomViewer.labelGuard';
 import {
@@ -381,14 +382,16 @@ const releaseLabelGuards = (app: App) => {
 /**
  * Repaints the draw layers now (their labels follow the policy again), in
  * the same task as the change: a value no longer verified is never shown
- * for another frame.
+ * for another frame. A layer whose repaint or guard fails is concealed
+ * (`redrawLabelGuard`).
  */
 const redrawDrawLayers = (app: App) => {
   for (const drawLayer of drawLayersOf(app)) {
     try {
-      drawLayer.getKonvaLayer().draw();
+      const { layer, container } = konvaOf(drawLayer);
+      redrawLabelGuard(layer, container);
     } catch {
-      // A layer dwv already disposed of.
+      // A layer dwv already disposed of (its Konva layer is gone).
     }
   }
 };

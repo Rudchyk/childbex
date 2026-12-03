@@ -14,6 +14,7 @@ import {
   attachLabelGuard,
   detachLabelGuard,
   guardLayerLabels,
+  redrawLabelGuard,
   type GuardLayer,
   type LabelResolver,
 } from './DicomViewer.labelGuard';
@@ -301,6 +302,222 @@ describe('label guard on real Konva', () => {
   it('guardLayerLabels reports a layer it cannot read', () => {
     const broken = { find: () => { throw new Error('x'); } } as unknown as GuardLayer;
     expect(guardLayerLabels(broken, resolverOf({}))).toBe(false);
+  });
+});
+
+describe('F2: fail closed on every guard failure (real Konva)', () => {
+  const NATIVE = '86.33 mm';
+  type KonvaText = InstanceType<typeof Konva.Text>;
+  /** Makes a Konva text node's setter throw (or ignore) for some texts. */
+  const breakSetter = (text: KonvaText, mode: 'throw' | 'ignore', when: (value: string) => boolean = () => true) => {
+    const original = text.text.bind(text);
+    (text as unknown as { text: (value?: string) => unknown }).text = (value?: string) => {
+      if (value === undefined) return original();
+      if (!when(value)) return original(value);
+      if (mode === 'throw') throw new Error('synthetic setter failure');
+      return text;
+    };
+  };
+  const canvasOf = (layer: InstanceType<typeof Konva.Layer>) =>
+    (layer.getCanvas() as unknown as { _canvas: HTMLCanvasElement })._canvas;
+  const expectConcealed = (layer: InstanceType<typeof Konva.Layer>, container: Element | null) => {
+    if (container) expect(container.getAttribute(LABEL_GUARD_ATTRIBUTE)).toBeNull();
+    expect(layer.visible()).toBe(false);
+    // Konva hides the layer's canvas element itself.
+    expect(canvasOf(layer).style.display).toBe('none');
+  };
+
+  it('the reviewer’s case: a setter that throws for the label and for "unavailable" hides the layer', () => {
+    const { container, layer } = drawLayer();
+    const { text } = drawing(layer, 'ruler-group', 'a1', NATIVE);
+    breakSetter(text, 'throw');
+    expect(guardLayerLabels(asGuardLayer(layer), resolverOf({ a1: '25 mm' }))).toBe(false);
+    painted = [];
+    expect(attachLabelGuard(asGuardLayer(layer), resolverOf({ a1: '25 mm' }), container)).toBe(false);
+    expectConcealed(layer, container);
+    // The paint after the failed guard clears the layer and paints nothing.
+    expect(painted).toEqual([]);
+    // dwv's later paints never show its own text either.
+    layer.draw();
+    expect(painted).not.toContain(NATIVE);
+    expect(painted).toEqual([]);
+  });
+
+  it('a setter that silently ignores the value is a failure too (read back)', () => {
+    const { container, layer } = drawLayer();
+    const { text } = drawing(layer, 'ruler-group', 'a1', NATIVE);
+    breakSetter(text, 'ignore');
+    painted = [];
+    expect(attachLabelGuard(asGuardLayer(layer), resolverOf({ a1: '25 mm' }), container)).toBe(false);
+    expectConcealed(layer, container);
+    expect(painted).toEqual([]);
+  });
+
+  it('a label that only takes "Measurement unavailable" is shown as unavailable', () => {
+    const { container, layer } = drawLayer();
+    const { text } = drawing(layer, 'ruler-group', 'a1', NATIVE);
+    breakSetter(text, 'throw', (value) => value !== UNAVAILABLE_TEXT);
+    painted = [];
+    expect(attachLabelGuard(asGuardLayer(layer), resolverOf({ a1: '25 mm' }), container)).toBe(true);
+    expect(painted).toEqual([UNAVAILABLE_TEXT]);
+    expect(container.getAttribute(LABEL_GUARD_ATTRIBUTE)).toBe(LABEL_GUARD_ON);
+  });
+
+  it('one bad label hides the whole layer, the good ones included', () => {
+    const { container, layer } = drawLayer();
+    drawing(layer, 'ruler-group', 'good', NATIVE);
+    const { text } = drawing(layer, 'rectangle-group', 'bad', '9 cm²');
+    breakSetter(text, 'throw');
+    painted = [];
+    expect(attachLabelGuard(asGuardLayer(layer), resolverOf({ good: '1 mm', bad: '2 cm²' }), container)).toBe(false);
+    expectConcealed(layer, container);
+    expect(painted).toEqual([]);
+  });
+
+  it('listener registration that throws: hidden, also when it was guarded before', () => {
+    const { container, layer } = drawLayer();
+    drawing(layer, 'ruler-group', 'a1', NATIVE);
+    expect(attachLabelGuard(asGuardLayer(layer), resolverOf({ a1: '25 mm' }), container)).toBe(true);
+    const on = jest.spyOn(layer, 'on').mockImplementation(() => {
+      throw new Error('synthetic registration failure');
+    });
+    expect(attachLabelGuard(asGuardLayer(layer), resolverOf({ a1: '25 mm' }), container)).toBe(false);
+    on.mockRestore();
+    expectConcealed(layer, container);
+    painted = [];
+    layer.draw();
+    expect(painted).toEqual([]);
+  });
+
+  it('missing container: never shown (nothing to mark), concealed by Konva', () => {
+    const { layer } = drawLayer();
+    drawing(layer, 'ruler-group', 'a1', NATIVE);
+    painted = [];
+    expect(attachLabelGuard(asGuardLayer(layer), resolverOf({ a1: '25 mm' }), null)).toBe(false);
+    expectConcealed(layer, null);
+    expect(painted).toEqual([]);
+    layer.draw();
+    expect(painted).toEqual([]);
+  });
+
+  it('a failed first paint: hidden', () => {
+    const { container, layer } = drawLayer();
+    drawing(layer, 'ruler-group', 'a1', NATIVE);
+    const draw = jest.spyOn(layer, 'draw').mockImplementationOnce(() => {
+      throw new Error('synthetic paint failure');
+    });
+    expect(attachLabelGuard(asGuardLayer(layer), resolverOf({ a1: '25 mm' }), container)).toBe(false);
+    draw.mockRestore();
+    expectConcealed(layer, container);
+  });
+
+  it('a first paint during which the guard never ran: hidden', () => {
+    const { container, layer } = drawLayer();
+    drawing(layer, 'ruler-group', 'a1', NATIVE);
+    const draw = jest.spyOn(layer, 'draw').mockImplementationOnce(() => layer);
+    expect(attachLabelGuard(asGuardLayer(layer), resolverOf({ a1: '25 mm' }), container)).toBe(false);
+    draw.mockRestore();
+    expectConcealed(layer, container);
+  });
+
+  it('a failed repaint after invalidation (label setter): hidden at once, old label cleared', () => {
+    const { container, layer } = drawLayer();
+    const { text } = drawing(layer, 'ruler-group', 'a1', NATIVE);
+    const texts: Record<string, string> = { a1: '25 mm' };
+    attachLabelGuard(asGuardLayer(layer), (id) => texts[id], container);
+    expect(container.getAttribute(LABEL_GUARD_ATTRIBUTE)).toBe(LABEL_GUARD_ON);
+    // The volume is invalidated; the label can no longer be rewritten.
+    texts.a1 = UNAVAILABLE_TEXT;
+    breakSetter(text, 'throw');
+    painted = [];
+    expect(redrawLabelGuard(asGuardLayer(layer), container)).toBe(false);
+    expectConcealed(layer, container);
+    // Neither the old verified value nor dwv's text was painted again.
+    expect(painted).toEqual([]);
+  });
+
+  it('a repaint that throws, or runs without the guard: hidden', () => {
+    for (const failure of ['throw', 'skip'] as const) {
+      const { container, layer } = drawLayer();
+      drawing(layer, 'ruler-group', 'a1', NATIVE);
+      attachLabelGuard(asGuardLayer(layer), resolverOf({ a1: '25 mm' }), container);
+      const draw = jest.spyOn(layer, 'draw').mockImplementationOnce(() => {
+        if (failure === 'throw') throw new Error('synthetic paint failure');
+        return layer;
+      });
+      expect(redrawLabelGuard(asGuardLayer(layer), container)).toBe(false);
+      draw.mockRestore();
+      expectConcealed(layer, container);
+    }
+  });
+
+  it('repainting a layer that was never guarded (or was detached) hides it', () => {
+    const { container, layer } = drawLayer();
+    drawing(layer, 'ruler-group', 'a1', NATIVE);
+    expect(redrawLabelGuard(asGuardLayer(layer), container)).toBe(false);
+    expectConcealed(layer, container);
+    const other = drawLayer();
+    drawing(other.layer, 'ruler-group', 'b1', NATIVE);
+    attachLabelGuard(asGuardLayer(other.layer), resolverOf({ b1: '1 mm' }), other.container);
+    detachLabelGuard(asGuardLayer(other.layer), other.container);
+    painted = [];
+    expect(redrawLabelGuard(asGuardLayer(other.layer), other.container)).toBe(false);
+    expectConcealed(other.layer, other.container);
+    expect(painted).not.toContain(NATIVE);
+  });
+
+  it('detaching without a container conceals by Konva', () => {
+    const { layer } = drawLayer();
+    drawing(layer, 'ruler-group', 'a1', NATIVE);
+    detachLabelGuard(asGuardLayer(layer), null);
+    expect(layer.visible()).toBe(false);
+  });
+
+  it('reattachment after a failure: shown again only after a fully guarded paint', () => {
+    const { container, layer } = drawLayer();
+    const { text } = drawing(layer, 'ruler-group', 'a1', NATIVE);
+    const original = text.text;
+    breakSetter(text, 'throw');
+    expect(attachLabelGuard(asGuardLayer(layer), resolverOf({ a1: '25 mm' }), container)).toBe(false);
+    expectConcealed(layer, container);
+    (text as unknown as { text: typeof original }).text = original;
+    painted = [];
+    expect(attachLabelGuard(asGuardLayer(layer), resolverOf({ a1: '25 mm' }), container)).toBe(true);
+    expect(layer.visible()).toBe(true);
+    expect(canvasOf(layer).style.display).not.toBe('none');
+    expect(container.getAttribute(LABEL_GUARD_ATTRIBUTE)).toBe(LABEL_GUARD_ON);
+    expect(painted).toEqual(['25 mm']);
+  });
+
+  it('a transient failure: concealed, then shown by the next fully guarded paint', () => {
+    const { container, layer } = drawLayer();
+    drawing(layer, 'ruler-group', 'a1', NATIVE);
+    let broken = false;
+    const resolve: LabelResolver = () => {
+      if (broken) throw new Error('synthetic');
+      return '25 mm';
+    };
+    attachLabelGuard(asGuardLayer(layer), resolve, container);
+    // A throwing resolver is only "unavailable" (still safe, still shown).
+    broken = true;
+    painted = [];
+    expect(redrawLabelGuard(asGuardLayer(layer), container)).toBe(true);
+    expect(painted).toEqual([UNAVAILABLE_TEXT]);
+    // A layer whose labels cannot be read is concealed, then recovers.
+    const find = jest.spyOn(layer, 'find').mockImplementation(() => {
+      throw new Error('synthetic');
+    });
+    painted = [];
+    expect(redrawLabelGuard(asGuardLayer(layer), container)).toBe(false);
+    expectConcealed(layer, container);
+    expect(painted).toEqual([]);
+    find.mockRestore();
+    broken = false;
+    painted = [];
+    expect(redrawLabelGuard(asGuardLayer(layer), container)).toBe(true);
+    expect(layer.visible()).toBe(true);
+    expect(container.getAttribute(LABEL_GUARD_ATTRIBUTE)).toBe(LABEL_GUARD_ON);
+    expect(painted).toEqual(['25 mm']);
   });
 });
 

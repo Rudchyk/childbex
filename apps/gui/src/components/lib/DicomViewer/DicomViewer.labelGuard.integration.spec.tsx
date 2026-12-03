@@ -423,6 +423,29 @@ describe('measurement labels through the viewer (Issue #80)', () => {
     expect(screen.getByTestId('length-calibration').dataset.status).toBe('unavailable');
   });
 
+  it('F2: a label that cannot be rewritten after an invalidation hides the layer (no old value)', async () => {
+    const { app } = await renderViewer();
+    loadStack(app, CALIBRATED);
+    const annotation = ruler('a1', 25);
+    app.annotations.push(annotation);
+    const drawLayer = addDrawLayer(app, [annotation]);
+    expect(shownOf(drawLayer)).toEqual(['25 mm']);
+    // The Konva text node now refuses every new text (throws).
+    const text = drawLayer.layer.findOne('Text');
+    const read = text.text.bind(text);
+    text.text = (value?: string) => {
+      if (value === undefined) return read();
+      throw new Error('synthetic setter failure');
+    };
+    act(() => app.fire('error', { dataid: '0', source: '/1', error: new Error('late') }));
+    // In the same task: concealed, neither the old verified value nor dwv's text.
+    expect(shownOf(drawLayer)).toEqual([]);
+    expect(drawLayer.container.getAttribute(LABEL_GUARD_ATTRIBUTE)).toBeNull();
+    expect(drawLayer.layer.visible()).toBe(false);
+    runFrames();
+    expect(shownOf(drawLayer)).toEqual([]);
+  });
+
   it('unmount removes every guard: the layers are hidden, nothing guarded remains', async () => {
     const { app, unmount } = await renderViewer();
     loadStack(app, CALIBRATED);
