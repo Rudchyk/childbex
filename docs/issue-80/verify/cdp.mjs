@@ -16,11 +16,19 @@ export const FAKE_KEYCLOAK = `window.keycloak = {
   updateToken: async () => false, login() {}, logout() {}, isTokenExpired: () => false,
 };`;
 
+/**
+ * Phase 80.3: HEADED=1 runs a visible Chrome window. Its device pixel ratio
+ * is real (--force-device-scale-factor), not CDP emulation, and the page
+ * keeps the browser's own Fullscreen API.
+ */
+export const HEADED = process.env.HEADED === '1';
+
 export async function launch(outDir, { port = 9400, width = 1366, height = 768, dpr = 1 } = {}) {
   mkdirSync(outDir, { recursive: true });
   const chrome = spawn(CHROME, [
-    '--headless=new', `--remote-debugging-port=${port}`,
-    `--user-data-dir=${resolve(outDir, `profile-${port}`)}`, '--no-first-run',
+    ...(HEADED ? [`--force-device-scale-factor=${dpr}`, '--window-position=0,0'] : ['--headless=new']),
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${resolve(outDir, `profile-${port}`)}`, '--no-first-run', '--no-default-browser-check',
     `--window-size=${width},${height}`, 'about:blank',
   ], { stdio: 'ignore' });
   let wsUrl;
@@ -114,9 +122,29 @@ export async function launch(outDir, { port = 9400, width = 1366, height = 768, 
   await send('Page.enable');
   await send('Runtime.enable');
   await send('DOM.enable');
-  await metrics(width, height);
+  // Headed: the window's own size and the real device scale factor.
+  if (!HEADED) await metrics(width, height);
+  // Headed: the window in front, or the browser refuses real fullscreen
+  // ("not granted") even to a trusted click.
+  else await send('Page.bringToFront');
+  /** Resizes the page: the real window when headed, else the emulated viewport. */
+  // Headed: the window is sized so that the page's own viewport (inside the
+  // browser's tab strip and address bar) is w × h CSS px, as headless.
+  const resize = async (w, h) => {
+    if (!HEADED) return metrics(w, h);
+    const { windowId } = await send('Browser.getWindowForTarget');
+    await send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } }).catch(() => undefined);
+    for (let i = 0; i < 3; i++) {
+      const inner = (await send('Runtime.evaluate', { expression: '[innerWidth, innerHeight]', returnByValue: true })).result.value;
+      if (inner[0] === w && inner[1] === h) break;
+      const { bounds } = await send('Browser.getWindowBounds', { windowId });
+      await send('Browser.setWindowBounds', { windowId, bounds: { width: bounds.width + w - inner[0], height: bounds.height + h - inner[1] } });
+      await sleep(300);
+    }
+  };
+  if (HEADED) await resize(width, height);
   const close = () => { try { ws.close(); } catch { /* closed */ } chrome.kill(); };
-  return { send, evaluate, waitFor, metrics, mouse, click, drag, key, wheel, screenshot, consoleLog, listeners, close };
+  return { send, evaluate, waitFor, metrics, resize, mouse, click, drag, key, wheel, screenshot, consoleLog, listeners, close };
 }
 
 /** Loads local files into the standalone viewer's import. */

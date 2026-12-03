@@ -44,6 +44,7 @@ const verified = (basis, rs, cs, toolbar, qualifier = '', description) => ({
   copyLimitation: [COPY[basis][1], description ? `Calibration description in the images: “${description}”.` : ''].filter(Boolean).join(' '),
 });
 const MR = '1.2.840.10008.5.1.4.1.1.4'; // MR Image Storage
+const PET = '1.2.840.10008.5.1.4.1.1.128'; // Positron Emission Tomography Image Storage
 const UNKNOWN_SOP = '1.2.826.0.1.3680043.10.9999.80.99'; // a synthetic SOP Class no standard defines
 const unavailable = (...codes) => ({ status: 'unavailable', codes });
 
@@ -69,6 +70,15 @@ export const FULL_STEPS = [
   'slice-back',
   'focus-mode',
   'focus-dialog',
+  // Phase 80.3 headed acceptance
+  'dialog-keys',
+  'resize',
+  'resize-back',
+  'focus-exit',
+  'delete',
+  'delete-undo',
+  'delete-redo',
+  'fixed-geometry',
 ];
 /** The interactions of every other scenario. */
 export const BASIC_STEPS = ['draw-ruler', 'draw-rectangle', 'dialog-ruler', 'copy-ruler', 'dialog-rectangle', 'copy-rectangle'];
@@ -234,6 +244,13 @@ export const SCENARIOS = [
   {
     name: 'ctDerivedSecondary', viewer: 'public', steps: BASIC_STEPS,
     slices: S(3, () => ({ imageType: 'DERIVED\\SECONDARY\\AXIAL', ps: '0.8\\0.5' })),
+    expect: verified('patient', 0.8, 0.5, 'mm · 0.8 × 0.5 mm/px'),
+  },
+  // ---- Phase 80.3: PET Image Storage (no Image Type Value 3 terms defined)
+  {
+    name: 'petPatient', viewer: 'public', steps: BASIC_STEPS,
+    // Series Date / Time: Type 1 in the PET Series Module (synthetic values).
+    slices: S(3, () => ({ sopClass: PET, modality: 'PT', imageType: 'ORIGINAL\\PRIMARY', seriesDate: '20260101', seriesTime: '120000', ps: '0.8\\0.5' })),
     expect: verified('patient', 0.8, 0.5, 'mm · 0.8 × 0.5 mm/px'),
   },
 ];

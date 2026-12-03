@@ -9,6 +9,9 @@ import { RUNS, SCENARIOS } from './manifest.mjs';
 
 const [file, reportFile] = process.argv.slice(2);
 const results = JSON.parse(readFileSync(file, 'utf8'));
+// Phase 80.3: a headed run (real DPR, the browser's real Fullscreen API).
+const headed = results.headed === true;
+const fsKind = headed ? 'real fullscreen' : 'emulated fullscreen';
 const checks = [];
 const check = (run, name, ok, detail) => checks.push({ run, name, ok: !!ok, ...(ok ? {} : { detail }) });
 
@@ -122,7 +125,7 @@ for (const { scenario, dpr } of RUNS) {
       check(key, `${name}: no calibration badge`, d.calibration === null, d.calibration);
       check(key, `${name}: Copy disabled`, d.copyDisabled === true, d.copyDisabled);
     }
-    if (name === 'focus-dialog') check(key, 'focus-dialog (emulated fullscreen): inside the fullscreen element', d.inFullscreen === true, d.inFullscreen);
+    if (name === 'focus-dialog') check(key, `focus-dialog (${fsKind}): inside the fullscreen element`, d.inFullscreen === true, d.inFullscreen);
   }
   // Copy: the oracle's value, the manifest's calibration label and its
   // limitation (F4), for the Ruler and the Rectangle of every scenario.
@@ -255,10 +258,47 @@ for (const { scenario, dpr } of RUNS) {
   }
   if (sc.steps.includes('focus-mode')) {
     const f = rec.steps['focus-mode'];
-    // Headless Chrome refuses the Fullscreen API: run.mjs emulates a granted
-    // one. This checks the viewer's behaviour, not real headed fullscreen.
-    check(key, 'focus-mode (emulated fullscreen): viewer in focus mode, fullscreen requested', f?.state?.focus === 'true' && f.state.fs.includes('request'), f?.state);
+    if (headed) {
+      // Phase 80.3: the browser's real Fullscreen API (headed Chrome).
+      check(key, 'focus-mode (real fullscreen): focus mode, fullscreen granted by the browser', f?.state?.focus === 'true' && f.state.fs.includes('granted') && f.state.fullscreen === true, f?.state);
+    } else {
+      // Headless Chrome refuses the Fullscreen API: run.mjs emulates a granted
+      // one. This checks the viewer's behaviour, not real headed fullscreen.
+      check(key, 'focus-mode (emulated fullscreen): viewer in focus mode, fullscreen requested', f?.state?.focus === 'true' && f.state.fs.includes('request'), f?.state);
+    }
   }
+  if (sc.steps.includes('focus-exit')) {
+    const f = rec.steps['focus-exit'];
+    check(key, `focus-exit (${fsKind}): focus mode and fullscreen left`, f?.state?.focus !== 'true' && f?.state?.fullscreen === false, f?.state);
+  }
+  // Phase 80.3: the same image-pixel geometry keeps the same text.
+  const rulerAt = (n) => Object.values(rec.steps[n]?.shapes ?? {}).find((x) => x?.kind === 'ruler');
+  const sameAs = (n, ref) => { const a = rulerAt(n); const b = rulerAt(ref); return !!a && !!b && near(a.imgA, b.imgA) && near(a.imgB, b.imgB) && a.text === b.text; };
+  if (sc.steps.includes('resize')) {
+    const r = rec.steps.resize;
+    check(key, 'resize: the window really changed size', r && (r.inner.w !== r.innerBefore.w || r.inner.h !== r.innerBefore.h), r);
+    check(key, 'resize: same drawing and text', sameAs('resize', 'actual-pixels'), [rulerAt('resize'), rulerAt('actual-pixels')]);
+    check(key, 'resize-back: same drawing and text', sameAs('resize-back', 'actual-pixels'), rulerAt('resize-back'));
+  }
+  if (sc.steps.includes('focus-exit')) check(key, 'focus-exit: same drawing and text', sameAs('focus-exit', 'actual-pixels'), rulerAt('focus-exit'));
+  if (sc.steps.includes('dialog-keys')) {
+    const k = rec.steps['dialog-keys'];
+    check(key, 'dialog-keys: Delete, Backspace, Ctrl+Z, Ctrl+arrows change no drawing (#70/#76)', k && k.before.rulers === k.after.rulers && k.before.rects === k.after.rects, k);
+    check(key, 'dialog-keys: the slice did not change', k && k.before.barcode === k.after.barcode, k);
+    check(key, 'dialog-keys: the dialog stayed open', k?.dialogOpen === true, k);
+  }
+  if (sc.steps.includes('delete')) {
+    const d = rec.steps.delete;
+    const u = rec.steps['delete-undo'];
+    const r = rec.steps['delete-redo'];
+    const rect = (n) => Object.values(rec.steps[n]?.shapes ?? {}).find((x) => x?.kind === 'rectangle');
+    check(key, 'delete: the Rectangle is removed', d?.counts?.rects === 0, d?.counts);
+    check(key, 'delete: no paint of its label afterwards (no orphan)', d?.paintedLater === 0, d);
+    check(key, 'delete-undo: the Rectangle is back', u?.counts?.rects === 1, u?.counts);
+    check(key, 'delete-undo: same geometry and text', !!rect('delete-undo') && near(rect('delete-undo').imgA, d.before.imgA) && near(rect('delete-undo').imgB, d.before.imgB) && rect('delete-undo').text === d.before.text, [rect('delete-undo'), d?.before]);
+    check(key, 'delete-redo: removed again', r?.counts?.rects === 0, r?.counts);
+  }
+  if (headed) check(key, `headed: real device pixel ratio ${dpr}`, rec.final?.state?.dpr === dpr, rec.final?.state?.dpr);
   check(key, 'no browser prompt (#77)', rec.final?.state?.prompts === 0, rec.final?.state?.prompts);
   check(key, 'every draw layer guarded at the end', (rec.final?.state?.guardedLayers ?? []).every((g) => g === 'guarded') && (rec.final?.state?.guardedLayers ?? []).length > 0, rec.final?.state?.guardedLayers);
 
@@ -284,6 +324,25 @@ for (const { scenario, dpr } of RUNS) {
   check(key, 'no other host than the app’s sign-in and fonts (both blocked)', unexpectedHosts.length === 0, unexpectedHosts.slice(0, 5));
   const exceptions = (rec.console ?? []).filter((l) => /^EXC/.test(l) && !/login iframe|Timeout when waiting for 3rd party check iframe/.test(l));
   check(key, 'no page exception (but the sign-in check, blocked here)', exceptions.length === 0, exceptions);
+}
+
+// Phase 80.3 B4: the same image-pixel geometry, the same value at every DPR.
+for (const sc of SCENARIOS.filter((s) => s.steps.includes('fixed-geometry') && (s.dpr ?? [1]).length > 1)) {
+  const fixed = (s) => {
+    const rec = results.runs.find((r) => r.key === `${sc.name}@${s}`);
+    const f = rec?.steps['fixed-geometry'];
+    return f && f.shapes?.[f.id];
+  };
+  const runs = (sc.dpr ?? [1]).map((d) => ({ dpr: d, shape: fixed(d) }));
+  if (runs.some((r) => !r.shape)) {
+    if (runs.some((r) => r.shape)) check(sc.name, 'fixed-geometry: recorded at every DPR', false, runs.map((r) => r.dpr));
+    continue;
+  }
+  const [first, ...rest] = runs;
+  const target = (r) => Math.max(Math.abs(r.shape.imgA.x - 90), Math.abs(r.shape.imgA.y - 60), Math.abs(r.shape.imgB.x - 170), Math.abs(r.shape.imgB.y - 110));
+  check(sc.name, 'fixed-geometry: drawn on the requested image pixels (±1 px) at every DPR', runs.every((r) => target(r) <= 1), runs.map((r) => ({ dpr: r.dpr, a: r.shape.imgA, b: r.shape.imgB })));
+  check(sc.name, 'fixed-geometry: same image geometry at every DPR (±0.05 px)', rest.every((r) => near(r.shape.imgA, first.shape.imgA) && near(r.shape.imgB, first.shape.imgB)), runs.map((r) => ({ dpr: r.dpr, a: r.shape.imgA, b: r.shape.imgB })));
+  check(sc.name, 'fixed-geometry: same value at every DPR', rest.every((r) => r.shape.text === first.shape.text), runs.map((r) => ({ dpr: r.dpr, text: r.shape.text })));
 }
 
 const extra = results.runs.filter((r) => !RUNS.some((x) => `${x.scenario}@${x.dpr}` === r.key));

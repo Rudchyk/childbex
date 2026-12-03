@@ -13,6 +13,8 @@
 //       Image Storage, none otherwise); null omits it
 //     calibrationType ('GEOMETRY', …), calibrationDescription
 //     frames: Number of Frames (> 1 repeats the pixel data per frame)
+//     seriesDate, seriesTime: raw DA / TM strings (PET Series Module, Type 1;
+//       dwv reads them for a PT image)
 //     noPlane: true omits Image Position / Orientation (Patient)
 //     z: slice position (mm)
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
@@ -79,6 +81,8 @@ spec.slices.forEach((s, index) => {
     ...(imageType ? [text(0x0008, 0x0008, 'CS', imageType)] : []),
     ...(sopClass !== null ? [text(0x0008, 0x0016, 'UI', sopClass)] : []),
     text(0x0008, 0x0018, 'UI', sop),
+    ...opt(s.seriesDate, (v) => text(0x0008, 0x0021, 'DA', v)),
+    ...opt(s.seriesTime, (v) => text(0x0008, 0x0031, 'TM', v)),
     ...(s.modality !== null ? [text(0x0008, 0x0060, 'CS', s.modality ?? 'CT')] : []),
     ...opt(s.conversionType, (v) => text(0x0008, 0x0064, 'CS', v)),
     text(0x0010, 0x0010, 'PN', 'SYNTHETIC^PHANTOM'),

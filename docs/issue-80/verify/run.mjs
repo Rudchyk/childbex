@@ -17,7 +17,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { FAKE_KEYCLOAK, importFiles, launch, LOADED, sleep } from './cdp.mjs';
+import { FAKE_KEYCLOAK, HEADED, importFiles, launch, LOADED, sleep } from './cdp.mjs';
 import { RUNS, SCENARIOS } from './manifest.mjs';
 
 const [base, outDir, portArg, onlyArg] = process.argv.slice(2);
@@ -150,12 +150,24 @@ const INSTRUMENT = `
     navigator.clipboard.writeText = (text) => { window.__copied.push(text); return write(text).catch(() => undefined); };
   }
   window.__fsCalls = [];
+${HEADED ? `
+  // Headed (Phase 80.3): the browser's real Fullscreen API, only recorded:
+  // each call, its outcome and every real fullscreenchange.
+  const request = Element.prototype.requestFullscreen;
+  Element.prototype.requestFullscreen = function (...args) {
+    window.__fsCalls.push('request');
+    return request.apply(this, args).then(() => { window.__fsCalls.push('granted'); }, (e) => { window.__fsCalls.push('refused: ' + e); throw e; });
+  };
+  const exit = Document.prototype.exitFullscreen;
+  Document.prototype.exitFullscreen = function (...args) { window.__fsCalls.push('exit'); return exit.apply(this, args); };
+  document.addEventListener('fullscreenchange', () => window.__fsCalls.push(document.fullscreenElement ? 'real:on' : 'real:off'));
+` : `
   let fsElement = null;
   Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => true });
   Object.defineProperty(Document.prototype, 'fullscreenElement', { get: () => fsElement });
   Element.prototype.requestFullscreen = function () { window.__fsCalls.push('request'); fsElement = this; setTimeout(() => document.dispatchEvent(new Event('fullscreenchange'))); return Promise.resolve(); };
   Document.prototype.exitFullscreen = function () { window.__fsCalls.push('exit'); fsElement = null; setTimeout(() => document.dispatchEvent(new Event('fullscreenchange'))); return Promise.resolve(); };
-`;
+`}`;
 
 // Reads the page (DOM and the public Konva global only).
 const PAGE = `window.__v = {
@@ -218,11 +230,12 @@ const PAGE = `window.__v = {
       visible: d.contains(hit), inFullscreen: document.fullscreenElement ? document.fullscreenElement.contains(d) : null };
   },
   state() { return { painted: window.__painted.length, prompts: window.__prompts, copied: [...window.__copied], fs: [...window.__fsCalls],
+    fullscreen: !!document.fullscreenElement, dpr: window.devicePixelRatio, inner: { w: innerWidth, h: innerHeight },
     focus: document.querySelector('[data-testid="dicom-viewer"]')?.dataset.focusMode ?? null,
     guardedLayers: [...document.querySelectorAll('.drawLayer')].map((d) => d.getAttribute('data-measurement-labels')) }; },
 };`;
 
-const results = { runs: [], started: new Date().toISOString() };
+const results = { runs: [], started: new Date().toISOString(), headed: HEADED };
 const idxOf = (name) => SCENARIOS.findIndex((s) => s.name === name);
 
 for (const run of RUNS) {
@@ -436,6 +449,24 @@ for (const run of RUNS) {
       await copy('note-copy');
       await escape();
     }
+    if (sc.steps.includes('dialog-keys')) {
+      // Phase 80.3 (#70/#76 keyboard): with the dialog open, dwv's window
+      // shortcuts are off: Delete, Backspace, Ctrl+Z and Ctrl+Up/Down change
+      // neither the drawings nor the slice. The dialog stays open.
+      await phase('dialog-keys');
+      await openDialog('ruler', rulerId, 'dialog-keys-open');
+      const before = { barcode: await ev('__v.barcode()'), rulers: await ev(`__v.groups('ruler').length`), rects: await ev(`__v.groups('rectangle').length`) };
+      await b.key('Delete', 'Delete', 46);
+      await b.key('Backspace', 'Backspace', 8);
+      await b.key('z', 'KeyZ', 90, 2);
+      await b.key('ArrowUp', 'ArrowUp', 38, 2);
+      await b.key('ArrowDown', 'ArrowDown', 40, 2);
+      await sleep(400);
+      const after = { barcode: await ev('__v.barcode()'), rulers: await ev(`__v.groups('ruler').length`), rects: await ev(`__v.groups('rectangle').length`) };
+      rec.steps['dialog-keys'] = { before, after, dialogOpen: !!(await ev('__v.dialog()')) };
+      await step('dialog-keys', both);
+      await escape();
+    }
     if (sc.steps.includes('anchor-edit')) {
       await phase('anchor-edit');
       await tool('Ruler (length)');
@@ -470,6 +501,21 @@ for (const run of RUNS) {
       await phase('actual-pixels');
       await tool('Actual pixels 1:1');
       await step('actual-pixels', both);
+    }
+    if (sc.steps.includes('resize')) {
+      // Phase 80.3: the window (headed) or viewport is resized and restored;
+      // the same image-pixel geometry must keep the same text.
+      const before = await ev('__v.state().inner');
+      await phase('resize');
+      await b.resize(1100, 680);
+      await sleep(1200);
+      rec.steps.resize = { inner: await ev('__v.state().inner'), innerBefore: before };
+      await step('resize', both);
+      await phase('resize-back');
+      await b.resize(1366, 768);
+      await sleep(1200);
+      rec.steps['resize-back'] = { inner: await ev('__v.state().inner') };
+      await step('resize-back', both);
     }
     if (sc.steps.includes('slice-change')) {
       await phase('slice-change');
@@ -514,7 +560,66 @@ for (const run of RUNS) {
       await step('focus-dialog', both);
       await escape();
       await b.click(await rect('[data-testid="focus-mode-toggle"]'));
+      await sleep(900);
+      if (sc.steps.includes('focus-exit')) {
+        await phase('focus-exit');
+        await step('focus-exit', both);
+      }
+    }
+    if (sc.steps.includes('delete')) {
+      // Phase 80.3: the Rectangle is selected and deleted (dwv's Delete key
+      // on the window); no orphan label remains. Undo brings it back with
+      // the same geometry and text; redo deletes it again.
+      await phase('delete');
+      await tool('Area (rectangle)');
+      const r0 = await ev(`__v.shape('rectangle', ${JSON.stringify(rectId)})`);
+      await b.click(r0.label);
+      await sleep(400);
+      await b.key('Delete', 'Delete', 46);
       await sleep(600);
+      const count = async () => ({ rects: await ev(`__v.groups('rectangle').length`), rulers: await ev(`__v.groups('ruler').length`),
+        painted: await ev(`window.__labels.filter((l) => l.id === ${JSON.stringify(rectId)} && l.visible).length`) });
+      const del = await count();
+      await sleep(300);
+      // No paint of the deleted Rectangle's label after the deletion.
+      const del2 = await count();
+      rec.steps.delete = { before: r0, counts: del, paintedLater: del2.painted - del.painted };
+      await step('delete', [['ruler', rulerId]]);
+      await escape();
+      await phase('delete-undo');
+      await b.key('z', 'KeyZ', 90, 2);
+      await sleep(500);
+      rec.steps['delete-undo'] = { counts: await count() };
+      await step('delete-undo', both);
+      await phase('delete-redo');
+      await b.key('y', 'KeyY', 89, 2);
+      await sleep(500);
+      rec.steps['delete-redo'] = { counts: await count() };
+      await step('delete-redo', [['ruler', rulerId]]);
+      both = [['ruler', rulerId]];
+    }
+    if (sc.steps.includes('fixed-geometry')) {
+      // Phase 80.3 B4: a Ruler between the same image pixels at every DPR
+      // (under Fit to window, whose CSS scale does not depend on the DPR),
+      // so check.mjs can compare the runs of one scenario at DPR 1 and 2.
+      await phase('fixed-geometry');
+      await tool('Fit to window');
+      await tool('Ruler (length)');
+      const known = await ev(`__v.groups('ruler').map((g) => g.id())`);
+      // Whole CSS pixels: the input is quantized to device pixels, so only
+      // whole CSS pixels are the same positions at every DPR.
+      const whole = (p) => ({ x: Math.round(p.x), y: Math.round(p.y) });
+      const from = whole(await ev('__v.imageToClient({ x: 90, y: 60 })'));
+      const to = whole(await ev('__v.imageToClient({ x: 170, y: 110 })'));
+      const vp = await rect('[data-testid="dicom-viewport"]');
+      const inside = (p) => p.x > vp.left && p.x < vp.left + vp.w && p.y > vp.top && p.y < vp.top + vp.h;
+      if (!inside(from) || !inside(to)) throw new Error('fixed-geometry: target outside the viewport ' + JSON.stringify({ from, to, vp }));
+      await b.drag(from, to);
+      await sleep(500);
+      const fixedId = await newId('ruler', known);
+      rec.steps['fixed-geometry'] = { id: fixedId, target: { a: { x: 90, y: 60 }, b: { x: 170, y: 110 } } };
+      await step('fixed-geometry', [...both, ['ruler', fixedId]]);
+      both = [...both, ['ruler', fixedId]];
     }
     if (sc.steps.includes('vote')) {
       // #70/#76: a vote from the review panel still saves (and only it).
