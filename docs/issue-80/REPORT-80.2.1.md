@@ -70,7 +70,7 @@ image's own header (`DicomViewer.measurementPolicy.ts`):
 | CT, Image Type `…\…\AXIAL` ("a CT Cross-sectional Image": transverse, coronal, sagittal, oblique), valid plane | size in the patient |
 | MR with any Value 3 except `PROJECTION IMAGE` (maps, MPR, vendor terms); PET (no Value 3 terms defined) | size in the patient |
 | CT, Image Type Value 3 `LOCALIZER` | `localizer` (new) |
-| CT without Value 3, or with a Value 3 other than AXIAL / LOCALIZER; Image Type missing or with fewer than 2 values; MR `PROJECTION IMAGE`; Modality not that of the SOP Class | `unsupportedImageType` (new) |
+| CT without Value 3, or with a Value 3 other than AXIAL / LOCALIZER; Image Type missing or with fewer than 2 values; Value 1 not ORIGINAL / DERIVED or Value 2 not PRIMARY / SECONDARY (F1.1, §5); MR `PROJECTION IMAGE`; Modality not that of the SOP Class | `unsupportedImageType` (new) |
 | Unknown, missing or empty SOP Class; missing Modality; Secondary Capture, projection radiography or any other SOP Class with Pixel Spacing and an image plane | `unknownProvenance` |
 
 These are unchanged and do not depend on the SOP Class:
@@ -453,3 +453,41 @@ LF.
   - a mock API and fake sign-in for the private viewer;
   - the AddPatient flake;
   - the repository is not Prettier-clean.
+
+## 5. Addendum — F1.1: Image Type Values 1 and 2
+
+The independent review of `8f4a4b2` confirmed F1–F5. It found one residual
+issue: Image Type Values 1 and 2 were only required to be non-empty. As a
+result, `BOGUS\PRIMARY\AXIAL` and `ORIGINAL\BOGUS\AXIAL` were classified as
+patient-plane.
+
+**Fix** (`DicomViewer.measurementPolicy.ts`, `IMAGE_TYPE_VALUE_1/2` :277,
+check at :302). The fix follows PS3.3 C.7.6.1.1.2:
+- Value 1 must be ORIGINAL or DERIVED;
+- Value 2 must be PRIMARY or SECONDARY;
+- any other value, a missing one, or an empty one is `unsupportedImageType`.
+
+The existing normalization (trim, upper case) is kept, and so is the Value 3
+logic for CT, MR and PET. Nothing else changed.
+
+**Tests** (spec :899, "F1.1"):
+- invalid Value 1, invalid Value 2, both invalid, swapped, empty Value 2,
+  partial term (CT);
+- invalid Values 1 and 2 for MR and PET;
+- all four valid combinations, each for CT, MR and PET;
+- normalization;
+- one malformed instance disables the whole volume.
+
+With the policy of `8f4a4b2`, 10 of the new tests fail.
+
+**Browser.** Four scenarios were appended to the manifest
+(`ctImageTypeBogus1`, `ctImageTypeBogus2`, `mrImageTypeBogus1`,
+`ctDerivedSecondary`). The full manifest then gives:
+- 54 of 54 runs;
+- 4251 of 4251 checks passed, 0 failed, 0 XFAIL.
+
+The evidence is in `results/80.2.1-F1.1/`.
+
+**Limitation.** Values 1 and 2 are checked against the general Image Type
+terms of C.7.6.1.1.2, for all three modalities. Any narrower per-IOD rules on
+Values 1 and 2 are not enforced beyond that.

@@ -896,6 +896,61 @@ describe('F1: a size in the patient only for positively supported cross-sectiona
     });
   });
 
+  describe('F1.1: Image Type Values 1 and 2 (PS3.3 C.7.6.1.1.2)', () => {
+    it.each([
+      ['an invalid Value 1', ['BOGUS', 'PRIMARY', 'AXIAL']],
+      ['an invalid Value 2', ['ORIGINAL', 'BOGUS', 'AXIAL']],
+      ['both invalid', ['BOGUS', 'BOGUS', 'AXIAL']],
+      ['swapped Values 1 and 2', ['PRIMARY', 'ORIGINAL', 'AXIAL']],
+      ['an empty Value 2', ['ORIGINAL', '', 'AXIAL']],
+      ['a partial term', ['ORIG', 'PRIMARY', 'AXIAL']],
+    ])('CT with %s is unsupported', (_name, imageType) => {
+      expect(classifyInstance(ct('a', { imageType }))).toEqual({
+        ok: false,
+        code: 'unsupportedImageType',
+      });
+    });
+
+    it.each([
+      ['MR', MR, ['BOGUS', 'PRIMARY', 'M']],
+      ['MR', MR, ['ORIGINAL', 'BOGUS', 'M']],
+      ['PT', PET, ['BOGUS', 'PRIMARY']],
+      ['PT', PET, ['ORIGINAL', 'BOGUS']],
+    ])('%s with Image Type %j is unsupported', (modality, sopClass, imageType) => {
+      expect(
+        classifyInstance(projection('a', { ...PLANE, imageType }, sopClass, modality))
+      ).toEqual({ ok: false, code: 'unsupportedImageType' });
+    });
+
+    it.each([
+      ['ORIGINAL', 'PRIMARY'],
+      ['ORIGINAL', 'SECONDARY'],
+      ['DERIVED', 'PRIMARY'],
+      ['DERIVED', 'SECONDARY'],
+    ])('every valid combination %s\\%s keeps CT, MR and PET a size in the patient', (v1, v2) => {
+      const patient = { ok: true, calibration: { basis: 'patient' } };
+      expect(classifyInstance(ct('a', { imageType: [v1, v2, 'AXIAL'] }))).toMatchObject(patient);
+      expect(
+        classifyInstance(projection('a', { ...PLANE, imageType: [v1, v2, 'M'] }, MR, 'MR'))
+      ).toMatchObject(patient);
+      expect(
+        classifyInstance(projection('a', { ...PLANE, imageType: [v1, v2] }, PET, 'PT'))
+      ).toMatchObject(patient);
+    });
+
+    it('normalization is preserved: case and padding of Values 1 and 2', () => {
+      expect(
+        classifyInstance(ct('a', { imageType: [' derived ', 'secondary ', 'axial'] }))
+      ).toMatchObject({ ok: true, calibration: { basis: 'patient' } });
+    });
+
+    it('one malformed instance disables the whole volume', () => {
+      expect(
+        verifyVolume(facts([ct('1.1'), ct('1.2', { imageType: ['BOGUS', 'PRIMARY', 'AXIAL'] }), ct('1.3')]))
+      ).toEqual({ status: 'unavailable', code: 'unsupportedImageType' });
+    });
+  });
+
   it('an MR projection image, and a SOP Class with another Modality, are unsupported', () => {
     expect(
       classifyInstance(

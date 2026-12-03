@@ -226,6 +226,16 @@ export const SCENARIOS = [
     slices: [{ ps: '0.8\\0.5' }, {}, { ps: '0.8\\0.5' }], delays: [0, 300, 600], expectInstance: 1,
     expect: unavailable('incompleteLoad'),
   },
+  // ---- Phase 80.2.1 F1.1: Image Type Values 1 and 2 are defined terms
+  // (PS3.3 C.7.6.1.1.2); appended so the earlier scenarios keep their UIDs.
+  { name: 'ctImageTypeBogus1', viewer: 'public', steps: BASIC_STEPS, slices: S(3, () => ({ imageType: 'BOGUS\\PRIMARY\\AXIAL', ps: '0.8\\0.5' })), expect: unavailable('unsupportedImageType') },
+  { name: 'ctImageTypeBogus2', viewer: 'public', steps: BASIC_STEPS, slices: S(3, () => ({ imageType: 'ORIGINAL\\BOGUS\\AXIAL', ps: '0.8\\0.5' })), expect: unavailable('unsupportedImageType') },
+  { name: 'mrImageTypeBogus1', viewer: 'public', steps: BASIC_STEPS, slices: S(3, () => ({ sopClass: MR, modality: 'MR', imageType: 'BOGUS\\PRIMARY\\M', ps: '0.8\\0.5' })), expect: unavailable('unsupportedImageType') },
+  {
+    name: 'ctDerivedSecondary', viewer: 'public', steps: BASIC_STEPS,
+    slices: S(3, () => ({ imageType: 'DERIVED\\SECONDARY\\AXIAL', ps: '0.8\\0.5' })),
+    expect: verified('patient', 0.8, 0.5, 'mm · 0.8 × 0.5 mm/px'),
+  },
 ];
 
 /** Every (scenario, DPR) run the manifest requires. */

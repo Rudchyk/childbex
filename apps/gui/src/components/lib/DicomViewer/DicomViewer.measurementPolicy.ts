@@ -273,6 +273,10 @@ const CROSS_SECTIONAL: Readonly<Record<string, 'CT' | 'MR' | 'PT'>> = {
   '1.2.840.10008.5.1.4.1.1.128': 'PT',
 };
 
+/** Image Type (0008,0008) Values 1 and 2 (PS3.3 C.7.6.1.1.2). */
+const IMAGE_TYPE_VALUE_1: ReadonlySet<string | undefined> = new Set(['ORIGINAL', 'DERIVED']);
+const IMAGE_TYPE_VALUE_2: ReadonlySet<string | undefined> = new Set(['PRIMARY', 'SECONDARY']);
+
 /**
  * Whether the image is a supported cross-sectional image, from its SOP
  * Class, Modality and Image Type (0008,0008), Type 1 in the CT, MR and PET
@@ -292,8 +296,12 @@ const crossSectional = (header: InstanceHeader): UnavailableCode | undefined => 
   if (!kind) return 'unknownProvenance';
   if (modality !== kind) return 'unsupportedImageType';
   const imageType = (header.imageType ?? []).map((value) => value.trim().toUpperCase());
-  // Type 1: at least Value 1 (ORIGINAL / DERIVED) and Value 2 (PRIMARY / SECONDARY).
-  if (imageType.length < 2 || !imageType[0] || !imageType[1]) return 'unsupportedImageType';
+  // Type 1, PS3.3 C.7.6.1.1.2: Value 1 (Pixel Data Characteristics) is
+  // ORIGINAL or DERIVED; Value 2 (Patient Examination Characteristics) is
+  // PRIMARY or SECONDARY. Anything else is not a defined image.
+  if (!IMAGE_TYPE_VALUE_1.has(imageType[0]) || !IMAGE_TYPE_VALUE_2.has(imageType[1])) {
+    return 'unsupportedImageType';
+  }
   const value3 = imageType[2];
   if (kind === 'CT') {
     if (value3 === 'LOCALIZER') return 'localizer';
