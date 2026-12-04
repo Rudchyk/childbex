@@ -16,15 +16,20 @@
 // switch them off again before any key event), and the viewer lifecycle
 // (dwv's window keydown listeners, from the debugger).
 //
+// Phase 82.2.1: Ctrl+Space with Ctrl released first; dwv's listener before,
+// after the key and once the overlay is closed; an unsaved draft and the
+// menu's Discard (P6); the browser's real fullscreen, recorded (headed runs:
+// focus mode); Clean and a reload in the public viewer.
+//
 // Test-page instrumentation only (none in the app): a wrapper that logs
 // window keydown capture listeners added or removed, with a task counter.
 // Usage: node accept.mjs <baseUrl> <outDir> <cdpPort> [dpr]
 //   baseUrl: docs/issue-80/verify/serve.mjs, started on <outDir>/dicom.
 //   HEADED=1: a visible window at a real device pixel ratio.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { FAKE_KEYCLOAK, HEADED, launch, LOADED, sleep } from '../../issue-80/verify/cdp.mjs';
+import { FAKE_KEYCLOAK, HEADED, importFiles, launch, LOADED, sleep } from '../../issue-80/verify/cdp.mjs';
 import { SCENARIOS } from '../../issue-80/verify/manifest.mjs';
 
 const [base, outDir, portArg, dprArg = '1'] = process.argv.slice(2);
@@ -48,6 +53,15 @@ const KEYS = {
   'Ctrl+Shift+ArrowUp': ['ArrowUp', 'ArrowUp', 38, CTRL | SHIFT],
   'Ctrl+Shift+ArrowDown': ['ArrowDown', 'ArrowDown', 40, CTRL | SHIFT],
   'Ctrl+Space': [' ', 'Space', 32, CTRL],
+  // Phase 82.2.1: Ctrl goes up before Space (one gesture, two releases).
+  'Ctrl+Space (Ctrl up first)': async () => {
+    const send = (type, k, code, keyCode, modifiers) => b.send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: keyCode, modifiers });
+    await send('rawKeyDown', 'Control', 'ControlLeft', 17, CTRL);
+    await send('rawKeyDown', ' ', 'Space', 32, CTRL);
+    await send('keyUp', 'Control', 'ControlLeft', 17, 0);
+    await send('keyUp', ' ', 'Space', 32, 0);
+  },
+  Space: [' ', 'Space', 32, 0],
   Escape: ['Escape', 'Escape', 27, 0],
   ArrowDown: ['ArrowDown', 'ArrowDown', 40, 0],
   Enter: ['Enter', 'Enter', 13, 0],
@@ -56,6 +70,7 @@ const KEYS = {
 const TESTED = [
   ['Delete', 'ruler'], ['Backspace', 'ruler'], ['Delete', 'rectangle'], ['Backspace', 'rectangle'],
   ['Ctrl+Z', null], ['Ctrl+Y', null], ['Ctrl+Shift+ArrowUp', null], ['Ctrl+Shift+ArrowDown', null], ['Ctrl+Space', null],
+  ['Ctrl+Space (Ctrl up first)', null],
 ];
 
 // Block-scoped and once per window: Chrome may run a new-document script
@@ -107,6 +122,15 @@ const PAGE = `({
   menuOpen() { return !!document.querySelector('[data-testid="review-context-menu"] [role="menu"]'); },
   dialogOpen() { return !!document.querySelector('[data-testid="measurement-dialog"] [role="dialog"]'); },
   focusMode() { return document.querySelector('[data-testid="dicom-viewer"]')?.dataset.focusMode ?? null; },
+  // The browser's real Fullscreen API (not emulated here): its element,
+  // and whether the viewer and the open menu are inside it (visible).
+  fullscreen() {
+    const fe = document.fullscreenElement; if (!fe) return null;
+    const menu = document.querySelector('[data-testid="review-context-menu"] [role="menu"]');
+    return { viewer: fe.contains(this.vp()), menu: menu ? fe.contains(menu) : null };
+  },
+  commentField() { const l = [...document.querySelectorAll('label')].find((x) => x.textContent.trim() === 'Comment'); return l ? document.getElementById(l.htmlFor) : null; },
+  comment() { return this.commentField()?.value ?? null; },
 })`;
 
 // Headed: a covered window is still rendered at full speed.
@@ -116,7 +140,7 @@ process.on('exit', () => b.close());
 const ev = (expr) => b.evaluate(`(() => { const __p = ${PAGE}; return ${expr.replaceAll('__v.', '__p.')}; })()`);
 const rect = (selector) => b.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, top: r.top, left: r.left }; })()`);
 const tool = async (label) => { const r = await rect(`button[aria-label="${label}"]`); if (!r) throw new Error('no button ' + label); await b.click(r); await sleep(300); };
-const key = (name) => b.key(...KEYS[name]);
+const key = (name) => (typeof KEYS[name] === 'function' ? KEYS[name]() : b.key(...KEYS[name]));
 const trace = async () => (await (await fetch(`${base}/__trace`)).json()).filter((e) => /^vote/.test(e.endpoint ?? ''));
 const windowKeydown = async () => {
   const { result } = await b.send('Runtime.evaluate', { expression: 'window' });
@@ -129,6 +153,7 @@ const snap = async () => ({
   ruler: await ev(`__v.geometry('ruler')`), rectangle: await ev(`__v.geometry('rectangle')`),
   barcode: await ev('__v.barcode()'), crosshair: await ev('__v.crosshair()'),
   menu: await ev('__v.menuOpen()'), dialog: await ev('__v.dialogOpen()'), focusMode: await ev('__v.focusMode()'),
+  fullscreen: await ev('__v.fullscreen()'),
   dwvListeners: await windowKeydown(), votes: (await trace()).length,
 });
 
@@ -213,12 +238,15 @@ const OPENERS = {
 /** After a case, nothing open: is dwv's undo/redo history as before? */
 const historyCheck = async (k) => {
   await closeAll();
+  await sleep(200);
+  // dwv's listener once the overlay is gone (back on: 1).
+  const closedListeners = await windowKeydown();
   if (k === 'Ctrl+Y') {
     // The ruler's creation is still the one to redo.
     const before = await snap();
     await key('Ctrl+Y');
     const after = await snap();
-    return { ok: before.rulers === 0 && after.rulers === 1 && after.ruler === baseline.ruler, before: before.rulers, after: after.rulers };
+    return { ok: before.rulers === 0 && after.rulers === 1 && after.ruler === baseline.ruler, before: before.rulers, after: after.rulers, closedListeners };
   }
   // The ruler's creation is still the last step: undo removes it, redo
   // brings it back with the same geometry.
@@ -227,7 +255,7 @@ const historyCheck = async (k) => {
   const s1 = await snap();
   await key('Ctrl+Y');
   const s2 = await snap();
-  return { ok: s0.rulers === 1 && s1.rulers === 0 && s1.rectangles === s0.rectangles && s2.rulers === 1 && s2.ruler === baseline.ruler, rulers: [s0.rulers, s1.rulers, s2.rulers] };
+  return { ok: s0.rulers === 1 && s1.rulers === 0 && s1.rectangles === s0.rectangles && s2.rulers === 1 && s2.ruler === baseline.ruler, rulers: [s0.rulers, s1.rulers, s2.rulers], closedListeners };
 };
 
 // ---- controls: nothing open, the shortcut acts --------------------------------
@@ -301,6 +329,8 @@ for (const opener of Object.keys(OPENERS)) {
     record({ kind: 'dialog', name: `dialog open: ${k}`, key: k, restored, before, after: await snap() });
   }
   await closeAll();
+  await sleep(200);
+  out.extra.dialogClosedListeners = await windowKeydown();
 }
 
 // ---- menu keyboard use: a vote on the slice on screen -----------------------
@@ -316,6 +346,32 @@ for (const opener of Object.keys(OPENERS)) {
   const after = await snap();
   const sent = (await trace()).slice(votesBefore);
   record({ kind: 'vote', name: 'Shift+F10, ArrowDown, Enter: one vote', restored, before, after, sent, expectedTarget: imageId(MIDDLE - 1) });
+}
+
+// ---- an unsaved draft: Ctrl+Space on "Discard" keeps it (P6) ---------------
+// Both orders of release; then the positive control: plain Space discards.
+{
+  const restored = await restore();
+  const saved = await ev('__v.comment()');
+  await b.evaluate(`(() => { const __p = ${PAGE}; __p.commentField().focus(); })()`);
+  await b.send('Input.insertText', { text: 'draft 82' });
+  await sleep(400);
+  await OPENERS.mouse();
+  const focusDiscard = () => b.evaluate(`(() => { const i = [...document.querySelectorAll('[data-testid="review-context-menu"] [role="menuitem"]')].find((x) => x.textContent.includes('Discard')); i?.focus(); return !!i && document.activeElement === i; })()`);
+  const discardFocused = await focusDiscard();
+  const before = { ...(await snap()), comment: await ev('__v.comment()') };
+  await key('Ctrl+Space');
+  await sleep(300);
+  await focusDiscard();
+  await key('Ctrl+Space (Ctrl up first)');
+  await sleep(400);
+  const after = { ...(await snap()), comment: await ev('__v.comment()') };
+  await focusDiscard();
+  await key('Space');
+  await sleep(600);
+  const control = { comment: await ev('__v.comment()'), votes: (await trace()).length };
+  record({ kind: 'draft', name: 'draft: Ctrl+Space on Discard keeps it (both release orders); Space discards it', restored, saved, discardFocused, before, after, control });
+  await closeAll();
 }
 
 // ---- focus mode: the menu in it, Escape closes the menu only ----------------
@@ -343,9 +399,17 @@ for (const opener of Object.keys(OPENERS)) {
 // in the same task (before any key event).
 {
   await closeAll();
+  // Headed: no real fullscreen left over across the navigation (recorded).
+  out.extra.fullscreenBeforeReload = await b.evaluate('!!document.fullscreenElement');
+  if (out.extra.fullscreenBeforeReload) { await b.evaluate('document.exitFullscreen()').catch(() => undefined); await sleep(800); }
   await fetch(`${base}/__files?delays=4000,4000,4000&fail=`);
   await b.send('Page.navigate', { url: `${base}${SERIES_ROUTE}` });
-  await b.waitFor(`!!document.querySelector('[data-testid="dicom-viewport"]')`, 30000);
+  await b.waitFor(`!!document.querySelector('[data-testid="dicom-viewport"]')`, 30000).catch(async (error) => {
+    await b.screenshot('reload-no-viewport');
+    out.extra.reloadNoViewport = { path: await b.evaluate('location.pathname'), ids: await b.evaluate(`[...new Set([...document.querySelectorAll('[data-testid]')].map((e) => e.dataset.testid))].join(',')`) };
+    writeFileSync(resolve(outDir, `accept-82.2.1-dpr${dpr}${HEADED ? '-headed' : ''}-aborted.json`), JSON.stringify(out, null, 2));
+    throw error;
+  });
   await sleep(500);
   await OPENERS['Shift+F10']();
   const openedBeforeImage = { menu: await ev('__v.menuOpen()'), image: !!(await ev(`!!document.querySelector('[data-testid="dicom-viewport"] canvas')`)) };
@@ -375,6 +439,45 @@ for (const opener of Object.keys(OPENERS)) {
   life.noViewer1 = await at();
   await go('/dwv');
   life.publicViewer = await at();
+  // Phase 82.2.1 (Clean, a replacement): local files in the public viewer,
+  // Clean, the files again, Clean again. No data: no dwv listener.
+  const dir = resolve(outDir, 'dicom', 'accept82');
+  const files = readdirSync(dir).filter((f) => f.endsWith('.dcm')).sort().map((f) => resolve(dir, f));
+  const loadLocal = async () => {
+    try {
+      await importFiles(b, files);
+    } catch (error) {
+      // Recorded (the check then fails), never skipped silently.
+      life.publicImportError = {
+        error: String(error).slice(0, 200), path: await b.evaluate('location.pathname'), focusMode: await ev('__v.focusMode()'),
+        ids: await b.evaluate(`[...new Set([...document.querySelectorAll('[data-testid]')].map((e) => e.dataset.testid))].join(',')`),
+      };
+      await b.screenshot('public-import-missing');
+      return;
+    }
+    await b.waitFor(LOADED, 60000).catch(() => undefined);
+    await sleep(1500);
+  };
+  const clean = async () => {
+    const r = await rect('button[title="Clean"]');
+    if (r) await b.click(r);
+    await sleep(1500);
+  };
+  await loadLocal();
+  life.publicLoaded = await at();
+  await clean();
+  life.publicCleaned = await at();
+  // After Clean the import's result stays: its Series is opened again from
+  // it (the viewer's replacement path: reset, then the files again).
+  const reopen = await rect('[data-testid="local-import-series"] button');
+  if (reopen) {
+    await b.click(reopen);
+    await b.waitFor(LOADED, 60000).catch(() => undefined);
+    await sleep(1500);
+  } else life.publicReopenMissing = true;
+  life.publicReloaded = await at();
+  await clean();
+  life.publicCleanedAgain = await at();
   await go('/no-viewer-82');
   life.noViewer2 = await at();
   await go(SERIES_ROUTE);
@@ -389,6 +492,6 @@ for (const opener of Object.keys(OPENERS)) {
 
 out.console = b.consoleLog;
 out.votesTotal = await trace();
-writeFileSync(resolve(outDir, `accept-82.2-dpr${dpr}${HEADED ? '-headed' : ''}.json`), JSON.stringify(out, null, 2));
+writeFileSync(resolve(outDir, `accept-82.2.1-dpr${dpr}${HEADED ? '-headed' : ''}.json`), JSON.stringify(out, null, 2));
 console.log('written');
 process.exit(0); // the CDP socket keeps node alive; 'exit' closes Chrome
