@@ -16,6 +16,8 @@ erDiagram
     ProjectSeries ||--o{ ProjectImageReviewVote : current_vote
     ProjectSeries ||--o{ ProjectImageReviewVoteEvent : vote_history
     ProjectSeries ||--o{ ProjectSeriesReviewCompletion : reviewer_pass
+    ProjectSeriesReviewCompletion ||--|{ ProjectSeriesCompletionImage : references
+    PatientImage ||--o{ ProjectSeriesCompletionImage : protected_by
     ProjectSeries ||--o{ ProjectImageReviewCompletion : legacy_finish
     ProjectSeries ||--o{ ProjectImageReviewResolution : resolution_history
     ProjectSeries ||--o{ ProjectImageReviewState : projection
@@ -33,6 +35,9 @@ erDiagram
   and no deletion. Archiving is the lifecycle operation.
 - `project_series`: composite primary key `(projectId, seriesId)`, project
   and physical Series FKs, actor/time/provenance, and no update or detach.
+  New `initial` and `archive_add` memberships require a nonempty actor ID
+  and name. An unknown actor is allowed only for `historical_backfill`;
+  recorded historical actors are kept.
   A physical Series can belong to multiple projects; there is no copy of its
   Patient, Study, images, or DICOM files.
 - Every project image review table has a composite FK to
@@ -44,10 +49,20 @@ erDiagram
 - Current vote uniqueness is `(projectId, patientImageId, reviewerId)`;
   `revision >= 1` supports per-project OCC. Vote events have independent IDs
   and no FK to the current vote, so history remains if a current vote changes.
-  Vote events and completions are append-only at the database boundary.
+  Vote events and completions are append-only at the database boundary;
+  the correction also blocks `TRUNCATE`, which bypasses row-level delete triggers.
 - Series completions have the latest-pass index
   `(projectId, seriesId, reviewerId, completedAt DESC, id DESC)`.
-  The trigger checks distinct, non-null image IDs belonging to the Series.
+  Empty image sets are rejected. The trigger checks distinct, non-null image
+  IDs belonging to the Series. Migration
+  `202612040000-project-completion-references` adds one immutable
+  `project_series_completion_images` reference per array entry, including
+  existing rows. Its composite FK to `(seriesId, patientImageId)` prevents
+  deletion or Series reassignment of an image recorded in completion history.
+  The completion insert trigger writes references in the same transaction;
+  FK row locks serialize that write with concurrent archive mutations.
+  Invalid existing completions cause the migration to fail without rewriting
+  or dropping history.
   Implicit Normal is derived from each reviewer's latest completion; no
   synthetic vote row is inserted.
 - Legacy Finish Review completion is unique per project/image. Its run ID,
@@ -58,9 +73,9 @@ erDiagram
 - The per-project state projection stores effective state, source, explicit
   vote counters, implicit Normal count, and update time. Counters are
   nonnegative and explicit vote totals must agree.
-- No `down` migration is provided because dropping project review tables
-  after use would destroy clinical decisions. The migration ledger is
-  append-only; old names remain unchanged.
+- Neither migration has a `down`: dropping project history or its image
+  references would destroy decisions or reopen archive deletion. The ledger
+  is append-only; the new correction follows the original foundation entry.
 
 ## Deferred to controlled backfill and project-scoped services
 
@@ -83,7 +98,7 @@ erDiagram
 
 ## Deployment and test boundary
 
-This migration adds a unique key to `patients_images`; PostgreSQL must scan
+The foundation migration adds a unique key to `patients_images`; PostgreSQL must scan
 and lock that table for the index build. The five-second limit bounds the
 wait to acquire the lock, not the time it is held. The migration runs in one
 transaction, so a failed attempt leaves no partial schema or ledger entry.
@@ -93,6 +108,9 @@ migrations are applied; #98–#100 require coordinated release planning.
 
 `research-project-foundation.integration.spec.ts` accepts only an explicitly
 marked, fresh, empty, local disposable database named
-`childbex_98_disposable_<suffix>`. It never drops a schema or database. With
-no such database available, PostgreSQL constraint checks remain unrun; a
-green DB-free test run does not verify SQL behavior.
+`childbex_98_disposable_<suffix>` and verifies the server-reported loopback
+address and port. It tests an existing completion during the correction
+migration and both orders of a completion/archive mutation race. It never
+drops a schema or database; its synthetic concurrency rows remain in the
+disposable database. With no such database available, PostgreSQL constraint
+checks remain unrun; a green DB-free test run does not verify SQL behavior.

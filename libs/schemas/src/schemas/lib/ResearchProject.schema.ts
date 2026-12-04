@@ -34,14 +34,35 @@ export enum ProjectSeriesProvenance {
   HISTORICAL_BACKFILL = 'historical_backfill',
 }
 
-export const ProjectSeriesSchema = Type.Object({
+const ProjectSeriesCommon = {
   projectId: IDSchema,
   seriesId: IDSchema,
-  addedById: Nullable(Type.String()),
-  addedByName: Nullable(Type.String()),
   addedAt: Type.String({ format: 'date-time' }),
-  provenance: Type.Enum(ProjectSeriesProvenance),
-});
+};
+/** Actor may be unknown only for a justified historical backfill. */
+export const ProjectSeriesSchema = Type.Union([
+  Type.Object({
+    ...ProjectSeriesCommon,
+    addedById: Type.String({ minLength: 1 }),
+    addedByName: Type.String({ minLength: 1 }),
+    provenance: Type.Union([
+      Type.Literal(ProjectSeriesProvenance.INITIAL),
+      Type.Literal(ProjectSeriesProvenance.ARCHIVE_ADD),
+    ]),
+  }),
+  Type.Object({
+    ...ProjectSeriesCommon,
+    addedById: Type.String({ minLength: 1 }),
+    addedByName: Type.String({ minLength: 1 }),
+    provenance: Type.Literal(ProjectSeriesProvenance.HISTORICAL_BACKFILL),
+  }),
+  Type.Object({
+    ...ProjectSeriesCommon,
+    addedById: Type.Null(),
+    addedByName: Type.Null(),
+    provenance: Type.Literal(ProjectSeriesProvenance.HISTORICAL_BACKFILL),
+  }),
+]);
 export type ProjectSeriesRecord = Static<typeof ProjectSeriesSchema>;
 
 const ProjectImageKey = {
@@ -87,13 +108,24 @@ export const ProjectSeriesReviewCompletionSchema = Type.Object({
   seriesId: IDSchema,
   reviewerId: Type.String(),
   reviewerName: Type.String(),
-  imageIds: Type.Array(IDSchema, { uniqueItems: true }),
-  imageCount: Type.Integer({ minimum: 0 }),
+  imageIds: Type.Array(IDSchema, { minItems: 1, uniqueItems: true }),
+  imageCount: Type.Integer({ minimum: 1 }),
   imageSetHash: Type.String({ pattern: '^[0-9a-f]{64}$' }),
   completedAt: Type.String({ format: 'date-time' }),
 });
 export type ProjectSeriesReviewCompletionRecord = Static<
   typeof ProjectSeriesReviewCompletionSchema
+>;
+
+/** Database-maintained reference, not a clinical review event. */
+export const ProjectSeriesCompletionImageSchema = Type.Object({
+  completionId: IDSchema,
+  projectId: IDSchema,
+  seriesId: IDSchema,
+  patientImageId: IDSchema,
+});
+export type ProjectSeriesCompletionImageRecord = Static<
+  typeof ProjectSeriesCompletionImageSchema
 >;
 
 export const ProjectImageReviewCompletionSchema = Type.Object({

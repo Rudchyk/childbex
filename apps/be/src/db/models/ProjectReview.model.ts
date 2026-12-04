@@ -114,6 +114,32 @@ ProjectSeriesReviewCompletion.init(
   }
 );
 
+/** One immutable FK-backed reference for each imageIds entry of a Series
+ * completion. Created by the database trigger, never by clinical services. */
+export class ProjectSeriesCompletionImage extends Model {
+  declare completionId: string;
+  declare projectId: string;
+  declare seriesId: string;
+  declare patientImageId: string;
+}
+ProjectSeriesCompletionImage.init(
+  {
+    completionId: { type: DataTypes.UUID, primaryKey: true, allowNull: false },
+    projectId: { type: DataTypes.UUID, allowNull: false },
+    seriesId: { type: DataTypes.UUID, allowNull: false },
+    patientImageId: {
+      type: DataTypes.UUID,
+      primaryKey: true,
+      allowNull: false,
+    },
+  },
+  {
+    sequelize,
+    tableName: 'project_series_completion_images',
+    timestamps: false,
+  }
+);
+
 export class ProjectImageReviewCompletion extends Model {
   declare id: string;
   declare projectId: string;

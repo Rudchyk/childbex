@@ -57,11 +57,23 @@ const votes: ProjectImageReviewVoteRecord[] = projects.map(({ id }, index) => ({
 
 describe('research project foundation (DB-free)', () => {
   it('registers the irreversible additive migration after the existing ledger', () => {
-    expect(migrations.at(-2)?.name).toBe('202611300000-review-vote-revision');
-    expect(migrations.at(-1)?.name).toBe(
-      '202612030000-research-project-foundation'
+    const names = migrations.map(({ name }) => name);
+    const previous = '202611300000-review-vote-revision';
+    const foundation = '202612030000-research-project-foundation';
+    const references = '202612040000-project-completion-references';
+    expect(names).toEqual(
+      expect.arrayContaining([previous, foundation, references])
     );
-    expect(migrations.at(-1)?.down).toBeUndefined();
+    expect(names.indexOf(foundation)).toBeGreaterThan(names.indexOf(previous));
+    expect(names.indexOf(references)).toBeGreaterThan(
+      names.indexOf(foundation)
+    );
+    expect(
+      migrations.find(({ name }) => name === foundation)?.down
+    ).toBeUndefined();
+    expect(
+      migrations.find(({ name }) => name === references)?.down
+    ).toBeUndefined();
   });
 
   it('represents independent clinical votes over one archive Series', () => {

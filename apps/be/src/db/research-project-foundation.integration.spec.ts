@@ -3,10 +3,10 @@
  * isolated local database named childbex_98_disposable_<suffix> and both
  * TEST_PROJECT_SCHEMA_DISPOSABLE_URL and CHILDBEX_98_DISPOSABLE=1. Never point
  * this at a working or persistent test database. This spec does not drop a
- * schema or database; the synthetic rows are rolled back after assertions.
+ * schema or database. Concurrency fixtures remain in this disposable DB.
  */
 import { createHash } from 'node:crypto';
-import { QueryTypes, Sequelize } from 'sequelize';
+import { QueryTypes, Sequelize, type Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
 
 const databaseUrl = process.env.TEST_PROJECT_SCHEMA_DISPOSABLE_URL;
@@ -20,8 +20,46 @@ const ids = {
   otherSeries: '10000000-0000-4000-8000-000000000004',
   sharedImage: '10000000-0000-4000-8000-000000000005',
   otherImage: '10000000-0000-4000-8000-000000000006',
+  completionOnlyImage: '10000000-0000-4000-8000-000000000007',
   projectA: '20000000-0000-4000-8000-000000000001',
   projectB: '20000000-0000-4000-8000-000000000002',
+};
+const prior = {
+  patient: '70000000-0000-4000-8000-000000000001',
+  study: '70000000-0000-4000-8000-000000000002',
+  series: '70000000-0000-4000-8000-000000000003',
+  otherSeries: '70000000-0000-4000-8000-000000000007',
+  image: '70000000-0000-4000-8000-000000000004',
+  project: '70000000-0000-4000-8000-000000000005',
+  completion: '70000000-0000-4000-8000-000000000006',
+};
+
+interface ExpectedPgError {
+  code: string;
+  constraint?: string;
+  message?: string;
+}
+
+const expectPgError = async (
+  work: Promise<unknown>,
+  expected: ExpectedPgError
+) => {
+  let caught: unknown;
+  try {
+    await work;
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeDefined();
+  const wrapped = caught as {
+    parent?: ExpectedPgError;
+    original?: ExpectedPgError;
+  };
+  const pg =
+    wrapped?.parent ?? wrapped?.original ?? (caught as ExpectedPgError);
+  expect(pg.code).toBe(expected.code);
+  if (expected.constraint) expect(pg.constraint).toBe(expected.constraint);
+  if (expected.message) expect(pg.message).toContain(expected.message);
 };
 
 jest.setTimeout(120_000);
@@ -49,18 +87,88 @@ describeWithDatabase(
         );
       }
       db = new Sequelize(databaseUrl as string, { logging: false });
-      const [identity] = await db.query<{ name: string; tables: number }>(
-      `SELECT current_database() AS name,
+      const [identity] = await db.query<{
+        name: string;
+        address: string;
+        port: number;
+        tables: number;
+      }>(
+        `SELECT current_database() AS name,
+              inet_server_addr()::text AS address,
+              inet_server_port()::int AS port,
               (SELECT count(*)::int FROM pg_tables
                WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
                  AND schemaname NOT LIKE 'pg_toast%') AS tables`,
         { type: QueryTypes.SELECT }
       );
-      if (identity.name !== name || identity.tables !== 0) {
+      if (
+        identity.name !== name ||
+        !['127.0.0.1', '::1'].includes(identity.address) ||
+        identity.port !== Number(url.port) ||
+        identity.tables !== 0
+      ) {
         throw new Error(
           'Project schema test refuses a database that is not fresh and empty.'
         );
       }
+      await migrateUp(db, undefined, {
+        to: '202612030000-research-project-foundation',
+      });
+      // A valid completion predating the correction must gain FK references
+      // without a change to its clinical record or fabricated vote event.
+      await db.transaction(async (transaction) => {
+        const run = (sql: string, bind: unknown[]) =>
+          db.query(sql, { bind, transaction });
+        await run(
+          `INSERT INTO patients (id, name, slug, "creatorId", "creatorName", "createdAt", "updatedAt")
+           VALUES ($1, 'Synthetic Prior', 'synthetic-prior', 'tester', 'Tester', now(), now())`,
+          [prior.patient]
+        );
+        await run(
+          `INSERT INTO studies (id, "patientId", "studyInstanceUid", "createdAt", "updatedAt")
+           VALUES ($1, $2, '2.25.98701', now(), now())`,
+          [prior.study, prior.patient]
+        );
+        await run(
+          `INSERT INTO series (id, "studyId", "seriesInstanceUid", "createdAt", "updatedAt")
+           VALUES ($1, $2, '2.25.98702', now(), now())`,
+          [prior.series, prior.study]
+        );
+        await run(
+          `INSERT INTO series (id, "studyId", "seriesInstanceUid", "createdAt", "updatedAt")
+           VALUES ($1, $2, '2.25.98703', now(), now())`,
+          [prior.otherSeries, prior.study]
+        );
+        await run(
+          `INSERT INTO patients_images (id, source, "seriesId", "createdAt", "updatedAt")
+           VALUES ($1, 'synthetic-prior', $2, now(), now())`,
+          [prior.image, prior.series]
+        );
+        await run(
+          `INSERT INTO research_projects (id, slug, name, "createdAt", "updatedAt")
+           VALUES ($1, 'synthetic-prior', 'Synthetic Prior', now(), now())`,
+          [prior.project]
+        );
+        await run(
+          `INSERT INTO project_series ("projectId", "seriesId", "addedAt", provenance)
+           VALUES ($1, $2, now(), 'historical_backfill')`,
+          [prior.project, prior.series]
+        );
+        await run(
+          `INSERT INTO project_series_review_completions
+           (id, "projectId", "seriesId", "reviewerId", "reviewerName", "imageIds",
+            "imageCount", "imageSetHash", "completedAt")
+           VALUES ($1, $2, $3, 'prior-reviewer', 'Prior Reviewer', $4::uuid[], 1, $5,
+                   '2026-12-03T12:00:00.000Z')`,
+          [
+            prior.completion,
+            prior.project,
+            prior.series,
+            [prior.image],
+            createHash('sha256').update(prior.image).digest('hex'),
+          ]
+        );
+      });
       await migrateUp(db);
     });
 
@@ -68,18 +176,81 @@ describeWithDatabase(
       if (db) await db.close();
     });
 
+    const backendPid = async (transaction: Transaction) => {
+      const [row] = await db.query<{ pid: number }>(
+        'SELECT pg_backend_pid()::int AS pid',
+        { type: QueryTypes.SELECT, transaction }
+      );
+      return row.pid;
+    };
+
+    const waitUntilBlocked = async (waiterPid: number, holderPid: number) => {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const [row] = await db.query<{ blockers: number[] }>(
+          'SELECT pg_blocking_pids($1::int) AS blockers',
+          { bind: [waiterPid], type: QueryTypes.SELECT }
+        );
+        if (row.blockers.includes(holderPid)) return;
+        await new Promise<void>((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error('Expected PostgreSQL lock contention was not observed');
+    };
+
+    it('backfills image references without changing prior completion history', async () => {
+      const [row] = await db.query<{
+        reviewerId: string;
+        imageIds: string[];
+        completedAt: Date;
+        references: number;
+      }>(
+        `SELECT c."reviewerId", c."imageIds", c."completedAt",
+                count(r."patientImageId")::int AS references
+         FROM project_series_review_completions c
+         JOIN project_series_completion_images r ON r."completionId" = c.id
+         WHERE c.id = $1
+         GROUP BY c.id`,
+        { bind: [prior.completion], type: QueryTypes.SELECT }
+      );
+      expect(row.reviewerId).toBe('prior-reviewer');
+      expect(row.imageIds).toEqual([prior.image]);
+      expect(row.completedAt.toISOString()).toBe('2026-12-03T12:00:00.000Z');
+      expect(row.references).toBe(1);
+      await expectPgError(
+        db.query('DELETE FROM patients_images WHERE id = $1', {
+          bind: [prior.image],
+        }),
+        {
+          code: '23503',
+          constraint: 'project_series_completion_images_image_fk',
+        }
+      );
+      await expectPgError(
+        db.query('UPDATE patients_images SET "seriesId" = $2 WHERE id = $1', {
+          bind: [prior.image, prior.otherSeries],
+        }),
+        {
+          code: '23503',
+          constraint: 'project_series_completion_images_image_fk',
+        }
+      );
+    });
+
     it('allows independent reviews of one physical Series and rejects cross-project references', async () => {
       await expect(
         db.transaction(async (transaction) => {
           const run = (sql: string, bind: unknown[]) =>
             db.query(sql, { bind, transaction });
-          const rejected = async (sql: string, bind: unknown[]) => {
-            await expect(
+          const rejected = (
+            sql: string,
+            bind: unknown[],
+            expected: ExpectedPgError
+          ) =>
+            expectPgError(
               db.transaction({ transaction }, (savepoint) =>
                 db.query(sql, { bind, transaction: savepoint })
-              )
-            ).rejects.toThrow();
-          };
+              ),
+              expected
+            );
 
           await run(
             `INSERT INTO patients (id, name, slug, "creatorId", "creatorName", "createdAt", "updatedAt")
@@ -104,6 +275,11 @@ describeWithDatabase(
           for (const [imageId, seriesId, source] of [
             [ids.sharedImage, ids.sharedSeries, 'synthetic-98-shared'],
             [ids.otherImage, ids.otherSeries, 'synthetic-98-other'],
+            [
+              ids.completionOnlyImage,
+              ids.sharedSeries,
+              'synthetic-98-completion-only',
+            ],
           ]) {
             await run(
               `INSERT INTO patients_images (id, source, "seriesId", "createdAt", "updatedAt")
@@ -127,9 +303,52 @@ describeWithDatabase(
             );
           }
           await rejected(
+            `INSERT INTO project_series ("projectId", "seriesId", "addedById", "addedByName", "addedAt", provenance)
+         VALUES ($1, $2, 'tester', 'Tester', now(), 'archive_add')`,
+            [ids.projectA, ids.sharedSeries],
+            { code: '23505', constraint: 'project_series_pkey' }
+          );
+          await rejected(
             `INSERT INTO project_series ("projectId", "seriesId", "addedAt", provenance)
          VALUES ($1, $2, now(), 'archive_add')`,
-            [ids.projectA, ids.sharedSeries]
+            [ids.projectA, ids.otherSeries],
+            { code: '23514', constraint: 'project_series_actor_required' }
+          );
+          await run(
+            `INSERT INTO project_series ("projectId", "seriesId", "addedById", "addedByName", "addedAt", provenance)
+         VALUES ($1, $2, 'tester', 'Tester', now(), 'archive_add')`,
+            [ids.projectB, ids.otherSeries]
+          );
+          await rejected(
+            'UPDATE research_projects SET slug = $2 WHERE id = $1',
+            [ids.projectA, 'changed-slug'],
+            { code: 'P0001', message: 'Research Project slug is immutable' }
+          );
+          await run('UPDATE research_projects SET name = $2 WHERE id = $1', [
+            ids.projectA,
+            'Synthetic A Renamed',
+          ]);
+          await run(
+            "UPDATE research_projects SET status = 'ARCHIVED' WHERE id = $1",
+            [ids.projectA]
+          );
+          await rejected(
+            'DELETE FROM research_projects WHERE id = $1',
+            [ids.projectA],
+            {
+              code: 'P0001',
+              message: 'Research Projects are archived, not deleted',
+            }
+          );
+          await rejected(
+            'DELETE FROM project_series WHERE "projectId" = $1 AND "seriesId" = $2',
+            [ids.projectA, ids.sharedSeries],
+            { code: 'P0001', message: 'Project Series membership is permanent' }
+          );
+          await rejected(
+            'UPDATE project_series SET "seriesId" = $3 WHERE "projectId" = $1 AND "seriesId" = $2',
+            [ids.projectA, ids.sharedSeries, ids.otherSeries],
+            { code: 'P0001', message: 'Project Series membership is permanent' }
           );
 
           const voteSql = `INSERT INTO project_image_review_votes
@@ -149,27 +368,68 @@ describeWithDatabase(
             ids.sharedImage,
             'abnormal',
           ]);
-          await rejected(voteSql, [
-            '30000000-0000-4000-8000-000000000003',
-            ids.projectA,
-            ids.sharedSeries,
-            ids.sharedImage,
-            'uncertain',
-          ]);
-          await rejected(voteSql, [
-            '30000000-0000-4000-8000-000000000004',
-            ids.projectA,
-            ids.otherSeries,
-            ids.otherImage,
-            'normal',
-          ]);
-          await rejected(voteSql, [
-            '30000000-0000-4000-8000-000000000005',
-            ids.projectA,
-            ids.sharedSeries,
-            ids.otherImage,
-            'normal',
-          ]);
+          await rejected(
+            voteSql,
+            [
+              '30000000-0000-4000-8000-000000000003',
+              ids.projectA,
+              ids.sharedSeries,
+              ids.sharedImage,
+              'uncertain',
+            ],
+            {
+              code: '23505',
+              constraint: 'project_image_review_votes_unique_reviewer',
+            }
+          );
+          await rejected(
+            voteSql,
+            [
+              '30000000-0000-4000-8000-000000000004',
+              ids.projectA,
+              ids.otherSeries,
+              ids.otherImage,
+              'normal',
+            ],
+            {
+              code: '23503',
+              constraint: 'project_image_review_votes_membership_fk',
+            }
+          );
+          await rejected(
+            voteSql,
+            [
+              '30000000-0000-4000-8000-000000000005',
+              ids.projectA,
+              ids.sharedSeries,
+              ids.otherImage,
+              'normal',
+            ],
+            { code: '23503', constraint: 'project_image_review_votes_image_fk' }
+          );
+
+          const eventId = '31000000-0000-4000-8000-000000000001';
+          await run(
+            `INSERT INTO project_image_review_vote_events
+             (id, "projectId", "seriesId", "patientImageId", "reviewerId",
+              "reviewerName", action, "newVote", "createdAt")
+             VALUES ($1, $2, $3, $4, 'same-reviewer', 'Tester', 'cast', 'normal', now())`,
+            [eventId, ids.projectA, ids.sharedSeries, ids.sharedImage]
+          );
+          await rejected(
+            'UPDATE project_image_review_vote_events SET "newVote" = $2 WHERE id = $1',
+            [eventId, 'abnormal'],
+            { code: 'P0001', message: 'Project review history is append-only' }
+          );
+          await rejected(
+            'DELETE FROM project_image_review_vote_events WHERE id = $1',
+            [eventId],
+            { code: 'P0001', message: 'Project review history is append-only' }
+          );
+          await rejected('TRUNCATE project_image_review_vote_events', [], {
+            code: 'P0001',
+            message: 'Project review history is append-only',
+          });
 
           const completionSql = `INSERT INTO project_series_review_completions
         (id, "projectId", "seriesId", "reviewerId", "reviewerName", "imageIds", "imageCount", "imageSetHash", "completedAt")
@@ -193,22 +453,156 @@ describeWithDatabase(
             1,
             hash,
           ]);
-          await rejected(completionSql, [
-            '40000000-0000-4000-8000-000000000003',
+          await rejected(
+            completionSql,
+            [
+              '40000000-0000-4000-8000-000000000005',
+              ids.projectA,
+              ids.sharedSeries,
+              [],
+              0,
+              hash,
+            ],
+            {
+              code: '23514',
+              constraint: 'project_series_review_completions_nonempty',
+            }
+          );
+          await rejected(
+            completionSql,
+            [
+              '40000000-0000-4000-8000-000000000003',
+              ids.projectA,
+              ids.sharedSeries,
+              [ids.otherImage],
+              1,
+              hash,
+            ],
+            {
+              code: 'P0001',
+              message:
+                'Completion imageIds must be distinct images of the Series',
+            }
+          );
+          await rejected(
+            completionSql,
+            [
+              '40000000-0000-4000-8000-000000000004',
+              ids.projectA,
+              ids.sharedSeries,
+              [ids.sharedImage, ids.sharedImage],
+              2,
+              hash,
+            ],
+            {
+              code: 'P0001',
+              message:
+                'Completion imageIds must be distinct images of the Series',
+            }
+          );
+          await rejected(
+            'UPDATE project_series_review_completions SET "completedAt" = now() WHERE id = $1',
+            ['40000000-0000-4000-8000-000000000001'],
+            { code: 'P0001', message: 'Project review history is append-only' }
+          );
+          await rejected(
+            'DELETE FROM project_series_review_completions WHERE id = $1',
+            ['40000000-0000-4000-8000-000000000001'],
+            { code: 'P0001', message: 'Project review history is append-only' }
+          );
+
+          const completionOnlyId = '40000000-0000-4000-8000-000000000006';
+          const completionOnlyHash = createHash('sha256')
+            .update(ids.completionOnlyImage)
+            .digest('hex');
+          await run(completionSql, [
+            completionOnlyId,
             ids.projectA,
             ids.sharedSeries,
-            [ids.otherImage],
+            [ids.completionOnlyImage],
             1,
-            hash,
+            completionOnlyHash,
           ]);
-          await rejected(completionSql, [
-            '40000000-0000-4000-8000-000000000004',
-            ids.projectA,
-            ids.sharedSeries,
-            [ids.sharedImage, ids.sharedImage],
-            2,
-            hash,
-          ]);
+          const [referenceCount] = await db.query<{ count: number }>(
+            'SELECT count(*)::int AS count FROM project_series_completion_images WHERE "completionId" = $1',
+            { bind: [completionOnlyId], type: QueryTypes.SELECT, transaction }
+          );
+          expect(referenceCount.count).toBe(1);
+          await rejected(
+            'DELETE FROM patients_images WHERE id = $1',
+            [ids.completionOnlyImage],
+            {
+              code: '23503',
+              constraint: 'project_series_completion_images_image_fk',
+            }
+          );
+          await rejected(
+            'UPDATE patients_images SET "seriesId" = $2 WHERE id = $1',
+            [ids.completionOnlyImage, ids.otherSeries],
+            {
+              code: '23503',
+              constraint: 'project_series_completion_images_image_fk',
+            }
+          );
+          await rejected(
+            'DELETE FROM project_series_completion_images WHERE "completionId" = $1',
+            [completionOnlyId],
+            { code: 'P0001', message: 'Project review history is append-only' }
+          );
+          await rejected(
+            `UPDATE project_series_completion_images SET "patientImageId" = $2
+             WHERE "completionId" = $1`,
+            [completionOnlyId, ids.sharedImage],
+            { code: 'P0001', message: 'Project review history is append-only' }
+          );
+          await rejected('TRUNCATE project_series_completion_images', [], {
+            code: 'P0001',
+            message: 'Project review history is append-only',
+          });
+          await rejected(
+            `INSERT INTO project_series_completion_images
+             ("completionId", "projectId", "seriesId", "patientImageId")
+             VALUES ($1, $2, $3, $4)`,
+            [
+              '40000000-0000-4000-8000-000000000001',
+              ids.projectA,
+              ids.sharedSeries,
+              ids.completionOnlyImage,
+            ],
+            {
+              code: '23514',
+              constraint: 'project_series_completion_images_array_membership',
+            }
+          );
+
+          const legacyCompletionId = '41000000-0000-4000-8000-000000000001';
+          await run(
+            `INSERT INTO project_image_review_completions
+             (id, "projectId", "seriesId", "patientImageId", "runId",
+              "scopeSeriesId", "completedById", "completedByName", "createdAt")
+             VALUES ($1, $2, $3, $4, $5, $3, 'tester', 'Tester', now())`,
+            [
+              legacyCompletionId,
+              ids.projectA,
+              ids.sharedSeries,
+              ids.sharedImage,
+              '42000000-0000-4000-8000-000000000001',
+            ]
+          );
+          await rejected(
+            'UPDATE project_image_review_completions SET "completedByName" = $2 WHERE id = $1',
+            [legacyCompletionId, 'Changed'],
+            { code: 'P0001', message: 'Project review history is append-only' }
+          );
+          await rejected(
+            'DELETE FROM project_image_review_completions WHERE id = $1',
+            [legacyCompletionId],
+            { code: 'P0001', message: 'Project review history is append-only' }
+          );
+          await rejected('TRUNCATE project_image_review_completions', [], {
+            code: 'P0001',
+            message: 'Project review history is append-only',
+          });
 
           const resolutionSql = `INSERT INTO project_image_review_resolutions
         (id, "projectId", "seriesId", "patientImageId", label, "resolverId", "resolverName", "createdAt")
@@ -225,7 +619,42 @@ describeWithDatabase(
             ids.sharedSeries,
             ids.sharedImage,
           ]);
-          await rejected(resolutionSql, [
+          await rejected(
+            resolutionSql,
+            [
+              '50000000-0000-4000-8000-000000000003',
+              ids.projectA,
+              ids.sharedSeries,
+              ids.sharedImage,
+            ],
+            {
+              code: '23505',
+              constraint: 'project_image_review_resolutions_one_active',
+            }
+          );
+          const oldResolutionId = '50000000-0000-4000-8000-000000000001';
+          await run(
+            `UPDATE project_image_review_resolutions
+             SET "supersededAt" = now(), "supersededById" = 'admin',
+                 "supersededByName" = 'Admin'
+             WHERE id = $1`,
+            [oldResolutionId]
+          );
+          await rejected(
+            `UPDATE project_image_review_resolutions
+             SET "supersededAt" = now() WHERE id = $1`,
+            [oldResolutionId],
+            {
+              code: 'P0001',
+              message: 'Resolution history may only be superseded once',
+            }
+          );
+          await rejected(
+            'DELETE FROM project_image_review_resolutions WHERE id = $1',
+            [oldResolutionId],
+            { code: 'P0001', message: 'Project review history is append-only' }
+          );
+          await run(resolutionSql, [
             '50000000-0000-4000-8000-000000000003',
             ids.projectA,
             ids.sharedSeries,
@@ -245,15 +674,58 @@ describeWithDatabase(
             ids.sharedSeries,
             ids.sharedImage,
           ]);
-          await rejected(stateSql, [
-            ids.projectA,
-            ids.sharedSeries,
-            ids.sharedImage,
-          ]);
-          await rejected(stateSql, [
-            ids.projectA,
-            ids.sharedSeries,
-            ids.otherImage,
+          await rejected(
+            stateSql,
+            [ids.projectA, ids.sharedSeries, ids.sharedImage],
+            { code: '23505', constraint: 'project_image_review_states_pkey' }
+          );
+          await rejected(
+            stateSql,
+            [ids.projectA, ids.sharedSeries, ids.otherImage],
+            {
+              code: '23503',
+              constraint: 'project_image_review_states_image_fk',
+            }
+          );
+
+          await run(
+            `UPDATE project_image_review_states
+             SET "reviewState" = 'NORMAL', "reviewStateSource" = 'VOTES',
+                 "votesCount" = 1, "normalVotes" = 1
+             WHERE "projectId" = $1 AND "patientImageId" = $2`,
+            [ids.projectA, ids.sharedImage]
+          );
+          await run(
+            `UPDATE project_image_review_states
+             SET "reviewState" = 'ABNORMAL', "reviewStateSource" = 'VOTES',
+                 "votesCount" = 1, "abnormalVotes" = 1
+             WHERE "projectId" = $1 AND "patientImageId" = $2`,
+            [ids.projectB, ids.sharedImage]
+          );
+          const states = await db.query<{
+            projectId: string;
+            reviewState: string;
+            normalVotes: number;
+            abnormalVotes: number;
+          }>(
+            `SELECT "projectId", "reviewState", "normalVotes", "abnormalVotes"
+             FROM project_image_review_states
+             WHERE "patientImageId" = $1 ORDER BY "projectId"`,
+            { bind: [ids.sharedImage], type: QueryTypes.SELECT, transaction }
+          );
+          expect(states).toEqual([
+            {
+              projectId: ids.projectA,
+              reviewState: 'NORMAL',
+              normalVotes: 1,
+              abnormalVotes: 0,
+            },
+            {
+              projectId: ids.projectB,
+              reviewState: 'ABNORMAL',
+              normalVotes: 0,
+              abnormalVotes: 1,
+            },
           ]);
 
           const [counts] = await db.query<{ votes: number; images: number }>(
@@ -261,10 +733,158 @@ describeWithDatabase(
                 (SELECT count(*)::int FROM patients_images) AS images`,
             { type: QueryTypes.SELECT, transaction }
           );
-          expect(counts).toEqual({ votes: 2, images: 2 });
+          expect(counts).toEqual({ votes: 2, images: 4 });
           throw new Error('synthetic fixture rollback');
         })
       ).rejects.toThrow('synthetic fixture rollback');
+    });
+
+    it('serializes completion inserts with concurrent image deletion and Series reassignment', async () => {
+      const race = {
+        patient: '60000000-0000-4000-8000-000000000001',
+        study: '60000000-0000-4000-8000-000000000002',
+        firstSeries: '60000000-0000-4000-8000-000000000003',
+        secondSeries: '60000000-0000-4000-8000-000000000004',
+        firstImage: '60000000-0000-4000-8000-000000000005',
+        secondImage: '60000000-0000-4000-8000-000000000006',
+        project: '60000000-0000-4000-8000-000000000007',
+      };
+      // A committed synthetic archive is needed for two independent database
+      // sessions to see and lock the same image. This disposable DB is never
+      // reused as a working/test database.
+      await db.transaction(async (transaction) => {
+        const run = (sql: string, bind: unknown[]) =>
+          db.query(sql, { bind, transaction });
+        await run(
+          `INSERT INTO patients (id, name, slug, "creatorId", "creatorName", "createdAt", "updatedAt")
+           VALUES ($1, 'Synthetic Race', 'synthetic-race', 'tester', 'Tester', now(), now())`,
+          [race.patient]
+        );
+        await run(
+          `INSERT INTO studies (id, "patientId", "studyInstanceUid", "createdAt", "updatedAt")
+           VALUES ($1, $2, '2.25.98601', now(), now())`,
+          [race.study, race.patient]
+        );
+        for (const [seriesId, uid] of [
+          [race.firstSeries, '2.25.98602'],
+          [race.secondSeries, '2.25.98603'],
+        ]) {
+          await run(
+            `INSERT INTO series (id, "studyId", "seriesInstanceUid", "createdAt", "updatedAt")
+             VALUES ($1, $2, $3, now(), now())`,
+            [seriesId, race.study, uid]
+          );
+        }
+        for (const [imageId, source] of [
+          [race.firstImage, 'synthetic-race-first'],
+          [race.secondImage, 'synthetic-race-second'],
+        ]) {
+          await run(
+            `INSERT INTO patients_images (id, source, "seriesId", "createdAt", "updatedAt")
+             VALUES ($1, $2, $3, now(), now())`,
+            [imageId, source, race.firstSeries]
+          );
+        }
+        await run(
+          `INSERT INTO research_projects (id, slug, name, "createdAt", "updatedAt")
+           VALUES ($1, 'synthetic-race', 'Synthetic Race', now(), now())`,
+          [race.project]
+        );
+        await run(
+          `INSERT INTO project_series ("projectId", "seriesId", "addedById", "addedByName", "addedAt", provenance)
+           VALUES ($1, $2, 'tester', 'Tester', now(), 'initial')`,
+          [race.project, race.firstSeries]
+        );
+      });
+
+      const completionSql = `INSERT INTO project_series_review_completions
+        (id, "projectId", "seriesId", "reviewerId", "reviewerName", "imageIds",
+         "imageCount", "imageSetHash", "completedAt")
+        VALUES ($1, $2, $3, 'same-reviewer', 'Tester', $4::uuid[], 1, $5, now())`;
+      const completionBind = (id: string, imageId: string) => [
+        id,
+        race.project,
+        race.firstSeries,
+        [imageId],
+        createHash('sha256').update(imageId).digest('hex'),
+      ];
+
+      // Completion wins: its child FK acquires a KEY SHARE lock; deletion
+      // waits, then fails against the committed historical reference.
+      const completing = await db.transaction();
+      const deleting = await db.transaction();
+      let deleteWork: Promise<unknown> | undefined;
+      let completingCommitted = false;
+      try {
+        await db.query(completionSql, {
+          bind: completionBind(
+            '61000000-0000-4000-8000-000000000001',
+            race.firstImage
+          ),
+          transaction: completing,
+        });
+        const holderPid = await backendPid(completing);
+        const waiterPid = await backendPid(deleting);
+        await db.query("SET LOCAL statement_timeout = '10s'", {
+          transaction: deleting,
+        });
+        deleteWork = db.query('DELETE FROM patients_images WHERE id = $1', {
+          bind: [race.firstImage],
+          transaction: deleting,
+        });
+        void deleteWork.catch(() => undefined);
+        await waitUntilBlocked(waiterPid, holderPid);
+        await completing.commit();
+        completingCommitted = true;
+        await expectPgError(deleteWork, {
+          code: '23503',
+          constraint: 'project_series_completion_images_image_fk',
+        });
+      } finally {
+        if (!completingCommitted) await completing.rollback();
+        if (deleteWork) await deleteWork.catch(() => undefined);
+        await deleting.rollback();
+      }
+
+      // Archive reassignment wins: its row lock makes the completion wait.
+      // After commit, the completion's composite image FK has no target.
+      const reassigning = await db.transaction();
+      const lateCompletion = await db.transaction();
+      let completionWork: Promise<unknown> | undefined;
+      let reassignmentCommitted = false;
+      try {
+        await db.query(
+          'UPDATE patients_images SET "seriesId" = $2 WHERE id = $1',
+          {
+            bind: [race.secondImage, race.secondSeries],
+            transaction: reassigning,
+          }
+        );
+        const holderPid = await backendPid(reassigning);
+        const waiterPid = await backendPid(lateCompletion);
+        await db.query("SET LOCAL statement_timeout = '10s'", {
+          transaction: lateCompletion,
+        });
+        completionWork = db.query(completionSql, {
+          bind: completionBind(
+            '61000000-0000-4000-8000-000000000002',
+            race.secondImage
+          ),
+          transaction: lateCompletion,
+        });
+        void completionWork.catch(() => undefined);
+        await waitUntilBlocked(waiterPid, holderPid);
+        await reassigning.commit();
+        reassignmentCommitted = true;
+        await expectPgError(completionWork, {
+          code: '23503',
+          constraint: 'project_series_completion_images_image_fk',
+        });
+      } finally {
+        if (!reassignmentCommitted) await reassigning.rollback();
+        if (completionWork) await completionWork.catch(() => undefined);
+        await lateCompletion.rollback();
+      }
     });
   }
 );
