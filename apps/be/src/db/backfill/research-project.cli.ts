@@ -55,6 +55,30 @@ const output = (value: ProjectBackfillReport | unknown, path?: string) => {
   else process.stdout.write(json);
 };
 
+const reportOutput = (
+  value: ProjectBackfillReport | unknown,
+  path: string | undefined,
+  phase: 'preflight' | 'rejected' | 'committed' | 'no-op'
+): boolean => {
+  try {
+    output(value, path);
+    return true;
+  } catch {
+    const state =
+      phase === 'committed'
+        ? 'Backfill committed'
+        : phase === 'no-op'
+        ? 'Backfill completed without changes'
+        : phase === 'rejected'
+        ? 'Backfill rejected without a confirmed commit'
+        : 'Read-only preflight completed';
+    console.error(
+      `${state}; report output failed. Reconcile the database before retrying.`
+    );
+    return false;
+  }
+};
+
 /** No PHI leaves the command: only counts, hashes, and exception categories. */
 export const runResearchProjectCli = async (
   sequelize: Sequelize,
@@ -87,28 +111,41 @@ export const runResearchProjectCli = async (
     console.error('Cannot read or parse the private Series manifest.');
     return 2;
   }
-  try {
-    if (audit || !options.apply) {
+  if (audit || !options.apply) {
+    try {
       const report = await readProjectBackfillPreflight(sequelize, manifest);
-      output(report, options.reportPath);
+      if (!reportOutput(report, options.reportPath, 'preflight')) return 3;
       return report.mode === 'rejected' ? 1 : 0;
+    } catch {
+      console.error('Research Project read-only preflight failed.');
+      return 1;
     }
-    const outcome = await applyProjectBackfill(sequelize, manifest);
-    output(outcome, options.reportPath);
-    return 0;
+  }
+  let outcome: Awaited<ReturnType<typeof applyProjectBackfill>>;
+  try {
+    outcome = await applyProjectBackfill(sequelize, manifest);
   } catch (error) {
     if (error instanceof ProjectBackfillPreconditionError) {
-      output(error.report, options.reportPath);
+      if (!reportOutput(error.report, options.reportPath, 'rejected')) return 3;
       return 1;
     }
     // Database errors may include clinical text in their message or SQL.
     // Report only the SQLSTATE/constraint, never raw values or query text.
     const pg = error as { parent?: { code?: string; constraint?: string } };
     console.error(
-      `Research Project backfill failed; transaction rolled back. ` +
+      `Research Project backfill failed before a confirmed commit; verify database state. ` +
         `SQLSTATE=${pg.parent?.code ?? 'unknown'} ` +
         `constraint=${pg.parent?.constraint ?? 'unknown'}`
     );
     return 1;
   }
+  if (
+    !reportOutput(
+      outcome,
+      options.reportPath,
+      outcome.inserted ? 'committed' : 'no-op'
+    )
+  )
+    return 3;
+  return 0;
 };

@@ -42,6 +42,9 @@ checks `current_database()` before it reads the manifest. The report contains
 only counts, SHA-256 fingerprints, exception categories, and snapshot
 disposition counts. A report path must be new; it is created with mode `0600`.
 Review and resolve every reported exception before an authorized apply.
+If report output fails after a committed backfill, the command returns status
+`3` and explicitly says the backfill committed. Reconcile the database before
+retrying; a report-file error is not a transaction rollback.
 
 The preflight uses a PostgreSQL read-only, repeatable-read transaction. It
 rejects missing, moved, UID-mismatched, or trashed Series; orphan or out-of-scope
@@ -75,8 +78,15 @@ the same manifest is a no-op; a conflicting target rejects the whole attempt.
 
 Finalized and archived snapshots receive an append-only attribution sidecar.
 Attribution requires every included or excluded image to have a consistent,
-proven Series. Empty, inconsistent, and unproven snapshots are explicitly
-`UNATTRIBUTED_LEGACY`. The sidecar records an evidence hash; snapshot rows,
+proven physical image → Series → Study → Patient path. Included items must
+match their stored patient, study, Series, patient group, and split; snapshot
+patient rows must identify that physical patient and match included-item
+counts. Exclusions must match the physical patient group. The v1 snapshot
+writer uses the patient UUID as the group key. Empty, inconsistent, and
+unproven snapshots are explicitly `UNATTRIBUTED_LEGACY`. The existing sidecar
+reason `INCONSISTENT_SERIES` also covers patient, study, and group mismatches
+because those relationships determine a Series' physical provenance. The
+sidecar records an evidence hash; snapshot rows,
 items, exclusions, and files stay unchanged. Migration
 `202612040100-project-snapshot-attribution` adds this sidecar after the Phase
 98.1 foundation and completion-reference migrations. It has no down migration
@@ -90,25 +100,29 @@ PostgreSQL 17.4 `childbex_98_disposable_schema` database. Set
 credentials and WSL gateway; set `CHILDBEX_98_BACKFILL_DISPOSABLE=1`. Do not
 print the URL. The test guard verifies the exact database name, current WSL
 gateway, server address and port, and a fixed synthetic patient-ID allowlist
-before running migrations. The test must not reset that database. Each
-historical upgrade fixture and deliberate failure is inside a transaction
-that rolls back. Run:
+before running migrations. The test must not reset that database. Historical
+fixture tests use transactions that roll back. The committed path creates a
+new scratch schema inside that same disposable database, migrates and commits
+synthetic records there, checks idempotency through a second connection, and
+removes only the scratch schema. Run:
 
 ```sh
 npx nx test be --runInBand \
   --testPathPatterns=research-project.integration.spec.ts --skip-nx-cache
 ```
 
-Phase 98.2 rehearsal on 2026-12-04: four PostgreSQL integration tests passed,
+Phase 98.2 rehearsal on 2026-12-04: seven PostgreSQL integration tests passed,
 covering deterministic preflight, rejected ambiguity and inconsistent source,
-all historical clinical forms, snapshot attribution, before/after
-reconciliation, idempotency, and rollback after a forced failure following
-the project insert. A PostgreSQL 17.4 custom-format backup of the synthetic
+all historical clinical forms, included-item hierarchy and patient-group
+attribution, zero UUID fingerprints, before/after reconciliation, committed
+idempotency across connections, and rollback after a forced failure following
+the project insert. Three DB-free CLI tests cover report-file conflicts and
+output failures after commit. A PostgreSQL 17.4 custom-format backup of the synthetic
 disposable database was restored into a newly created temporary database on
 the same Windows instance. Aggregate per-table row counts and row-content
 hashes matched before, after, and in the restore (25 tables, 35 synthetic
-rows; 104,490-byte backup). The temporary restore
-database and backup file were removed; the approved disposable database was
+rows; 104,490-byte backup). The temporary restore database and backup file
+were removed; the approved disposable database was
 not reset. Neither the tests nor rehearsal used real patient data.
 
 This phase prepares the backfill and rehearses it on synthetic records. It

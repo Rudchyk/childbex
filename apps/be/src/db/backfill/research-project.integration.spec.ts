@@ -220,6 +220,45 @@ describeWithDatabase(
       ).rejects.toThrow('synthetic invalid completion rollback');
     });
 
+    it('includes the zero UUID in paged archive and review-state fingerprints', async () => {
+      const priorSeriesManifest: ProjectBackfillManifest = {
+        projectSlug: 'pediatric-bronchiectasis',
+        series: [
+          {
+            seriesId: fixture.priorSeries,
+            studyInstanceUid: '2.25.98701',
+            seriesInstanceUid: '2.25.98702',
+          },
+        ],
+      };
+      await expect(
+        db.transaction(async (transaction) => {
+          const before = await readProjectBackfillPreflight(
+            db,
+            priorSeriesManifest,
+            { transaction }
+          );
+          await db.query(
+            `INSERT INTO patients_images (id, source, "seriesId", "createdAt", "updatedAt")
+           VALUES ('00000000-0000-0000-0000-000000000000', 'synthetic-zero-uuid', $1, now(), now())`,
+            { bind: [fixture.priorSeries], transaction }
+          );
+          const after = await readProjectBackfillPreflight(
+            db,
+            priorSeriesManifest,
+            { transaction }
+          );
+          expect(after.source.unchanged_images.count).toBe(
+            before.source.unchanged_images.count + 1
+          );
+          expect(after.source.review_states.count).toBe(
+            before.source.review_states.count + 1
+          );
+          throw new Error('synthetic zero UUID rollback');
+        })
+      ).rejects.toThrow('synthetic zero UUID rollback');
+    });
+
     it('rolls back a failure after the project insert', async () => {
       const priorSeriesManifest: ProjectBackfillManifest = {
         projectSlug: 'pediatric-bronchiectasis',
@@ -267,6 +306,222 @@ describeWithDatabase(
         { type: QueryTypes.SELECT }
       );
       expect(trigger.count).toBe(0);
+    });
+
+    it('attributes included snapshot items only when the full archive and patient group agree', async () => {
+      const id = (n: number) =>
+        `99000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+      const patient = id(1);
+      const study = id(2);
+      const series = id(3);
+      const image = id(4);
+      const otherPatient = id(5);
+      const otherStudy = id(6);
+      const otherSeries = id(7);
+      const freeze = id(9);
+      const scoped: ProjectBackfillManifest = {
+        projectSlug: 'pediatric-bronchiectasis',
+        series: [
+          {
+            seriesId: series,
+            studyInstanceUid: '2.25.98901',
+            seriesInstanceUid: '2.25.98902',
+          },
+        ],
+      };
+      await expect(
+        db.transaction(async (transaction) => {
+          const run = (sql: string, bind: unknown[] = []) =>
+            db.query(sql, { bind, transaction });
+          for (const [patientId, name] of [
+            [patient, 'primary'],
+            [otherPatient, 'other'],
+          ]) {
+            await run(
+              `INSERT INTO patients (id, name, slug, "creatorId", "creatorName", "createdAt", "updatedAt")
+               VALUES ($1, 'Synthetic', $2, 'tester', 'Tester', now(), now())`,
+              [patientId, `synthetic-98-snapshot-${name}`]
+            );
+          }
+          for (const [studyId, patientId, studyUid] of [
+            [study, patient, '2.25.98901'],
+            [otherStudy, otherPatient, '2.25.98903'],
+          ]) {
+            await run(
+              `INSERT INTO studies (id, "patientId", "studyInstanceUid", "createdAt", "updatedAt")
+               VALUES ($1, $2, $3, now(), now())`,
+              [studyId, patientId, studyUid]
+            );
+          }
+          for (const [seriesId, studyId, seriesUid] of [
+            [series, study, '2.25.98902'],
+            [otherSeries, otherStudy, '2.25.98904'],
+          ]) {
+            await run(
+              `INSERT INTO series (id, "studyId", "seriesInstanceUid", "createdAt", "updatedAt")
+               VALUES ($1, $2, $3, now(), now())`,
+              [seriesId, studyId, seriesUid]
+            );
+          }
+          await run(
+            `INSERT INTO patients_images (id, source, "seriesId", "createdAt", "updatedAt")
+             VALUES ($1, 'synthetic-snapshot-item', $2, now(), now())`,
+            [image, series]
+          );
+          await run(
+            `INSERT INTO review_freezes
+             (id, scope, reason, "frozenById", "frozenByName", "frozenAt")
+             VALUES ($1, 'global', 'synthetic', 'tester', 'Tester', now())`,
+            [freeze]
+          );
+          const cases = [
+            {
+              snapshot: id(10),
+              group: patient,
+              patientId: patient,
+              studyId: study,
+              groupPatient: patient,
+            },
+            {
+              snapshot: id(11),
+              group: patient,
+              patientId: otherPatient,
+              studyId: study,
+              groupPatient: patient,
+            },
+            {
+              snapshot: id(12),
+              group: patient,
+              patientId: patient,
+              studyId: otherStudy,
+              groupPatient: patient,
+            },
+            {
+              snapshot: id(13),
+              group: patient,
+              patientId: patient,
+              studyId: study,
+              groupPatient: otherPatient,
+            },
+            {
+              snapshot: id(14),
+              group: otherPatient,
+              patientId: patient,
+              studyId: study,
+              groupPatient: otherPatient,
+            },
+          ];
+          for (const entry of cases) {
+            await run(
+              `INSERT INTO dataset_snapshots
+               (id, name, status, "datasetSchemaVersion", configuration,
+                "splitSeed", "createdById", "createdByName", "createdAt", "updatedAt")
+               VALUES ($1, 'Synthetic Snapshot', 'DRAFT', 1, '{}'::jsonb,
+                'synthetic', 'tester', 'Tester', now(), now())`,
+              [entry.snapshot]
+            );
+            await run(
+              `INSERT INTO dataset_snapshot_patients
+               ("snapshotId", "patientGroupKey", "patientId", split, stratum,
+                "splitRank", "imageCount", "normalImages", "abnormalImages")
+               VALUES ($1, $2, $3, 'TRAIN', 'NORMAL_ONLY', $4, 1, 1, 0)`,
+              [entry.snapshot, entry.group, entry.groupPatient, 'a'.repeat(64)]
+            );
+            await run(
+              `INSERT INTO dataset_snapshot_items
+               (id, "snapshotId", "patientGroupKey", split, "patientImageId",
+                "patientId", "studyId", "seriesId", label,
+                "reviewStateAtSnapshot", "reviewStateSourceAtSnapshot",
+                "normalVotes", "abnormalVotes", "uncertainVotes",
+                "seriesOrderIndex", "fileSha256", "fileSize", "createdAt")
+               VALUES ($1, $2, $3, 'TRAIN', $4, $5, $6, $7,
+                 'NORMAL', 'NORMAL', 'VOTES', 1, 0, 0, 0, $8, 1, now())`,
+              [
+                id(100 + Number(entry.snapshot.slice(-2))),
+                entry.snapshot,
+                entry.group,
+                image,
+                entry.patientId,
+                entry.studyId,
+                series,
+                'b'.repeat(64),
+              ]
+            );
+            await run(
+              `UPDATE dataset_snapshots SET status = 'FINALIZED',
+               "finalizedAt" = now(), "finalizedById" = 'tester',
+               "finalizedByName" = 'Tester', "reviewFreezeId" = $2,
+               "fileVerification" = 'SHA256_REHASHED', "totalPatients" = 1,
+               "totalImages" = 1, "normalImages" = 1, "abnormalImages" = 0,
+               "excludedImages" = 0, "exclusionSummary" = '{}'::jsonb
+               WHERE id = $1`,
+              [entry.snapshot, freeze]
+            );
+          }
+          for (const [number, imageId, group] of [
+            [15, image, otherPatient],
+            [16, id(999), patient],
+          ] as const) {
+            const snapshot = id(number);
+            await run(
+              `INSERT INTO dataset_snapshots
+               (id, name, status, "datasetSchemaVersion", configuration,
+                "splitSeed", "createdById", "createdByName", "createdAt", "updatedAt")
+               VALUES ($1, 'Synthetic Snapshot', 'DRAFT', 1, '{}'::jsonb,
+                'synthetic', 'tester', 'Tester', now(), now())`,
+              [snapshot]
+            );
+            await run(
+              `INSERT INTO dataset_snapshot_exclusions
+               (id, "snapshotId", "patientImageId", "seriesId",
+                "patientGroupKey", reason, "createdAt")
+               VALUES ($1, $2, $3, $4, $5, 'NOT_REVIEWED', now())`,
+              [id(200 + number), snapshot, imageId, series, group]
+            );
+            await run(
+              `UPDATE dataset_snapshots SET status = 'FINALIZED',
+               "finalizedAt" = now(), "finalizedById" = 'tester',
+               "finalizedByName" = 'Tester', "reviewFreezeId" = $2,
+               "fileVerification" = 'SHA256_REHASHED', "totalPatients" = 0,
+               "totalImages" = 0, "normalImages" = 0, "abnormalImages" = 0,
+               "excludedImages" = 1,
+               "exclusionSummary" = '{"NOT_REVIEWED":1}'::jsonb WHERE id = $1`,
+              [snapshot, freeze]
+            );
+          }
+          const before = await readProjectBackfillPreflight(db, scoped, {
+            transaction,
+          });
+          expect(before.mode).toBe('ready');
+          expect(before.snapshots).toEqual({
+            attributed: 1,
+            unattributedLegacy: 6,
+          });
+          await applyProjectBackfill(db, scoped, { transaction });
+          const attributions = await db.query<{
+            snapshotId: string;
+            disposition: string;
+            reason: string;
+          }>(
+            `SELECT "snapshotId", disposition, reason
+             FROM legacy_dataset_snapshot_attributions ORDER BY "snapshotId"`,
+            { type: QueryTypes.SELECT, transaction }
+          );
+          expect(attributions).toHaveLength(7);
+          expect(attributions[0]).toMatchObject({
+            snapshotId: id(10),
+            disposition: 'ATTRIBUTED',
+            reason: 'PROVEN_SERIES',
+          });
+          for (const row of attributions.slice(1)) {
+            expect(row).toMatchObject({
+              disposition: 'UNATTRIBUTED_LEGACY',
+              reason: 'INCONSISTENT_SERIES',
+            });
+          }
+          throw new Error('synthetic hierarchy snapshot rollback');
+        })
+      ).rejects.toThrow('synthetic hierarchy snapshot rollback');
     });
 
     it('preflights, copies all historical review forms, attributes snapshots, and reruns as a no-op', async () => {
@@ -428,8 +683,16 @@ describeWithDatabase(
               `INSERT INTO dataset_snapshot_exclusions
              (id, "snapshotId", "patientImageId", "seriesId",
               "patientGroupKey", reason, "createdAt")
-           VALUES ($1, $2, $3, $4, 'synthetic-group', 'NOT_REVIEWED', now())`,
-              [exclusionId, snapshotId, imageId, seriesId],
+           VALUES ($1, $2, $3, $4, $5, 'NOT_REVIEWED', now())`,
+              [
+                exclusionId,
+                snapshotId,
+                imageId,
+                seriesId,
+                snapshotId === fixture.snapshot1
+                  ? fixture.patient
+                  : '70000000-0000-4000-8000-000000000001',
+              ],
               transaction
             );
             await run(
@@ -521,6 +784,143 @@ describeWithDatabase(
         { bind: [PEDIATRIC_BRONCHIECTASIS_ID], type: QueryTypes.SELECT }
       );
       expect(project.count).toBe(0);
+    });
+
+    it('commits a top-level serializable backfill and reruns across independent connections', async () => {
+      // The scratch schema is newly created inside the approved disposable DB.
+      // Its cleanup never resets or changes the pre-existing public schema.
+      const schema = `issue98_tx_${process.pid}_${Date.now()}`;
+      const projectPatient = '98000000-0000-4000-8000-000000000001';
+      const projectStudy = '98000000-0000-4000-8000-000000000002';
+      const projectSeries = '98000000-0000-4000-8000-000000000003';
+      const projectImage = '98000000-0000-4000-8000-000000000004';
+      const scoped: ProjectBackfillManifest = {
+        projectSlug: 'pediatric-bronchiectasis',
+        series: [
+          {
+            seriesId: projectSeries,
+            studyInstanceUid: '2.25.98981',
+            seriesInstanceUid: '2.25.98982',
+          },
+        ],
+      };
+      let created = false;
+      let first: Sequelize | undefined;
+      let second: Sequelize | undefined;
+      try {
+        await db.query(`CREATE SCHEMA "${schema}"`);
+        created = true;
+        const options = {
+          logging: false,
+          dialectOptions: { options: `-c search_path=${schema}` },
+        };
+        first = new Sequelize(databaseUrl as string, options);
+        second = new Sequelize(databaseUrl as string, options);
+        const [identity] = await first.query<{ name: string }>(
+          'SELECT current_schema() AS name',
+          { type: QueryTypes.SELECT }
+        );
+        expect(identity.name).toBe(schema);
+        // Umzug's SequelizeStorage probes the public ledger by table name;
+        // seed an empty ledger inside this isolated search path instead.
+        await first.query(
+          'CREATE TABLE migrations_meta (name varchar(255) PRIMARY KEY)'
+        );
+        try {
+          await migrateUp(first);
+        } catch (error) {
+          const pg = error as {
+            parent?: { code?: string; message?: string };
+          };
+          throw new Error(
+            `Scratch schema migration failed: SQLSTATE=${
+              pg.parent?.code ?? 'unknown'
+            } ` + `message=${pg.parent?.message ?? 'unknown'}`
+          );
+        }
+        const [ledger] = await first.query<{ count: number }>(
+          'SELECT count(*)::int AS count FROM migrations_meta',
+          { type: QueryTypes.SELECT }
+        );
+        expect(ledger.count).toBeGreaterThan(0);
+        await first.query(
+          `INSERT INTO patients (id, name, slug, "creatorId", "creatorName", "createdAt", "updatedAt")
+           VALUES ($1, 'Synthetic', 'synthetic-top-level', 'tester', 'Tester', now(), now())`,
+          { bind: [projectPatient] }
+        );
+        await first.query(
+          `INSERT INTO studies (id, "patientId", "studyInstanceUid", "createdAt", "updatedAt")
+           VALUES ($1, $2, '2.25.98981', now(), now())`,
+          { bind: [projectStudy, projectPatient] }
+        );
+        await first.query(
+          `INSERT INTO series (id, "studyId", "seriesInstanceUid", "createdAt", "updatedAt")
+           VALUES ($1, $2, '2.25.98982', now(), now())`,
+          { bind: [projectSeries, projectStudy] }
+        );
+        await first.query(
+          `INSERT INTO patients_images (id, source, "seriesId", "createdAt", "updatedAt")
+           VALUES ($1, 'synthetic-top-level-image', $2, now(), now())`,
+          { bind: [projectImage, projectSeries] }
+        );
+        expect((await readProjectBackfillPreflight(first, scoped)).mode).toBe(
+          'ready'
+        );
+        await first.query(
+          `CREATE FUNCTION synthetic_98_top_level_failure() RETURNS trigger
+           LANGUAGE plpgsql AS $$ BEGIN
+             RAISE EXCEPTION 'synthetic top-level failure' USING ERRCODE = 'P0001';
+           END $$`
+        );
+        await first.query(
+          `CREATE TRIGGER synthetic_98_top_level_failure
+           BEFORE INSERT ON project_series FOR EACH ROW
+           EXECUTE FUNCTION synthetic_98_top_level_failure()`
+        );
+        let failed: unknown;
+        try {
+          await applyProjectBackfill(first, scoped);
+        } catch (error) {
+          failed = error;
+        }
+        expect((failed as { parent?: { code?: string } })?.parent?.code).toBe(
+          'P0001'
+        );
+        const [rolledBack] = await second.query<{ count: number }>(
+          'SELECT count(*)::int AS count FROM research_projects',
+          { type: QueryTypes.SELECT }
+        );
+        expect(rolledBack.count).toBe(0);
+        await first.query(
+          'DROP TRIGGER synthetic_98_top_level_failure ON project_series'
+        );
+        await first.query('DROP FUNCTION synthetic_98_top_level_failure()');
+        const committed = await applyProjectBackfill(first, scoped);
+        expect(committed.inserted).toBe(true);
+        expect(committed.after.mode).toBe('applied');
+        const [visible] = await second.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM research_projects
+           WHERE id = $1 AND slug = 'pediatric-bronchiectasis'`,
+          { bind: [PEDIATRIC_BRONCHIECTASIS_ID], type: QueryTypes.SELECT }
+        );
+        expect(visible.count).toBe(1);
+        const repeated = await applyProjectBackfill(second, scoped);
+        expect(repeated.inserted).toBe(false);
+        expect(repeated.before.mode).toBe('already_applied');
+        const [memberships] = await first.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM project_series
+           WHERE "projectId" = $1 AND "seriesId" = $2`,
+          {
+            bind: [PEDIATRIC_BRONCHIECTASIS_ID, projectSeries],
+            type: QueryTypes.SELECT,
+          }
+        );
+        expect(memberships.count).toBe(1);
+      } finally {
+        if (first) await first.close();
+        if (second) await second.close();
+        if (created) await db.query(`DROP SCHEMA "${schema}" CASCADE`);
+      }
     });
   }
 );

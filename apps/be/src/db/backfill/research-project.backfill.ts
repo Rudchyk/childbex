@@ -60,7 +60,6 @@ export class ProjectBackfillPreconditionError extends Error {
   }
 }
 
-const ZERO_ID = '00000000-0000-0000-0000-000000000000';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const sha256 = (value: string) =>
   createHash('sha256').update(value).digest('hex');
@@ -234,11 +233,15 @@ const fingerprintQuery = async (
 ): Promise<Fingerprint> => {
   const hash = createHash('sha256');
   let count = 0;
-  let after = ZERO_ID;
+  let after: string | null = null;
   for (;;) {
-    const rows = await sequelize.query<{ id: string; body: string }>(
+    const rows: Array<{ id: string; body: string }> = await sequelize.query<{
+      id: string;
+      body: string;
+    }>(
       `SELECT x.id::text AS id, to_jsonb(x)::text AS body
-       FROM (${sql}) x WHERE x.id > $after::uuid
+       FROM (${sql}) x
+       WHERE ($after::uuid IS NULL OR x.id > $after::uuid)
        ORDER BY x.id LIMIT 500`,
       { bind: { ...bind, after }, type: QueryTypes.SELECT, transaction }
     );
@@ -459,58 +462,166 @@ const snapshotAttributions = async (
   seriesIds: string[],
   transaction: Transaction
 ): Promise<SnapshotAttributionRow[]> => {
+  interface SnapshotChild {
+    snapshotId: string;
+    patientImageId: string;
+    seriesId: string;
+    patientGroupKey: string;
+    actualSeriesId: string | null;
+    actualStudyId: string | null;
+    actualPatientId: string | null;
+    actualPatientExists: string | null;
+    snapshotPatientId: string | null;
+    body: string;
+  }
+  interface SnapshotItem extends SnapshotChild {
+    studyId: string;
+    patientId: string;
+    split: string;
+    snapshotSplit: string | null;
+    label: string;
+  }
+  interface SnapshotPatient {
+    snapshotId: string;
+    patientGroupKey: string;
+    patientId: string;
+    actualPatientExists: string | null;
+    imageCount: number;
+    normalImages: number;
+    abnormalImages: number;
+    body: string;
+  }
+  const grouped = <T extends { snapshotId: string }>(rows: T[]) => {
+    const bySnapshot = new Map<string, T[]>();
+    for (const row of rows) {
+      const group = bySnapshot.get(row.snapshotId) ?? [];
+      group.push(row);
+      bySnapshot.set(row.snapshotId, group);
+    }
+    return bySnapshot;
+  };
   const snapshots = await sequelize.query<{ id: string; body: string }>(
     `SELECT id, to_jsonb(s)::text AS body FROM dataset_snapshots s
      WHERE status IN ('FINALIZED', 'ARCHIVED') ORDER BY id`,
     { type: QueryTypes.SELECT, transaction }
   );
-  const items = await sequelize.query<{
-    snapshotId: string;
-    seriesId: string;
-    actualSeriesId: string | null;
-    body: string;
-  }>(
-    `SELECT i."snapshotId", i."seriesId", image."seriesId" AS "actualSeriesId",
+  const items = await sequelize.query<SnapshotItem>(
+    `SELECT i."snapshotId", i."patientImageId", i."seriesId", i."studyId",
+       i."patientId", i."patientGroupKey", i.split, i.label,
+       image."seriesId" AS "actualSeriesId",
+       se."studyId" AS "actualStudyId",
+       st."patientId" AS "actualPatientId",
+       patient.id AS "actualPatientExists",
+       sp."patientId" AS "snapshotPatientId", sp.split AS "snapshotSplit",
        to_jsonb(i)::text AS body
      FROM dataset_snapshot_items i
      LEFT JOIN patients_images image ON image.id = i."patientImageId"
+     LEFT JOIN series se ON se.id = image."seriesId"
+     LEFT JOIN studies st ON st.id = se."studyId"
+     LEFT JOIN patients patient ON patient.id = st."patientId"
+     LEFT JOIN dataset_snapshot_patients sp ON sp."snapshotId" = i."snapshotId"
+       AND sp."patientGroupKey" = i."patientGroupKey"
      ORDER BY i."snapshotId", i.id`,
     { type: QueryTypes.SELECT, transaction }
   );
-  const exclusions = await sequelize.query<(typeof items)[number]>(
-    `SELECT e."snapshotId", e."seriesId", image."seriesId" AS "actualSeriesId",
-       to_jsonb(e)::text AS body
+  const exclusions = await sequelize.query<SnapshotChild>(
+    `SELECT e."snapshotId", e."patientImageId", e."seriesId",
+       e."patientGroupKey", image."seriesId" AS "actualSeriesId",
+       se."studyId" AS "actualStudyId",
+       st."patientId" AS "actualPatientId",
+       patient.id AS "actualPatientExists",
+       sp."patientId" AS "snapshotPatientId", to_jsonb(e)::text AS body
      FROM dataset_snapshot_exclusions e
      LEFT JOIN patients_images image ON image.id = e."patientImageId"
+     LEFT JOIN series se ON se.id = image."seriesId"
+     LEFT JOIN studies st ON st.id = se."studyId"
+     LEFT JOIN patients patient ON patient.id = st."patientId"
+     LEFT JOIN dataset_snapshot_patients sp ON sp."snapshotId" = e."snapshotId"
+       AND sp."patientGroupKey" = e."patientGroupKey"
      ORDER BY e."snapshotId", e.id`,
     { type: QueryTypes.SELECT, transaction }
   );
-  const patients = await sequelize.query<{ snapshotId: string; body: string }>(
-    `SELECT p."snapshotId", to_jsonb(p)::text AS body
+  const patients = await sequelize.query<SnapshotPatient>(
+    `SELECT p."snapshotId", p."patientGroupKey", p."patientId",
+       patient.id AS "actualPatientExists", p."imageCount",
+       p."normalImages", p."abnormalImages", to_jsonb(p)::text AS body
      FROM dataset_snapshot_patients p
+     LEFT JOIN patients patient ON patient.id = p."patientId"
      ORDER BY p."snapshotId", p."patientGroupKey"`,
     { type: QueryTypes.SELECT, transaction }
   );
+  const itemsBySnapshot = grouped(items);
+  const exclusionsBySnapshot = grouped(exclusions);
+  const patientsBySnapshot = grouped(patients);
   const manifestIds = new Set(seriesIds);
   return snapshots.map((snapshot) => {
-    const children = [...items, ...exclusions].filter(
-      (row) => row.snapshotId === snapshot.id
-    );
+    const snapshotItems = itemsBySnapshot.get(snapshot.id) ?? [];
+    const snapshotExclusions = exclusionsBySnapshot.get(snapshot.id) ?? [];
+    const snapshotPatients = patientsBySnapshot.get(snapshot.id) ?? [];
+    const children = [...snapshotItems, ...snapshotExclusions];
     const hash = createHash('sha256').update(snapshot.body).update('\n');
-    for (const row of patients.filter((p) => p.snapshotId === snapshot.id)) {
+    for (const row of snapshotPatients) {
       hash.update(row.body).update('\n');
     }
     for (const row of children) hash.update(row.body).update('\n');
-    const inconsistent = children.some(
-      ({ seriesId, actualSeriesId }) => actualSeriesId !== seriesId
+    const itemCounts = new Map<
+      string,
+      { images: number; normal: number; abnormal: number }
+    >();
+    for (const item of snapshotItems) {
+      const counts = itemCounts.get(item.patientGroupKey) ?? {
+        images: 0,
+        normal: 0,
+        abnormal: 0,
+      };
+      counts.images++;
+      if (item.label === 'NORMAL') counts.normal++;
+      if (item.label === 'ABNORMAL') counts.abnormal++;
+      itemCounts.set(item.patientGroupKey, counts);
+    }
+    const inconsistentPatient = snapshotPatients.some((row) => {
+      const counts = itemCounts.get(row.patientGroupKey);
+      return (
+        row.actualPatientExists !== row.patientId ||
+        row.patientGroupKey !== row.patientId ||
+        !counts ||
+        row.imageCount !== counts.images ||
+        row.normalImages !== counts.normal ||
+        row.abnormalImages !== counts.abnormal
+      );
+    });
+    const inconsistentChild = children.some(
+      (row) =>
+        row.actualSeriesId !== row.seriesId ||
+        row.actualStudyId === null ||
+        row.actualPatientId === null ||
+        row.actualPatientExists !== row.actualPatientId ||
+        row.patientGroupKey !== row.actualPatientId ||
+        (row.snapshotPatientId !== null &&
+          row.snapshotPatientId !== row.actualPatientId)
     );
+    const inconsistentItem = snapshotItems.some(
+      (row) =>
+        row.studyId !== row.actualStudyId ||
+        row.patientId !== row.actualPatientId ||
+        row.snapshotPatientId !== row.patientId ||
+        row.snapshotSplit !== row.split
+    );
+    const duplicateImage =
+      new Set(children.map((row) => row.patientImageId)).size !==
+      children.length;
+    const inconsistent =
+      inconsistentPatient ||
+      inconsistentChild ||
+      inconsistentItem ||
+      duplicateImage;
     const unproven = children.some(
       ({ seriesId }) => !manifestIds.has(seriesId)
     );
-    const reason = !children.length
-      ? 'EMPTY_SNAPSHOT'
-      : inconsistent
+    const reason = inconsistent
       ? 'INCONSISTENT_SERIES'
+      : !children.length
+      ? 'EMPTY_SNAPSHOT'
       : unproven
       ? 'UNPROVEN_SERIES'
       : 'PROVEN_SERIES';

@@ -4,7 +4,8 @@ import type { Migration } from './types';
  * Historical snapshot attribution lives beside, never inside, immutable
  * snapshot rows and artifacts. A snapshot with uncertain membership is
  * explicitly UNATTRIBUTED_LEGACY. The backfill command supplies the evidence
- * fingerprint after it has checked the archived item/exclusion Series.
+ * fingerprint after it has checked the archived item/exclusion hierarchy and
+ * patient-group relationships.
  */
 const upSql = `
 CREATE TABLE legacy_dataset_snapshot_attributions (
