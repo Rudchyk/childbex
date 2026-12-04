@@ -20,6 +20,8 @@
 // after the key and once the overlay is closed; an unsaved draft and the
 // menu's Discard (P6); the browser's real fullscreen, recorded (headed runs:
 // focus mode); Clean and a reload in the public viewer.
+// Phase 82.2.2 (F3): Ctrl+Enter with Ctrl released while Enter auto-repeats,
+// on a vote item and on Discard.
 //
 // Test-page instrumentation only (none in the app): a wrapper that logs
 // window keydown capture listeners added or removed, with a task counter.
@@ -61,6 +63,16 @@ const KEYS = {
     await send('keyUp', 'Control', 'ControlLeft', 17, 0);
     await send('keyUp', ' ', 'Space', 32, 0);
   },
+  // Phase 82.2.2 (F3): Ctrl goes up while Enter is held; Enter auto-repeats.
+  'Ctrl+Enter (Ctrl up, Enter repeats)': async () => {
+    const send = (type, k, code, keyCode, modifiers, autoRepeat = false) => b.send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: keyCode, modifiers, autoRepeat });
+    await send('rawKeyDown', 'Control', 'ControlLeft', 17, CTRL);
+    await send('rawKeyDown', 'Enter', 'Enter', 13, CTRL);
+    await send('keyUp', 'Control', 'ControlLeft', 17, 0);
+    await send('rawKeyDown', 'Enter', 'Enter', 13, 0, true);
+    await send('rawKeyDown', 'Enter', 'Enter', 13, 0, true);
+    await send('keyUp', 'Enter', 'Enter', 13, 0);
+  },
   Space: [' ', 'Space', 32, 0],
   Escape: ['Escape', 'Escape', 27, 0],
   ArrowDown: ['ArrowDown', 'ArrowDown', 40, 0],
@@ -76,6 +88,14 @@ const TESTED = [
 // Block-scoped and once per window: Chrome may run a new-document script
 // again in a reused window (a top-level const would then throw).
 const INSTRUMENT = `if (!window.__kd) {
+  // Phase 82.2.2: what became of each real requestFullscreen (only read).
+  window.__fs = [];
+  const request = Element.prototype.requestFullscreen;
+  Element.prototype.requestFullscreen = function (...args) {
+    const p = request.apply(this, args);
+    p.then(() => window.__fs.push('granted'), (e) => window.__fs.push('refused: ' + e));
+    return p;
+  };
   window.__kd = [];
   window.__tick = 0;
   (function loop() { window.__tick += 1; setTimeout(loop, 0); })();
@@ -157,7 +177,7 @@ const snap = async () => ({
   dwvListeners: await windowKeydown(), votes: (await trace()).length,
 });
 
-const out = { dpr, headed: HEADED, started: new Date().toISOString(), cases: [], extra: {} };
+const out = { phase: '82.2.2', dpr, headed: HEADED, started: new Date().toISOString(), cases: [], extra: {} };
 const record = (c) => { out.cases.push(c); console.log(c.kind, c.name, c.before && c.after ? `${JSON.stringify(diff(c.before, c.after))}` : ''); };
 const diff = (a, z) => Object.fromEntries(Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(z[k])).map((k) => [k, `${a[k]}→${z[k]}`]));
 
@@ -366,19 +386,46 @@ for (const opener of Object.keys(OPENERS)) {
   await key('Ctrl+Space (Ctrl up first)');
   await sleep(400);
   const after = { ...(await snap()), comment: await ev('__v.comment()') };
+  // 82.2.2 (F3): Ctrl+Enter, Ctrl released, Enter auto-repeating.
+  await focusDiscard();
+  await key('Ctrl+Enter (Ctrl up, Enter repeats)');
+  await sleep(400);
+  const afterEnter = { ...(await snap()), comment: await ev('__v.comment()') };
   await focusDiscard();
   await key('Space');
   await sleep(600);
   const control = { comment: await ev('__v.comment()'), votes: (await trace()).length };
-  record({ kind: 'draft', name: 'draft: Ctrl+Space on Discard keeps it (both release orders); Space discards it', restored, saved, discardFocused, before, after, control });
+  record({ kind: 'draft', name: 'draft: Ctrl+Space (both release orders) and Ctrl+Enter held (Ctrl up, repeats) on Discard keep it; Space discards it', restored, saved, discardFocused, before, after, afterEnter, control });
+  await closeAll();
+}
+
+// ---- 82.2.2 (F3): a vote item, Ctrl+Enter held with Ctrl released first ----
+// The auto-repeating Enter must not vote; the control: a plain Enter on the
+// same item votes once.
+{
+  const restored = await restore();
+  await select('ruler');
+  await OPENERS['Shift+F10']();
+  const focused = await b.evaluate(`(() => { const a = document.activeElement; return a?.getAttribute('role') === 'menuitemradio' && a.getAttribute('aria-disabled') !== 'true' ? a.textContent : null; })()`);
+  const before = await snap();
+  await key('Ctrl+Enter (Ctrl up, Enter repeats)');
+  await sleep(1200);
+  const after = await snap();
+  const votesBefore = (await trace()).length;
+  await key('Enter');
+  await sleep(1500);
+  const control = { ...(await snap()), sent: (await trace()).slice(votesBefore) };
+  record({ kind: 'enterRepeat', name: 'vote item: Ctrl+Enter held (Ctrl up, repeats) does not vote; plain Enter votes once', restored, focused, before, after, control });
   await closeAll();
 }
 
 // ---- focus mode: the menu in it, Escape closes the menu only ----------------
 {
   const restored = await restore();
+  out.extra.focusDiag = { hasFocus: await b.evaluate('document.hasFocus()'), fullscreenEnabled: await b.evaluate('document.fullscreenEnabled') };
   await b.click(await rect('button[aria-label="Focus mode"]'));
   await sleep(800);
+  out.extra.focusDiag.requests = await b.evaluate('window.__fs');
   await select('ruler');
   await OPENERS.mouse();
   const before = await snap();
@@ -407,7 +454,7 @@ for (const opener of Object.keys(OPENERS)) {
   await b.waitFor(`!!document.querySelector('[data-testid="dicom-viewport"]')`, 30000).catch(async (error) => {
     await b.screenshot('reload-no-viewport');
     out.extra.reloadNoViewport = { path: await b.evaluate('location.pathname'), ids: await b.evaluate(`[...new Set([...document.querySelectorAll('[data-testid]')].map((e) => e.dataset.testid))].join(',')`) };
-    writeFileSync(resolve(outDir, `accept-82.2.1-dpr${dpr}${HEADED ? '-headed' : ''}-aborted.json`), JSON.stringify(out, null, 2));
+    writeFileSync(resolve(outDir, `accept-82.2.2-dpr${dpr}${HEADED ? '-headed' : ''}-aborted.json`), JSON.stringify(out, null, 2));
     throw error;
   });
   await sleep(500);
@@ -492,6 +539,6 @@ for (const opener of Object.keys(OPENERS)) {
 
 out.console = b.consoleLog;
 out.votesTotal = await trace();
-writeFileSync(resolve(outDir, `accept-82.2.1-dpr${dpr}${HEADED ? '-headed' : ''}.json`), JSON.stringify(out, null, 2));
+writeFileSync(resolve(outDir, `accept-82.2.2-dpr${dpr}${HEADED ? '-headed' : ''}.json`), JSON.stringify(out, null, 2));
 console.log('written');
 process.exit(0); // the CDP socket keeps node alive; 'exit' closes Chrome

@@ -29,6 +29,9 @@ for (const file of files) {
   const label = `DPR ${run.dpr} ${run.headed ? 'headed' : 'headless'}`;
   // A Phase 82.2.1 run (its observations are then required, never optional).
   const v8221 = run.extra?.dialogClosedListeners !== undefined;
+  // A Phase 82.2.2 run: the F3 observations are required too.
+  const v8222 = run.phase === '82.2.2';
+  if (v8222 && !run.cases.some((x) => x.kind === 'enterRepeat')) rows.push({ run: label, case: 'vote item: Ctrl+Enter held', result: 'NOT RUN', why: 'case missing' });
   const controls = new Map();
   for (const c of run.cases.filter((x) => x.kind === 'control')) {
     const ok = c.restored && known(c.before) && known(c.after) && acted(c.key, c.shape, c.before, c.after)
@@ -70,10 +73,17 @@ for (const file of files) {
       add(label, c, ok ? 'PASS' : 'FAIL', ok ? `one ${sent[0].endpoint} on the slice on screen (${c.expectedTarget.slice(-4)})` : JSON.stringify(sent.map((s) => [s.endpoint, s.target?.slice(-4), s.status])));
     } else if (c.kind === 'draft') {
       const kept = c.restored && c.discardFocused && a.menu && a.comment === 'draft 82' && z.comment === 'draft 82' && z.menu
+        && (!v8222 && c.afterEnter === undefined || (!!c.afterEnter && c.afterEnter.comment === 'draft 82' && c.afterEnter.menu && c.afterEnter.votes === a.votes))
         && a.dwvListeners === 0 && z.dwvListeners === 0 && z.crosshair === a.crosshair && z.votes === a.votes;
       const controlOk = c.control.comment !== null && c.control.comment !== 'draft 82' && c.control.votes === z.votes;
       add(label, c, kept && controlOk ? 'PASS' : 'FAIL', kept && controlOk ? 'draft kept on Ctrl+Space (both orders); plain Space discarded it; no vote'
         : JSON.stringify({ focused: c.discardFocused, before: a.comment, after: z.comment, menu: z.menu, control: c.control }));
+    } else if (c.kind === 'enterRepeat') {
+      const sent = c.control.sent ?? [];
+      const held = c.restored && !!c.focused && a.menu && z.menu && z.votes === a.votes && same(a, z) && a.dwvListeners === 0 && z.dwvListeners === 0;
+      const controlOk = sent.length === 1 && sent[0].status >= 200 && sent[0].status < 300 && !c.control.menu;
+      add(label, c, held && controlOk ? 'PASS' : 'FAIL', held && controlOk ? `no vote while held (${c.focused}); plain Enter: one ${sent[0].endpoint}`
+        : JSON.stringify({ focused: c.focused, menu: [a.menu, z.menu], votes: [a.votes, z.votes], control: sent.map((x) => [x.endpoint, x.status]) }));
     } else if (c.kind === 'focus') {
       const ok = c.restored && a.focusMode === 'true' && a.menu && a.dwvListeners === 0 && z.dwvListeners === 0 && same(a, z) && !c.afterEscape.menu && c.afterEscape.focusMode === 'true';
       add(label, c, ok ? 'PASS' : 'FAIL', ok ? 'isolated in focus mode; Escape closed the menu only' : JSON.stringify({ focus: a.focusMode, menu: a.menu, listeners: [a.dwvListeners, z.dwvListeners], escape: c.afterEscape }));
