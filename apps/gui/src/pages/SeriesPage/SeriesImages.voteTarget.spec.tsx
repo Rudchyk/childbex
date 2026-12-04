@@ -129,6 +129,8 @@ jest.mock('dwv', () => {
         getDataIds: () => [],
         getViewLayersByDataId: () => [{ getViewController: viewController }],
         getDrawLayers: () => [],
+        // dwv's keyboard shortcuts (issue #82): switched off at unmount.
+        getToolboxController: () => ({ enableShortcuts: jest.fn() }),
       };
     }),
     AppOptions: jest.fn().mockImplementation(() => ({})),

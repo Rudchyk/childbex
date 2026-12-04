@@ -7,9 +7,10 @@
  * (one undo step, as dwv's `UpdateAnnotationCommand`).
  */
 import { StrictMode } from 'react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { custom } from 'dwv';
-import { DicomViewer } from './DicomViewer';
+import { DicomViewer, type DicomContextActionsProps } from './DicomViewer';
+import { areViewerShortcutsSuspended, suspendViewerShortcuts } from './DicomViewer.roiDialog';
 
 type Listener = (event: unknown) => void;
 
@@ -258,6 +259,12 @@ const loadStack = (app: FakeApp, stack: Stack, sources: string[]) => {
     sources.forEach((source, i) => {
       app.fire('loaditem', { dataid: '0', source, data: elementsOf(stack.header, app.imageUids[i]) });
       app.fire(i === 0 ? 'dataadd' : 'dataupdate', { dataid: '0' });
+      if (i === 0) {
+        // As dwv 0.35: the first view layer of a load is announced, then
+        // its toolbox set up, which switches the shortcuts on by itself.
+        app.fire('viewlayeradd', { dataid: '0' });
+        app.enableShortcuts(true);
+      }
     });
     app.fire('loadend', { dataid: '0' });
   });
@@ -269,6 +276,9 @@ const renderLoaded = async (stack = CALIBRATED, ui = <DicomViewer list={['/a', '
   // The viewer asks dwv to load its list (its inputs) after a microtask.
   await waitFor(() => expect(app.loadURLs).toHaveBeenCalled());
   loadStack(app, stack, ['/a', '/b']);
+  // The viewer's check after dwv's setup runs in a microtask.
+  await act(async () => undefined);
+  app.enableShortcuts.mockClear();
   return { ...view, app };
 };
 const dialog = () => screen.getByTestId('measurement-dialog');
@@ -608,7 +618,7 @@ describe('Measurement dialog: ownership and lifecycle', () => {
     expect(within(dialog()).getByTestId('measurement-unavailable').dataset.code).toBe('notLoaded');
   });
 
-  it('unmounting removes its hook and restores the shortcuts; nothing is saved', async () => {
+  it('unmounting removes its hook and releases its hold: its own dwv shortcuts are off for good; nothing is saved', async () => {
     const { app, unmount } = await renderLoaded();
     const ruler = annotation('ruler', 25, 'unit.mm');
     app.annotations.push(ruler);
@@ -616,7 +626,9 @@ describe('Measurement dialog: ownership and lifecycle', () => {
     doubleClick(ruler, onSave);
     unmount();
     expect((custom as { openRoiDialog?: unknown }).openRoiDialog).toBeUndefined();
-    expect(app.enableShortcuts).toHaveBeenLastCalledWith(true);
+    // Issue #82: the disposed viewer's window listener is removed (dwv's
+    // reset keeps it), whatever the hold's release did before.
+    expect(app.enableShortcuts).toHaveBeenLastCalledWith(false);
     expect(onSave).not.toHaveBeenCalled();
     expect(queryDialog()).toBeNull();
   });
@@ -960,5 +972,255 @@ describe('Measurement dialog: fail-closed presentation', () => {
     expect(within(dialog()).getByTestId('measurement-value').textContent).toBe('25 mm');
     expect(within(dialog()).getByTestId('measurement-label-text').textContent).toBe('25 mm');
     expect(ruler.getText).not.toHaveBeenCalled();
+  });
+});
+
+describe('Keyboard isolation (issue #82)', () => {
+  /** The context menus the viewer renders, in order (a stand-in menu). */
+  let menus: { props: DicomContextActionsProps; shortcutCallsAtRender: unknown[][] }[];
+  let rendering: FakeApp | undefined;
+  const renderMenu = (props: DicomContextActionsProps) => {
+    menus.push({ props, shortcutCallsAtRender: [...(rendering?.enableShortcuts.mock.calls ?? [])] });
+    return <div data-testid="context-menu" />;
+  };
+  const latestMenu = () => menus[menus.length - 1];
+  const queryMenu = () => screen.queryByTestId('context-menu');
+  const viewports = () => screen.getAllByTestId('dicom-viewport');
+  const openByMouse = (viewport = viewports()[0]) =>
+    fireEvent.contextMenu(viewport, { clientX: 40, clientY: 30 });
+  const calls = (app: FakeApp) => app.enableShortcuts.mock.calls.map(([enabled]) => enabled);
+  /** A loaded private-style viewer (with context actions). */
+  const renderWithMenu = async () => {
+    const view = await renderLoaded(CALIBRATED, <DicomViewer list={['/a', '/b']} renderContextActions={renderMenu} />);
+    rendering = view.app;
+    return view;
+  };
+  const flushMicrotasks = () => act(async () => undefined);
+  const showSlice = (app: FakeApp, index: number) =>
+    act(() => {
+      app.index = index;
+      app.fire('positionchange', { dataid: '0', valid: true, data: { imageUid: app.imageUids[index] } });
+    });
+
+  beforeEach(() => {
+    menus = [];
+    rendering = undefined;
+  });
+  afterEach(() => {
+    // No test may leave a hold behind (it is module-global).
+    expect(areViewerShortcutsSuspended()).toBe(false);
+  });
+
+  it.each([
+    ['a right click', () => openByMouse()],
+    ['Shift+F10', () => fireEvent.keyDown(viewports()[0], { key: 'F10', shiftKey: true })],
+    ['the Menu key', () => fireEvent.keyDown(viewports()[0], { key: 'ContextMenu' })],
+  ])('the menu opened by %s switches dwv’s shortcuts off before it renders, and on once it closes', async (_how, open) => {
+    const { app } = await renderWithMenu();
+    open();
+    expect(queryMenu()).not.toBeNull();
+    // Already off when the menu first rendered: no key reaches dwv meanwhile.
+    expect(latestMenu().shortcutCallsAtRender).toEqual([[false]]);
+    expect(areViewerShortcutsSuspended()).toBe(true);
+    act(() => latestMenu().props.onClose());
+    expect(queryMenu()).toBeNull();
+    expect(calls(app)).toEqual([false, true]);
+  });
+
+  it('releases the hold when the menu ends without its own close: another slice, a new load’s image, Clean', async () => {
+    const { app } = await renderLoaded(
+      CALIBRATED,
+      <DicomViewer list={['/a', '/b']} renderContextActions={renderMenu} isClean />
+    );
+    openByMouse();
+    showSlice(app, 0);
+    expect(queryMenu()).toBeNull();
+    expect(calls(app)).toEqual([false, true]);
+
+    // A new load: the menu (about the slice it was opened on) stays until
+    // another image is on screen (#70), and the hold with it.
+    app.enableShortcuts.mockClear();
+    openByMouse();
+    act(() => app.fire('loadstart', { dataid: '1' }));
+    expect(queryMenu()).not.toBeNull();
+    expect(areViewerShortcutsSuspended()).toBe(true);
+    app.imageUids = ['uid-new-0', 'uid-new-1'];
+    loadStack(app, CALIBRATED, ['/a', '/b']);
+    showSlice(app, 0);
+    expect(queryMenu()).toBeNull();
+    expect(areViewerShortcutsSuspended()).toBe(false);
+    await flushMicrotasks();
+    expect(calls(app).at(-1)).toBe(true);
+
+    // Clean: the menu goes with the data.
+    openByMouse();
+    expect(queryMenu()).not.toBeNull();
+    fireEvent.click(screen.getByTestId('clean'));
+    expect(queryMenu()).toBeNull();
+    expect(areViewerShortcutsSuspended()).toBe(false);
+  });
+
+  it('a stale menu’s close never closes a newer menu nor releases its hold', async () => {
+    const { app } = await renderWithMenu();
+    openByMouse();
+    const stale = latestMenu().props;
+    act(() => stale.onClose());
+    openByMouse();
+    app.enableShortcuts.mockClear();
+    act(() => stale.onClose());
+    expect(queryMenu()).not.toBeNull();
+    expect(areViewerShortcutsSuspended()).toBe(true);
+    expect(calls(app)).toEqual([]);
+    act(() => latestMenu().props.onClose());
+    expect(calls(app)).toEqual([true]);
+  });
+
+  it.each(['menu first', 'dialog first'])(
+    'overlapping menu and dialog (%s): restored only after both are released',
+    async (order) => {
+      const { app } = await renderWithMenu();
+      const ruler = annotation('ruler', 25, 'unit.mm');
+      app.annotations.push(ruler);
+      // The dialog itself is modal; another holder stands in for one of them.
+      const other = order === 'menu first' ? undefined : suspendViewerShortcuts();
+      openByMouse();
+      const dialogHold = order === 'menu first' ? suspendViewerShortcuts() : undefined;
+      act(() => latestMenu().props.onClose());
+      expect(calls(app)).toEqual([false]);
+      if (dialogHold) dialogHold();
+      if (other) other();
+      expect(calls(app)).toEqual([false, true]);
+
+      // And with the real dialog: open, then the menu's hold ends first.
+      app.enableShortcuts.mockClear();
+      doubleClick(ruler, dwvSave(app, ruler));
+      const menuHold = suspendViewerShortcuts();
+      fireEvent.keyDown(within(dialog()).getByRole('button', { name: 'Close' }), { key: 'Escape' });
+      await waitFor(() => expect(queryDialog()).toBeNull());
+      expect(calls(app)).toEqual([false]);
+      menuHold();
+      expect(calls(app)).toEqual([false, true]);
+    }
+  );
+
+  it('two viewers: a menu in one switches both off; unmounting the other meanwhile restores nothing', async () => {
+    const { unmount: unmountSecond } = render(<DicomViewer list={['/b']} />);
+    const second = mockApps[mockApps.length - 1];
+    await waitFor(() => expect(second.loadURLs).toHaveBeenCalled());
+    loadStack(second, CALIBRATED, ['/b']);
+    const { app: first } = await renderWithMenu();
+    second.enableShortcuts.mockClear();
+    openByMouse(viewports()[1]);
+    expect(calls(first)).toEqual([false]);
+    expect(calls(second)).toEqual([false]);
+    unmountSecond();
+    expect(calls(first)).toEqual([false]);
+    expect(calls(second)).toEqual([false, false]);
+    act(() => latestMenu().props.onClose());
+    expect(calls(first)).toEqual([false, true]);
+    // The unmounted viewer's App is never switched on again.
+    expect(calls(second)).toEqual([false, false]);
+  });
+
+  it('a viewer not loaded yet is never switched on by a release; dwv’s own setup is then checked', async () => {
+    const { app: loaded } = await renderWithMenu();
+    render(<DicomViewer list={['/b']} />);
+    const pending = mockApps[mockApps.length - 1];
+    await waitFor(() => expect(pending.loadURLs).toHaveBeenCalled());
+    openByMouse(viewports()[0]);
+    act(() => latestMenu().props.onClose());
+    expect(calls(loaded)).toEqual([false, true]);
+    expect(calls(pending)).toEqual([false]);
+
+    // Its load during a hold: dwv switches its shortcuts on (setup); the
+    // viewer switches them off again right after (a microtask, before any
+    // key event), and on with the hold's release.
+    pending.enableShortcuts.mockClear();
+    openByMouse(viewports()[0]);
+    loadStack(pending, CALIBRATED, ['/b']);
+    expect(calls(pending)).toEqual([false, true]);
+    await flushMicrotasks();
+    expect(calls(pending)).toEqual([false, true, false]);
+    act(() => latestMenu().props.onClose());
+    expect(calls(pending)).toEqual([false, true, false, true]);
+  });
+
+  it('the check after dwv’s setup does nothing once the hold is released, the viewer unmounted or its App replaced', async () => {
+    const { app, unmount } = await renderWithMenu();
+    // Released before the microtask runs: nothing switched off.
+    openByMouse();
+    act(() => {
+      app.fire('viewlayeradd', { dataid: '0' });
+      latestMenu().props.onClose();
+    });
+    app.enableShortcuts.mockClear();
+    await flushMicrotasks();
+    expect(calls(app)).toEqual([]);
+
+    // No hold: dwv's own switch stands.
+    act(() => app.fire('viewlayeradd', { dataid: '0' }));
+    await flushMicrotasks();
+    expect(calls(app)).toEqual([]);
+
+    // Unmounted before the microtask: never touched again after cleanup.
+    const hold = suspendViewerShortcuts();
+    act(() => app.fire('viewlayeradd', { dataid: '0' }));
+    unmount();
+    const atUnmount = calls(app).length;
+    await flushMicrotasks();
+    expect(calls(app)).toHaveLength(atUnmount);
+    expect(calls(app).at(-1)).toBe(false);
+    hold();
+    expect(calls(app)).toHaveLength(atUnmount);
+  });
+
+  it('unmounting with the menu open releases the hold and switches its own dwv shortcuts off', async () => {
+    const { app, unmount } = await renderWithMenu();
+    openByMouse();
+    unmount();
+    expect(areViewerShortcutsSuspended()).toBe(false);
+    expect(calls(app).at(-1)).toBe(false);
+  });
+
+  it('unmounting without any overlay switches its own dwv shortcuts off (dwv’s reset keeps its listener)', async () => {
+    const { app, unmount } = await renderWithMenu();
+    unmount();
+    expect(calls(app)).toEqual([false]);
+  });
+
+  it('React StrictMode: no shortcut switched on before dwv’s setup, no hold leaked, off after unmount', async () => {
+    const view = render(
+      <StrictMode>
+        <DicomViewer list={['/a', '/b']} renderContextActions={renderMenu} />
+      </StrictMode>
+    );
+    const app = mockApps[mockApps.length - 1];
+    await waitFor(() => expect(app.loadURLs).toHaveBeenCalled());
+    // The development remount kept the App: nothing switched on.
+    expect(calls(app)).not.toContain(true);
+    // A hold and its release before any load: still nothing switched on.
+    suspendViewerShortcuts()();
+    expect(calls(app)).not.toContain(true);
+    loadStack(app, CALIBRATED, ['/a', '/b']);
+    await flushMicrotasks();
+    app.enableShortcuts.mockClear();
+    openByMouse();
+    expect(calls(app)).toEqual([false]);
+    act(() => latestMenu().props.onClose());
+    expect(calls(app)).toEqual([false, true]);
+    openByMouse();
+    view.unmount();
+    expect(areViewerShortcutsSuspended()).toBe(false);
+    expect(calls(app).at(-1)).toBe(false);
+  });
+
+  it('the public viewer (no context actions) takes no hold: the browser’s own menu', async () => {
+    const { app } = await renderLoaded();
+    const event = createEvent.contextMenu(viewports()[0], { clientX: 40, clientY: 30 });
+    fireEvent(viewports()[0], event);
+    expect(event.defaultPrevented).toBe(false);
+    fireEvent.keyDown(viewports()[0], { key: 'F10', shiftKey: true });
+    expect(calls(app)).toEqual([]);
+    expect(areViewerShortcutsSuspended()).toBe(false);
   });
 });

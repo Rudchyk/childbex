@@ -75,8 +75,9 @@ import { refitKeepingView, type ContainerSize } from './DicomViewer.refit';
 import { keepRulerEndTicksHidden } from './DicomViewer.rulerTicks';
 import { fitViewportHeight, useFocusMode } from './DicomViewer.focus';
 import {
+  areViewerShortcutsSuspended,
   registerRoiDialogOwner,
-  suspendViewerShortcuts,
+  useViewerShortcutHold,
   type RoiDialogSave,
 } from './DicomViewer.roiDialog';
 import { DicomViewerMeasurementDialog } from './DicomViewerMeasurementDialog';
@@ -444,6 +445,12 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const appRef = useRef<App>(null);
   const isMountedRef = useRef(false);
+  /**
+   * dwv has set up this App's keyboard shortcuts (its toolbox, on the first
+   * view layer of a load) and the viewer is mounted: only then may they be
+   * switched on (issue #82). Never for an App not set up yet or disposed.
+   */
+  const shortcutsLiveRef = useRef(false);
   const theme = useTheme();
   const matches = useMediaQuery(theme.breakpoints.down('sm'));
   const [layout, setLayout] = useState<HiDpiLayout | null>(null);
@@ -786,8 +793,16 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   } | null>(null);
   const contextRequestIdRef = useRef(0);
   const hasContextActions = !!renderContextActions;
-  const closeContextActions = useCallback(() => setContextRequest(null), []);
+  /** Closes the open request; with `id`, only if it is that request. */
+  const closeContextActions = useCallback((id?: number) => {
+    setContextRequest((request) => (id === undefined || request?.id === id ? null : request));
+  }, []);
+  // dwv's keyboard shortcuts listen on the window, before the menu (issue
+  // #82): off from the request (taken here, synchronously) until the menu
+  // is gone, however it ends (closed, another slice, a load, unmount).
+  const holdMenuShortcuts = useViewerShortcutHold(!!contextRequest);
   const openContextActions = (anchorPosition: { top: number; left: number }) => {
+    holdMenuShortcuts();
     contextRequestIdRef.current += 1;
     setContextRequest({
       id: contextRequestIdRef.current,
@@ -918,9 +933,8 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   };
   // dwv's keyboard shortcuts listen on the window, before any dialog:
   // off while the dialog is open (Delete would remove the drawing, Ctrl+Z
-  // undo, Ctrl+arrows change the slice).
-  const isMeasurementOpen = !!measurementRequest;
-  useEffect(() => (isMeasurementOpen ? suspendViewerShortcuts() : undefined), [isMeasurementOpen]);
+  // undo, Ctrl+Shift+arrows change the slice), taken when dwv requests it.
+  const holdDialogShortcuts = useViewerShortcutHold(!!measurementRequest);
 
   // And with the load (Clean, a replacement).
   useEffect(() => {
@@ -1020,8 +1034,14 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   useEffect(() => {
     isMountedRef.current = true;
     if (appRef.current) {
+      // StrictMode's remount of the same App (development): its shortcuts
+      // stay off (the first cleanup switched them off and freed its data)
+      // until dwv sets them up again on the next load.
+      const kept = appRef.current;
       return () => {
         isMountedRef.current = false;
+        shortcutsLiveRef.current = false;
+        kept.getToolboxController()?.enableShortcuts(false);
       };
     }
 
@@ -1294,6 +1314,18 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       scheduleReconcile();
     };
     app.addEventListener('error', onLoadFailure);
+    // dwv sets up (and switches on) its keyboard shortcuts itself on the
+    // first view layer of each load (`toolboxController.init()`, right after
+    // this event, in the same call): after it, at once, they are live for
+    // this viewer, and off again while a dialog or menu holds them (issue
+    // #82). Never for a disposed viewer or a replaced App.
+    app.addEventListener('viewlayeradd', () => {
+      queueMicrotask(() => {
+        if (!isMountedRef.current || appRef.current !== app) return;
+        shortcutsLiveRef.current = true;
+        if (areViewerShortcutsSuspended()) app.getToolboxController()?.enableShortcuts(false);
+      });
+    });
     app.addEventListener('abort', onLoadFailure);
     app.addEventListener('keydown', (event: KeyboardEvent) => {
       if (isMountedRef.current) app.defaultOnKeydown(event);
@@ -1396,6 +1428,9 @@ export const DicomViewer: FC<DicomViewerProps> = ({
 
     return () => {
       isMountedRef.current = false;
+      // dwv's window listener goes with the viewer (dwv's reset keeps it).
+      shortcutsLiveRef.current = false;
+      app.getToolboxController()?.enableShortcuts(false);
       // Requests still in flight belong to this viewer only (e.g. the
       // previous Series): stop them before the next viewer loads, and free
       // the decoded data.
@@ -1414,6 +1449,8 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       registerRoiDialogOwner({
         owns: ownsAnnotation,
         open: (annotation, onSave) => {
+          // Off before React renders the dialog (issue #82).
+          holdDialogShortcuts();
           measurementRequestIdRef.current += 1;
           const request: MeasurementRequest = {
             id: measurementRequestIdRef.current,
@@ -1426,10 +1463,14 @@ export const DicomViewer: FC<DicomViewerProps> = ({
           measurementRequestRef.current = request;
           setMeasurementRequest(request);
         },
-        setShortcutsEnabled: (enabled) =>
-          appRef.current?.getToolboxController()?.enableShortcuts(enabled),
+        // Off at any time; on only for a mounted viewer whose shortcuts dwv
+        // has set up (never one not loaded yet, nor one disposed).
+        setShortcutsEnabled: (enabled) => {
+          if (enabled && (!isMountedRef.current || !shortcutsLiveRef.current)) return;
+          appRef.current?.getToolboxController()?.enableShortcuts(enabled);
+        },
       }),
-    [ownsAnnotation, getDisplayedImage]
+    [ownsAnnotation, getDisplayedImage, holdDialogShortcuts]
   );
   // Unmounted: nothing of it is saved later.
   useEffect(() => () => {
@@ -1664,8 +1705,9 @@ export const DicomViewer: FC<DicomViewerProps> = ({
         <DicomViewerFooter />
         {!!contextRequest && !!renderContextActions && (
           // One mount per request (it captures its slice when it mounts).
-          // Keys pressed in the actions never reach dwv's tools (they listen
-          // on the window: e.g. Delete would remove a selected drawing).
+          // dwv's shortcuts are off while it is open (they listen on the
+          // window, in the capture phase: no handler here can stop them);
+          // this only keeps its keys from the page's own handlers.
           <Box
             key={contextRequest.id}
             onKeyDown={(event) => event.stopPropagation()}
@@ -1675,7 +1717,8 @@ export const DicomViewer: FC<DicomViewerProps> = ({
               anchorPosition: contextRequest.anchorPosition,
               slice: contextRequest.slice,
               getShownSlice,
-              onClose: closeContextActions,
+              // Bound to its request: a stale one never closes a newer menu.
+              onClose: () => closeContextActions(contextRequest.id),
             })}
           </Box>
         )}
