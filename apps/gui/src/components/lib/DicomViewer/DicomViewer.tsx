@@ -646,6 +646,11 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     forgetLoad();
     // At once: no measurement dialog outlives its load (Clean, a new one).
     closeMeasurement();
+    // No data, no shortcuts (issue #82): dwv's reset keeps its window
+    // listener; a hold ending now must not switch it on. On again when dwv
+    // sets them up for the next load (`viewlayeradd`).
+    shortcutsLiveRef.current = false;
+    appRef.current?.getToolboxController()?.enableShortcuts(false);
     if (appRef.current) releaseDwvData(appRef.current);
     followsFitRef.current = true;
     setLoadAccount(null);

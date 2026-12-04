@@ -911,6 +911,57 @@ describe('Series review: context menu voting (Issue #70)', () => {
     expect(mockUpdateVote).toHaveBeenCalledWith({ id: 'a1', voteId: 'vote-mine', vote: 'abnormal', comment: 'saved note', expected: { voteId: 'vote-mine', revision: 1 }, subject: 'sub-me' });
   });
 
+  it('Ctrl/Meta/Alt + Space or Enter on a vote never votes, also with Ctrl released first; plain keys vote (issue #82)', async () => {
+    await review(series(SERIES_A, 'a', 3), 0);
+    openMenu();
+    const item = option('Abnormal');
+    item.focus();
+    for (const modifier of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+      fireEvent.keyDown(item, { key: ' ', code: 'Space', ...modifier });
+      fireEvent.keyUp(item, { key: ' ', code: 'Space', ...modifier });
+      fireEvent.keyDown(item, { key: 'Enter', code: 'Enter', ...modifier });
+    }
+    // dwv's Ctrl+Space with Ctrl released before Space.
+    fireEvent.keyDown(item, { key: ' ', code: 'Space', ctrlKey: true });
+    fireEvent.keyUp(item, { key: ' ', code: 'Space' });
+    await settle();
+    expect(contextMenu()).not.toBeNull();
+    expect(mutations()).toBe(0);
+
+    fireEvent.keyDown(item, { key: ' ', code: 'Space' });
+    fireEvent.keyUp(item, { key: ' ', code: 'Space' });
+    await settle();
+    expect(contextMenu()).toBeNull();
+    expect(mockAddVote).toHaveBeenCalledTimes(1);
+    expect(mockAddVote).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1', vote: 'abnormal' }));
+
+    openMenu();
+    fireEvent.keyDown(option('Not sure'), { key: 'Enter', code: 'Enter' });
+    await settle();
+    expect(mutations()).toBe(2);
+  });
+
+  it('Ctrl+Space on "Discard the unsaved changes" keeps the draft; plain Space discards it (issue #82)', async () => {
+    const data = withImage(series(SERIES_A, 'a', 3), 'a1', {
+      votes: [savedVote('a1', 'sub-me', 'normal', 'saved note', 'vote-mine')],
+    });
+    await review(data, 0);
+    fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'unsaved words' } });
+    openMenu();
+    const discard = screen.getByRole('menuitem', { name: 'Discard the unsaved changes' });
+    discard.focus();
+    fireEvent.keyDown(discard, { key: ' ', code: 'Space', ctrlKey: true });
+    fireEvent.keyUp(discard, { key: ' ', code: 'Space' });
+    fireEvent.keyDown(discard, { key: 'Enter', code: 'Enter', altKey: true });
+    expect((screen.getByLabelText('Comment') as HTMLTextAreaElement).value).toBe('unsaved words');
+    expect(screen.getByTestId('context-draft')).toBeTruthy();
+
+    fireEvent.keyDown(discard, { key: ' ', code: 'Space' });
+    fireEvent.keyUp(discard, { key: ' ', code: 'Space' });
+    expect((screen.getByLabelText('Comment') as HTMLTextAreaElement).value).toBe('saved note');
+    expect(mutations()).toBe(0);
+  });
+
   it('a vote changed meanwhile (another session) is not overwritten', async () => {
     const data = withImage(series(SERIES_A, 'a', 3), 'a1', {
       votes: [savedVote('a1', 'sub-me', 'normal', 'old note', 'vote-mine')],

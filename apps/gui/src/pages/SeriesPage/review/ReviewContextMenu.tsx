@@ -23,6 +23,7 @@ import { aggregateDescription } from './aggregateReview';
 import { isVoteConflict, seenVote, useImageVote } from './useImageVote';
 import { unsyncedMessage } from './PatientImageVote';
 import { draftKey, type ReviewDrafts } from './reviewDrafts';
+import { useModifiedKeyActivationGuard } from './menuKeyGuard';
 
 type SavedVote = SeriesImage['votes'][number];
 
@@ -155,6 +156,9 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
     target?.reviewerId
   );
   const { notifyError, notifySuccess, notifyWarning } = useNotifications();
+  // Ctrl/Meta/Alt + Space or Enter is a shortcut, never a vote or a
+  // discard (issue #82).
+  const keyGuard = useModifiedKeyActivationGuard();
   const key = target ? draftKey(target.reviewerId, target.patientImageId) : '';
   const [, setDraftsSeen] = useState(0);
   const draft = target ? drafts?.get(key) : undefined;
@@ -309,6 +313,7 @@ export const ReviewContextMenu: FC<ReviewContextMenuProps> = ({
       anchorReference="anchorPosition"
       anchorPosition={anchorPosition}
       data-testid="review-context-menu"
+      {...keyGuard}
       slotProps={{
         list: { dense: true, 'aria-label': label ? `Vote on ${label}` : 'Slice actions' },
       }}

@@ -874,6 +874,13 @@ describe('Measurement dialog: request identity and slice', () => {
     expect(queryDialog()).toBeNull();
     act(() => stale.onSaveLabel('late'));
     expect(onSave).not.toHaveBeenCalled();
+    // The dialog's hold is released; with no data, dwv's shortcuts stay off
+    // until its next load sets them up (issue #82, Phase 82.2.1).
+    expect(areViewerShortcutsSuspended()).toBe(false);
+    expect(app.enableShortcuts).toHaveBeenLastCalledWith(false);
+    expect(app.enableShortcuts).not.toHaveBeenCalledWith(true);
+    loadStack(app, CALIBRATED, ['/a', '/b']);
+    await act(async () => undefined);
     expect(app.enableShortcuts).toHaveBeenLastCalledWith(true);
   });
 
@@ -1058,6 +1065,49 @@ describe('Keyboard isolation (issue #82)', () => {
     fireEvent.click(screen.getByTestId('clean'));
     expect(queryMenu()).toBeNull();
     expect(areViewerShortcutsSuspended()).toBe(false);
+  });
+
+  it('Clean: no shortcuts for a viewer without data, even when a hold ends after it, until dwv sets them up for the next load', async () => {
+    const { app } = await renderLoaded(
+      CALIBRATED,
+      <DicomViewer list={['/a', '/b']} renderContextActions={renderMenu} isClean />
+    );
+    openByMouse();
+    fireEvent.click(screen.getByTestId('clean'));
+    expect(queryMenu()).toBeNull();
+    expect(areViewerShortcutsSuspended()).toBe(false);
+    // dwv's reset keeps its window listener: the viewer switches it off.
+    expect(calls(app).at(-1)).toBe(false);
+
+    // Another overlay's hold ends meanwhile: still nothing switched on.
+    app.enableShortcuts.mockClear();
+    const release = suspendViewerShortcuts();
+    release();
+    expect(calls(app)).not.toContain(true);
+
+    // The next load: dwv sets them up (on by itself), and they are live.
+    loadStack(app, CALIBRATED, ['/a', '/b']);
+    await flushMicrotasks();
+    expect(calls(app).at(-1)).toBe(true);
+    app.enableShortcuts.mockClear();
+    openByMouse();
+    act(() => latestMenu().props.onClose());
+    expect(calls(app)).toEqual([false, true]);
+  });
+
+  it('a replacement load during a hold (Clean while the dialog is open): off until the next load, then held off', async () => {
+    const { app } = await renderLoaded(CALIBRATED, <DicomViewer list={['/a', '/b']} isClean />);
+    const release = suspendViewerShortcuts();
+    fireEvent.click(screen.getByTestId('clean'));
+    release();
+    expect(calls(app)).not.toContain(true);
+    // A load while another hold is taken: dwv's own switch-on is undone.
+    const second = suspendViewerShortcuts();
+    loadStack(app, CALIBRATED, ['/a', '/b']);
+    await flushMicrotasks();
+    expect(calls(app).at(-1)).toBe(false);
+    second();
+    expect(calls(app).at(-1)).toBe(true);
   });
 
   it('a stale menu’s close never closes a newer menu nor releases its hold', async () => {
