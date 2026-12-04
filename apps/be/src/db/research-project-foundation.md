@@ -108,9 +108,35 @@ migrations are applied; #98–#100 require coordinated release planning.
 
 `research-project-foundation.integration.spec.ts` accepts only an explicitly
 marked, fresh, empty, local disposable database named
-`childbex_98_disposable_<suffix>` and verifies the server-reported loopback
-address and port. It tests an existing completion during the correction
-migration and both orders of a completion/archive mutation race. It never
-drops a schema or database; its synthetic concurrency rows remain in the
-disposable database. With no such database available, PostgreSQL constraint
-checks remain unrun; a green DB-free test run does not verify SQL behavior.
+`childbex_98_disposable_<suffix>` and verifies the server-reported address and
+port. It accepts loopback or, inside WSL, the exact Windows-host default
+gateway; arbitrary network hosts are refused. It tests an existing completion
+during the correction migration and both orders of a completion/archive
+mutation race. It never drops a schema or database; its synthetic concurrency
+rows remain in the disposable database. With no such database available,
+PostgreSQL constraint checks remain unrun; a green DB-free test run does not
+verify SQL behavior.
+
+### Issue #98 local Windows PostgreSQL validation
+
+In the WSL development environment, `apps/be/.env.local` supplies the existing
+`DB_HOST`, `DB_USER`, and `DB_PASS`. The PostgreSQL 17.4 server runs on Windows;
+the test guard resolves the WSL default gateway at runtime and checks that the
+server reports that same address and port. On 2026-12-04 the gateway was
+`172.24.128.1`. The Windows `pg_hba.conf` is at
+`C:/Program Files/PostgreSQL/17/data/pg_hba.conf`; its single Issue #98 rule is:
+
+```text
+host    childbex_98_disposable_schema    postgres    172.24.128.0/20    scram-sha-256
+```
+
+The database `childbex_98_disposable_schema` was created from `template0` and
+verified empty before the test. Set `TEST_PROJECT_SCHEMA_DISPOSABLE_URL` to a
+URL for that database using the existing local credentials, and set
+`CHILDBEX_98_DISPOSABLE=1`. Keep the URL out of source files, logs, and shell
+history. Then run only the Issue #98 suite with `--skip-nx-cache` and
+`--passWithNoTests=false`. The suite migrates and writes synthetic records,
+so its database is no longer empty afterward; inspect or dispose of that
+database before any later run. The general `be:test:integration` gate is a
+different workflow: it requires `childbex_test` on loopback and recreates
+schemas, so it must not be pointed at this Issue #98 database.

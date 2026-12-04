@@ -6,12 +6,37 @@
  * schema or database. Concurrency fixtures remain in this disposable DB.
  */
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { release } from 'node:os';
 import { QueryTypes, Sequelize, type Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
 
 const databaseUrl = process.env.TEST_PROJECT_SCHEMA_DISPOSABLE_URL;
 const enabled = databaseUrl && process.env.CHILDBEX_98_DISPOSABLE === '1';
 const describeWithDatabase = enabled ? describe : describe.skip;
+
+/** WSL2's default gateway is the Windows host in the established NAT setup.
+ * Accept only that exact address; never accept an arbitrary private-network
+ * address as a disposable local PostgreSQL server. */
+const wslWindowsGateway = (): string | undefined => {
+  if (!/microsoft/i.test(release())) return undefined;
+  try {
+    const routes = readFileSync('/proc/net/route', 'utf8').trim().split('\n');
+    const defaultRoute = routes.slice(1).find((line) => {
+      const fields = line.trim().split(/\s+/);
+      return (
+        fields[1] === '00000000' && (Number.parseInt(fields[3], 16) & 0x2) !== 0
+      );
+    });
+    const gateway = defaultRoute?.trim().split(/\s+/)[2];
+    if (!gateway || !/^[0-9a-f]{8}$/i.test(gateway)) return undefined;
+    return [6, 4, 2, 0]
+      .map((offset) => Number.parseInt(gateway.slice(offset, offset + 2), 16))
+      .join('.');
+  } catch {
+    return undefined;
+  }
+};
 
 const ids = {
   patient: '10000000-0000-4000-8000-000000000001',
@@ -72,9 +97,12 @@ describeWithDatabase(
     beforeAll(async () => {
       const url = new URL(databaseUrl as string);
       const name = url.pathname.slice(1);
+      const windowsGateway = wslWindowsGateway();
+      const localHosts = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+      if (windowsGateway) localHosts.add(windowsGateway);
       if (
         !/^postgres(ql)?:$/.test(url.protocol) ||
-        !['localhost', '127.0.0.1', '::1'].includes(url.hostname) ||
+        !localHosts.has(url.hostname) ||
         !url.port ||
         Number(url.port) < 1024 ||
         Number(url.port) > 65535 ||
@@ -94,7 +122,7 @@ describeWithDatabase(
         tables: number;
       }>(
         `SELECT current_database() AS name,
-              inet_server_addr()::text AS address,
+              host(inet_server_addr()) AS address,
               inet_server_port()::int AS port,
               (SELECT count(*)::int FROM pg_tables
                WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
@@ -103,7 +131,9 @@ describeWithDatabase(
       );
       if (
         identity.name !== name ||
-        !['127.0.0.1', '::1'].includes(identity.address) ||
+        (url.hostname === windowsGateway
+          ? identity.address !== windowsGateway
+          : !['127.0.0.1', '::1'].includes(identity.address)) ||
         identity.port !== Number(url.port) ||
         identity.tables !== 0
       ) {
