@@ -80,7 +80,7 @@ let mockAppOptions: { tools?: Record<string, { options?: string[] }> } = {};
 let mockToolsProps: {
   tools: readonly string[];
   onChangeTool: (tool: string) => void;
-  calibration?: { kind: string };
+  volumeCalibration?: { status: string; code?: string };
   isDataLoaded: boolean;
   isLoadSuccessful: boolean;
   onClean?: () => void;
@@ -1524,12 +1524,16 @@ describe('DicomViewer', () => {
         });
         return {
           ticks,
-          find: jest.fn(() => ticks),
+          find: jest.fn((selector?: string) => (selector === 'Text' ? [] : ticks)),
           on: jest.fn(),
           off: jest.fn(),
+          draw: jest.fn(),
           batchDraw: jest.fn(),
         };
       };
+      /** Listeners of one event name on a layer. */
+      const listenersOf = (layer: ReturnType<typeof rulerLayer>, name: string) =>
+        layer.on.mock.calls.filter(([event]) => event === name).length;
       const first = rulerLayer();
       mockDrawLayers = [{ getKonvaLayer: () => first }];
 
@@ -1541,25 +1545,113 @@ describe('DicomViewer', () => {
       const second = rulerLayer();
       mockDrawLayers = [...mockDrawLayers, { getKonvaLayer: () => second }];
       act(() => mockListeners.drawlayeradd({ layerid: '2', dataid: '1' }));
-      expect(second.on).toHaveBeenCalledTimes(1);
-      expect(first.off).toHaveBeenLastCalledWith('beforeDraw.rulerEndTicks');
+      expect(listenersOf(second, 'beforeDraw.rulerEndTicks')).toBe(1);
+      expect(listenersOf(second, 'beforeDraw.measurementLabels')).toBe(1);
+      expect(first.off).toHaveBeenCalledWith('beforeDraw.rulerEndTicks');
       expect(second.ticks.map((tick) => tick.visible())).toEqual([false, false]);
     });
 
-    it.each([
-      [{ '00280030': { value: ['0.7', '0.7'] } }, 'pixelSpacing', '{length}'],
-      [{ '00181164': { value: ['0.2', '0.2'] } }, 'imagerPixelSpacing', '{length} (at detector)'],
-      [{ '00280034': { value: ['1', '1'] } }, 'uncalibrated', '{length} (NOT calibrated)'],
-      [{}, 'uncalibrated', '{length}'],
-    ])('labels lengths by the real calibration of %j', (meta, kind, rulerLabel) => {
-      mockMeta = meta;
-      render(<DicomViewer list={urls} />);
-      act(() => mockListeners.loadend({ dataid: '0' }));
-      expect(mockToolsProps?.calibration).toMatchObject({ kind });
-      // dwv's label template (`custom.labelTexts`), keyed by shape.
-      const { custom } = jest.requireMock('dwv');
-      expect(custom.labelTexts.ruler['*']).toBe(rulerLabel);
-      expect(custom.labelTexts.rectangle['*']).toMatch(/^\{surface\}/);
+    describe('one measurement policy for the whole volume (Issue #80)', () => {
+      const SIZE_64 = { '00280010': { value: ['64'] }, '00280011': { value: ['64'] } };
+      const IN_PLANE = {
+        ...SIZE_64,
+        // A synthetic single-frame CT cross-sectional image (Issue #80 F1).
+        '00080016': { value: ['1.2.840.10008.5.1.4.1.1.2'] },
+        '00080060': { value: ['CT'] },
+        '00080008': { value: ['ORIGINAL', 'PRIMARY', 'AXIAL'] },
+        '00200037': { value: ['1', '0', '0', '0', '1', '0'] },
+        '00200032': { value: ['0', '0', '0'] },
+      };
+      /** The volume's spacing and unit as dwv measures with them. */
+      const measuresWith = (x: number, y: number, unit = 'unit.mm') => {
+        mockViewLayers = [
+          {
+            getViewController: () => ({
+              canScroll: () => true,
+              isMonochrome: () => true,
+              getCurrentIndex: () => ({ getValues: () => [0, 0, mockShownIndex] }),
+              get2DSpacing: () => ({ x, y }),
+              getLengthUnit: () => unit,
+            }),
+          },
+        ];
+      };
+      /** Both inputs, each with its own header (`loaditem`), then stored. */
+      const loadBoth = (headers: Record<string, unknown>[], failSecond = false) => {
+        mockImage = mockImageWithSlices(2);
+        act(() => {
+          mockListeners.loadstart({ dataid: '0' });
+          urls.forEach((source, i) => {
+            mockListeners.loaditem({
+              source,
+              dataid: '0',
+              data: { ...sopUid(`uid-${i}`), ...headers[i] },
+            });
+            if (failSecond && i === 1) {
+              mockListeners.error({ dataid: '0', source, error: new Error('x') });
+            } else {
+              mockDataIds.add('0');
+              mockListeners[i === 0 ? 'dataadd' : 'dataupdate']({ dataid: '0' });
+            }
+          });
+          mockListeners.loadend({ dataid: '0' });
+        });
+        runFrames();
+      };
+      /** The viewer, once it asked dwv to load both URLs (its inputs). */
+      const renderLoading = async () => {
+        render(<DicomViewer list={urls} />);
+        await waitFor(() => expect(mockLoadURLs).toHaveBeenCalledTimes(1));
+      };
+      const toolbarVolume = () => mockToolsProps?.volumeCalibration;
+
+      it.each([
+        ['Pixel Spacing in the patient', { '00280030': { value: ['0.7', '0.7'] }, ...IN_PLANE }, 0.7, 'verified'],
+        ['Imager Pixel Spacing alone', { '00181164': { value: ['0.2', '0.2'] }, ...SIZE_64 }, 0.2, 'verified'],
+        ['Pixel Aspect Ratio alone', { '00280034': { value: ['1', '1'] }, ...SIZE_64 }, 1, 'unavailable'],
+      ])('%s: the toolbar shows the policy’s volume calibration', async (_, header, spacing, status) => {
+        measuresWith(spacing, spacing);
+        await renderLoading();
+        loadBoth([header, header]);
+        expect(toolbarVolume()?.status).toBe(status);
+      });
+
+      it('never writes dwv’s module-wide label templates (custom.labelTexts)', async () => {
+        const { custom } = jest.requireMock('dwv');
+        measuresWith(0.7, 0.7);
+        await renderLoading();
+        const header = { '00280030': { value: ['0.7', '0.7'] }, ...IN_PLANE };
+        loadBoth([header, header]);
+        expect(toolbarVolume()?.status).toBe('verified');
+        expect(custom).not.toHaveProperty('labelTexts');
+      });
+
+      it('is pending while loading, then unavailable for the whole volume after a failed item', async () => {
+        measuresWith(0.7, 0.7);
+        await renderLoading();
+        act(() => mockListeners.loadstart({ dataid: '0' }));
+        expect(toolbarVolume()?.status).toBe('pending');
+        const header = { '00280030': { value: ['0.7', '0.7'] }, ...IN_PLANE };
+        loadBoth([header, header], true);
+        expect(toolbarVolume()).toMatchObject({ status: 'unavailable' });
+      });
+
+      it('uses each item’s own header: one slice without calibration makes it unavailable', async () => {
+        // dwv's merged header would still read Pixel Spacing (Issue #80 R4).
+        mockMeta = { '00280030': { value: ['0.7', '0.7'] } };
+        measuresWith(0.7, 0.7);
+        await renderLoading();
+        loadBoth([{ '00280030': { value: ['0.7', '0.7'] }, ...IN_PLANE }, IN_PLANE]);
+        expect(toolbarVolume()).toMatchObject({ status: 'unavailable', code: 'mixedCalibration' });
+      });
+
+      it('is unavailable when dwv measures with a spacing the headers do not state', async () => {
+        measuresWith(1, 1);
+        await renderLoading();
+        const header = { '00280030': { value: ['0.7', '0.7'] }, ...IN_PLANE };
+        loadBoth([header, header]);
+        expect(toolbarVolume()).toMatchObject({ status: 'unavailable', code: 'notVerified' });
+      });
     });
   });
 

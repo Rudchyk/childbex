@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<script src="/nm/konva/konva.min.js"></script>
+<script src="/nm/jszip/dist/jszip.min.js"></script>
+<script src="/nm/magic-wand-tool/dist/magic-wand.min.js"></script>
+<script type="importmap">{"imports":{"konva":"/two/shim-konva.js","jszip":"/two/shim-jszip.js","magic-wand-tool":"/two/shim-mw.js","dwv":"/nm/dwv/dist/dwv.min.js"}}</script>
+<style>body{margin:0;display:flex;gap:8px} .v{width:600px;height:600px;position:relative;background:#000}</style>
+</head><body>
+<div class="v" id="layerA"></div><div class="v" id="layerB"></div>
+<script type="module">
+import * as dwv from 'dwv';
+window.dwv = dwv;
+window.apps = {};
+// What ChildBEx's showStack does on every load (DicomViewer.tsx:935-937):
+// the module-global custom.labelTexts set from the loaded volume's calibration.
+const childbexLabelTexts = (meta) => {
+  const ps = meta['00280030']?.value, im = meta['00181164']?.value;
+  const suffix = Array.isArray(ps) && ps.length === 2 ? '' : Array.isArray(im) && im.length === 2 ? ' (at detector)' : ' (NOT calibrated)';
+  return { ruler: { '*': '{length}' + suffix }, rectangle: { '*': '{surface}' + suffix } };
+};
+window.mount = (div, urls) => new Promise((resolve) => {
+  const app = new dwv.App();
+  const opts = new dwv.AppOptions({ '*': [new dwv.ViewConfig(div)] });
+  opts.tools = { Draw: { options: ['Ruler', 'Rectangle'] } };
+  app.init(opts);
+  app.addEventListener('loadend', () => {
+    const id = app.getDataIds()[0];
+    dwv.custom.labelTexts = childbexLabelTexts(app.getMetaData(id));
+    window.lastSet = div;
+    app.setTool('Draw');
+    app.setToolFeatures({ shapeName: 'Ruler' });
+    resolve();
+  });
+  app.loadURLs(urls);
+  window.apps[div] = app;
+});
+window.ready = true;
+</script></body></html>

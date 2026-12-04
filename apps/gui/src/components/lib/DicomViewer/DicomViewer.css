@@ -1,4 +1,3 @@
-
 .layer {
   position: absolute;
   pointer-events: none;
@@ -6,4 +5,13 @@
 .drawDiv {
   position: absolute;
   pointer-events: none;
+}
+/*
+ * Issue #80: a dwv draw layer (dwv gives its div the class "drawLayer" when
+ * it creates it, before anything is drawn) is shown only once the viewer
+ * guards its measurement labels (DicomViewer.labelGuard): dwv can paint the
+ * existing annotations of a new draw layer before it reports the layer.
+ */
+.dicom-viewer-layers .drawLayer:not([data-measurement-labels='guarded']) {
+  visibility: hidden;
 }
