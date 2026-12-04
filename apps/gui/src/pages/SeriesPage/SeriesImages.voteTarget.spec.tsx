@@ -941,6 +941,35 @@ describe('Series review: context menu voting (Issue #70)', () => {
     expect(mutations()).toBe(2);
   });
 
+  it('Ctrl+Enter, then Ctrl released while Enter auto-repeats: no vote, no discard (issue #82, F3)', async () => {
+    const data = withImage(series(SERIES_A, 'a', 3), 'a1', {
+      votes: [savedVote('a1', 'sub-me', 'normal', 'saved note', 'vote-mine')],
+    });
+    await review(data, 0);
+    const heldEnter = (item: HTMLElement) => {
+      fireEvent.keyDown(item, { key: 'Enter', code: 'Enter', ctrlKey: true });
+      fireEvent.keyDown(item, { key: 'Enter', code: 'Enter', repeat: true });
+      fireEvent.keyDown(item, { key: 'Enter', code: 'Enter', repeat: true });
+      fireEvent.keyUp(item, { key: 'Enter', code: 'Enter' });
+    };
+    openMenu();
+    heldEnter(option('Abnormal'));
+    await settle();
+    expect(contextMenu()).not.toBeNull();
+    expect(mutations()).toBe(0);
+    fireEvent.keyDown(contextMenu() as HTMLElement, { key: 'Escape' });
+    await settle();
+
+    fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'unsaved words' } });
+    openMenu();
+    heldEnter(screen.getByRole('menuitem', { name: 'Discard the unsaved changes' }));
+    expect((screen.getByLabelText('Comment') as HTMLTextAreaElement).value).toBe('unsaved words');
+    // The control: a plain Enter discards it.
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Discard the unsaved changes' }), { key: 'Enter', code: 'Enter' });
+    expect((screen.getByLabelText('Comment') as HTMLTextAreaElement).value).toBe('saved note');
+    expect(mutations()).toBe(0);
+  });
+
   it('Ctrl+Space on "Discard the unsaved changes" keeps the draft; plain Space discards it (issue #82)', async () => {
     const data = withImage(series(SERIES_A, 'a', 3), 'a1', {
       votes: [savedVote('a1', 'sub-me', 'normal', 'saved note', 'vote-mine')],

@@ -56,6 +56,38 @@ describe('menu items: a modified Space or Enter never activates them (issue #82)
     expect(onVote).not.toHaveBeenCalled();
   });
 
+  it.each(MODIFIERS)('%o released while Enter is held: its auto-repeat activates nothing (vote or discard; F3)', (modifier) => {
+    const { onVote, onDiscard, vote, discard } = setup();
+    for (const item of [vote, discard]) {
+      fireEvent.keyDown(item, { ...ENTER, ...modifier });
+      // The modifier goes up first; Enter auto-repeats, then goes up.
+      fireEvent.keyDown(item, { ...ENTER, repeat: true });
+      fireEvent.keyDown(item, { ...ENTER, repeat: true });
+      fireEvent.keyUp(item, ENTER);
+    }
+    expect(onVote).not.toHaveBeenCalled();
+    expect(onDiscard).not.toHaveBeenCalled();
+  });
+
+  it('after a refused Enter gesture, a plain Enter activates again; a lost keyup does not refuse it', () => {
+    const { onVote, vote } = setup();
+    fireEvent.keyDown(vote, { ...ENTER, ctrlKey: true });
+    fireEvent.keyUp(vote, ENTER);
+    fireEvent.keyDown(vote, ENTER);
+    expect(onVote).toHaveBeenCalledTimes(1);
+    // A modified Enter whose keyup never came (focus left): the next press counts.
+    fireEvent.keyDown(vote, { ...ENTER, altKey: true });
+    fireEvent.keyDown(vote, ENTER);
+    expect(onVote).toHaveBeenCalledTimes(2);
+  });
+
+  it('a plain Enter held down still acts as before (its own auto-repeat untouched)', () => {
+    const { onVote, vote } = setup();
+    fireEvent.keyDown(vote, ENTER);
+    fireEvent.keyDown(vote, { ...ENTER, repeat: true });
+    expect(onVote).toHaveBeenCalledTimes(2);
+  });
+
   it('a modifier pressed while Space is held: its keyup is refused', () => {
     const { onVote, vote } = setup();
     fireEvent.keyDown(vote, SPACE);

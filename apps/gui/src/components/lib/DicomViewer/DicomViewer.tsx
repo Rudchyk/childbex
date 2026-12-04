@@ -451,6 +451,12 @@ export const DicomViewer: FC<DicomViewerProps> = ({
    * switched on (issue #82). Never for an App not set up yet or disposed.
    */
   const shortcutsLiveRef = useRef(false);
+  /**
+   * Which load a queued shortcut check belongs to: every reset (Clean, a
+   * replacement) starts a new one, so a check of the previous load never
+   * makes the shortcuts live (issue #82, F2).
+   */
+  const shortcutsLoadRef = useRef(0);
   const theme = useTheme();
   const matches = useMediaQuery(theme.breakpoints.down('sm'));
   const [layout, setLayout] = useState<HiDpiLayout | null>(null);
@@ -650,6 +656,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     // listener; a hold ending now must not switch it on. On again when dwv
     // sets them up for the next load (`viewlayeradd`).
     shortcutsLiveRef.current = false;
+    shortcutsLoadRef.current += 1;
     appRef.current?.getToolboxController()?.enableShortcuts(false);
     if (appRef.current) releaseDwvData(appRef.current);
     followsFitRef.current = true;
@@ -1323,10 +1330,12 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     // first view layer of each load (`toolboxController.init()`, right after
     // this event, in the same call): after it, at once, they are live for
     // this viewer, and off again while a dialog or menu holds them (issue
-    // #82). Never for a disposed viewer or a replaced App.
+    // #82). Never for a disposed viewer, a replaced App, or a load reset
+    // since (Clean, a replacement: F2).
     app.addEventListener('viewlayeradd', () => {
+      const load = shortcutsLoadRef.current;
       queueMicrotask(() => {
-        if (!isMountedRef.current || appRef.current !== app) return;
+        if (!isMountedRef.current || appRef.current !== app || shortcutsLoadRef.current !== load) return;
         shortcutsLiveRef.current = true;
         if (areViewerShortcutsSuspended()) app.getToolboxController()?.enableShortcuts(false);
       });

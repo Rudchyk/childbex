@@ -160,7 +160,14 @@ jest.mock('./DicomViewerMeasurementDialog', () => {
 });
 jest.mock('./DicomViewerSidebar', () => ({ DicomViewerSidebar: () => null }));
 jest.mock('./DicomViewerFooter', () => ({ DicomViewerFooter: () => null }));
-jest.mock('./DicomViewerDropbox', () => ({ DicomViewerDropbox: () => null }));
+// The local import: only its request to load files (a replacement load).
+let mockLoadFiles: ((files: File[]) => void) | undefined;
+jest.mock('./DicomViewerDropbox', () => ({
+  DicomViewerDropbox: ({ onLoadFiles }: { onLoadFiles: (files: File[]) => void }) => {
+    mockLoadFiles = onLoadFiles;
+    return null;
+  },
+}));
 
 /** One image's own DICOM header (tag -> values), as dwv's `loaditem` has it. */
 type Header = Record<string, string[]>;
@@ -1092,6 +1099,35 @@ describe('Keyboard isolation (issue #82)', () => {
     app.enableShortcuts.mockClear();
     openByMouse();
     act(() => latestMenu().props.onClose());
+    expect(calls(app)).toEqual([false, true]);
+  });
+
+  it.each([
+    ['Clean', () => fireEvent.click(screen.getByTestId('clean'))],
+    ['a replacement load (local files)', () => mockLoadFiles?.([new File(['x'], 'b.dcm')])],
+  ])('%s before the previous load’s queued setup check runs: that check never makes the shortcuts live (F2)', async (_how, reset) => {
+    const { app } = await renderLoaded(
+      CALIBRATED,
+      <DicomViewer list={['/a', '/b']} renderContextActions={renderMenu} isClean />
+    );
+    // The previous load’s view layer is announced (its check is queued),
+    // then, in the same task, the viewer is reset on the same App.
+    act(() => {
+      app.fire('viewlayeradd', { dataid: '0' });
+      reset();
+    });
+    await flushMicrotasks();
+    app.enableShortcuts.mockClear();
+    // A hold ending now must not switch dwv's shortcuts on: no data yet.
+    const release = suspendViewerShortcuts();
+    release();
+    expect(calls(app)).not.toContain(true);
+    // The next load sets them up: live again.
+    loadStack(app, CALIBRATED, ['/a', '/b']);
+    await flushMicrotasks();
+    app.enableShortcuts.mockClear();
+    const again = suspendViewerShortcuts();
+    again();
     expect(calls(app)).toEqual([false, true]);
   });
 
