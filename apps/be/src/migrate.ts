@@ -16,6 +16,11 @@
  *   node migrate.js audit review-state [--report <file>]
  *                                       verify the review state of images
  *                                       (read-only)
+ *   node migrate.js audit research-project --manifest <file>
+ *       --expected-database <name>       read-only attribution preflight
+ *   node migrate.js backfill research-project --manifest <file>
+ *       --expected-database <name> [--apply]
+ *                                       transactional historical attribution
  *   node migrate.js backfill review-state [--apply] [--legacy-resolution
  *       <imageId>=<NORMAL|ABNORMAL|UNCERTAIN|IGNORE> --operator <name>] [...]
  *                                       derive the review state of existing
@@ -44,7 +49,10 @@ import {
   migrationsTableName,
   type SchemaComparison,
 } from './db/migrator';
-import { backfillUsage, runBackfillCli } from './db/backfill/dicom-metadata.cli';
+import {
+  backfillUsage,
+  runBackfillCli,
+} from './db/backfill/dicom-metadata.cli';
 import {
   runStudySeriesCli,
   studySeriesUsage,
@@ -67,11 +75,16 @@ import {
   duplicateSopUsage,
   runDuplicateSopCli,
 } from './db/cleanup/duplicate-sop.cli';
+import {
+  researchProjectUsage,
+  runResearchProjectCli,
+} from './db/backfill/research-project.cli';
 
 const usage =
   'Usage: node migrate.js <up [--to <migration>] | status | down | baseline --check | baseline --apply' +
   ' | backfill dicom-metadata [options] | backfill study-series [options]' +
   ' | backfill review-state [options] | audit review-state [options]' +
+  ' | <audit|backfill> research-project [options]' +
   ' | audit cluster-removal [options] | dataset-snapshot <preview|finalize> <id> [options]' +
   ' | cleanup duplicate-sop [options]>';
 
@@ -102,7 +115,11 @@ const run = async (
       return 2;
     }
     case 'audit': {
-      if (flag === 'review-state') return runReviewStateAuditCli(sequelize, rest);
+      if (flag === 'research-project') {
+        return runResearchProjectCli(sequelize, rest, true);
+      }
+      if (flag === 'review-state')
+        return runReviewStateAuditCli(sequelize, rest);
       if (flag === 'cluster-removal') {
         return runClusterRemovalAuditCli(sequelize, rest);
       }
@@ -111,20 +128,26 @@ ${clusterRemovalAuditUsage}`);
       return 2;
     }
     case 'backfill': {
+      if (flag === 'research-project') {
+        return runResearchProjectCli(sequelize, rest, false);
+      }
       if (flag === 'dicom-metadata') return runBackfillCli(sequelize, rest);
       if (flag === 'study-series') return runStudySeriesCli(sequelize, rest);
       if (flag === 'review-state') {
         return runReviewStateBackfillCli(sequelize, rest);
       }
       console.error(
-        `${backfillUsage}\n${studySeriesUsage}\n${reviewStateBackfillUsage}`
+        `${backfillUsage}\n${studySeriesUsage}\n${reviewStateBackfillUsage}\n${researchProjectUsage}`
       );
       return 2;
     }
     case 'up': {
       // `up --to <name>`: stop after that migration (e.g. to run a backfill
       // or cleanup a later migration depends on).
-      if (flag !== undefined && (flag !== '--to' || !rest[0] || rest.length > 1)) {
+      if (
+        flag !== undefined &&
+        (flag !== '--to' || !rest[0] || rest.length > 1)
+      ) {
         console.error(usage);
         return 2;
       }

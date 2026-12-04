@@ -140,3 +140,6 @@ so its database is no longer empty afterward; inspect or dispose of that
 database before any later run. The general `be:test:integration` gate is a
 different workflow: it requires `childbex_test` on loopback and recreates
 schemas, so it must not be pointed at this Issue #98 database.
+
+Phase 98.2 historical attribution and its separate rollback-only synthetic
+rehearsal are documented in [research-project-backfill.md](research-project-backfill.md).

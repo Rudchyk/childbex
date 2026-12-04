@@ -179,3 +179,31 @@ export const ProjectImageReviewStateSchema = Type.Object({
 export type ProjectImageReviewStateRecord = Static<
   typeof ProjectImageReviewStateSchema
 >;
+
+/** Provenance sidecar; finalized snapshot rows and artifacts stay unchanged. */
+const SnapshotAttributionCommon = {
+  snapshotId: IDSchema,
+  evidenceSha256: Type.String({ pattern: '^[0-9a-f]{64}$' }),
+  assessedAt: Type.String({ format: 'date-time' }),
+};
+export const LegacyDatasetSnapshotAttributionSchema = Type.Union([
+  Type.Object({
+    ...SnapshotAttributionCommon,
+    projectId: IDSchema,
+    disposition: Type.Literal('ATTRIBUTED'),
+    reason: Type.Literal('PROVEN_SERIES'),
+  }),
+  Type.Object({
+    ...SnapshotAttributionCommon,
+    projectId: Type.Null(),
+    disposition: Type.Literal('UNATTRIBUTED_LEGACY'),
+    reason: Type.Union([
+      Type.Literal('EMPTY_SNAPSHOT'),
+      Type.Literal('UNPROVEN_SERIES'),
+      Type.Literal('INCONSISTENT_SERIES'),
+    ]),
+  }),
+]);
+export type LegacyDatasetSnapshotAttributionRecord = Static<
+  typeof LegacyDatasetSnapshotAttributionSchema
+>;
