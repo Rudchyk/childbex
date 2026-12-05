@@ -1,0 +1,150 @@
+{
+ "summary": {
+  "runs": 55,
+  "recorded": 55,
+  "checks": 4484,
+  "passed": 4462,
+  "failed": 22,
+  "xfail": 0,
+  "note": "First full headed run of Phase 80.3 (before the PET fixture carried Series Date / Time): its failed checks only."
+ },
+ "failed": [
+  {
+   "run": "petPatient@1",
+   "name": "no driver error",
+   "ok": false,
+   "detail": [
+    "Error: timeout: !!window.Konva && !!document.querySelector('[aria-label=\"Ruler (length)\"]') && !document.querySelector('[aria-label=\"Ruler (length)\"]').disabled\n    at Object.waitFor (file:///c:/playground/childbex-claude/docs/issue-80/verify/cdp.mjs:86:11)\n    at async file:///c:/playground/childbex-claude/docs/issue-80/verify/run.mjs:367:5"
+   ]
+  },
+  {
+   "run": "petPatient@1",
+   "name": "step recorded: loaded",
+   "ok": false,
+   "detail": "missing"
+  },
+  {
+   "run": "petPatient@1",
+   "name": "step recorded: draw-ruler",
+   "ok": false,
+   "detail": "missing"
+  },
+  {
+   "run": "petPatient@1",
+   "name": "step recorded: draw-rectangle",
+   "ok": false,
+   "detail": "missing"
+  },
+  {
+   "run": "petPatient@1",
+   "name": "step recorded: dialog-ruler",
+   "ok": false,
+   "detail": "missing"
+  },
+  {
+   "run": "petPatient@1",
+   "name": "step recorded: copy-ruler",
+   "ok": false,
+   "detail": "missing"
+  },
+  {
+   "run": "petPatient@1",
+   "name": "step recorded: dialog-rectangle",
+   "ok": false,
+   "detail": "missing"
+  },
+  {
+   "run": "petPatient@1",
+   "name": "step recorded: copy-rectangle",
+   "ok": false,
+   "detail": "missing"
+  },
+  {
+   "run": "petPatient@1",
+   "name": "step recorded: end",
+   "ok": false,
+   "detail": "missing"
+  },
+  {
+   "run": "petPatient@1",
+   "name": "toolbar: verified calibration",
+   "ok": false
+  },
+  {
+   "run": "petPatient@1",
+   "name": "drawings checked (non-vacuous)",
+   "ok": false,
+   "detail": 0
+  },
+  {
+   "run": "petPatient@1",
+   "name": "dialog-ruler: dialog open",
+   "ok": false
+  },
+  {
+   "run": "petPatient@1",
+   "name": "dialog-rectangle: dialog open",
+   "ok": false
+  },
+  {
+   "run": "petPatient@1",
+   "name": "copy-ruler: Copy = oracle value — calibration. limitation",
+   "ok": false,
+   "detail": {
+    "want": "Length: undefined — Calibrated (Pixel Spacing)"
+   }
+  },
+  {
+   "run": "petPatient@1",
+   "name": "copy-rectangle: Copy = oracle value — calibration. limitation",
+   "ok": false,
+   "detail": {
+    "want": "Area: undefined — Calibrated (Pixel Spacing)"
+   }
+  },
+  {
+   "run": "petPatient@1",
+   "name": "paint history recorded (non-vacuous)",
+   "ok": false,
+   "detail": 0
+  },
+  {
+   "run": "petPatient@1",
+   "name": "visible committed label paints checked (non-vacuous)",
+   "ok": false,
+   "detail": 0
+  },
+  {
+   "run": "petPatient@1",
+   "name": "the oracle value was painted visibly",
+   "ok": false
+  },
+  {
+   "run": "petPatient@1",
+   "name": "drawn on an expected instance",
+   "ok": false,
+   "detail": {
+    "admissible": [
+     1,
+     2,
+     3
+    ]
+   }
+  },
+  {
+   "run": "petPatient@1",
+   "name": "headed: real device pixel ratio 1",
+   "ok": false
+  },
+  {
+   "run": "petPatient@1",
+   "name": "no browser prompt (#77)",
+   "ok": false
+  },
+  {
+   "run": "petPatient@1",
+   "name": "every draw layer guarded at the end",
+   "ok": false
+  }
+ ]
+}

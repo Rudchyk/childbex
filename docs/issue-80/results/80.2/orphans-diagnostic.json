@@ -1,0 +1,957 @@
+{
+ "patient": {
+  "error": null,
+  "steps": [
+   {
+    "at": "drawn",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "37.5 mm"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "up",
+    "slice": 1,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "37.5 mm"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "up",
+    "slice": 2,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "37.5 mm"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 1,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "37.5 mm"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "37.5 mm"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "37.5 mm"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "drawn-2",
+    "slice": 1,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "37.5 mm"
+     },
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "40 mm"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowDown",
+    "slice": 0,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "37.5 mm"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "40 mm"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowUp",
+    "slice": 1,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "37.5 mm"
+     },
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "40 mm"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowUp",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "37.5 mm"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "40 mm"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "click",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "37.5 mm"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "40 mm"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "click-then-key",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "37.5 mm"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "40 mm"
+     }
+    ],
+    "orphans": 0
+   }
+  ]
+ },
+ "dupInstance": {
+  "error": null,
+  "steps": [
+   {
+    "at": "drawn",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "up",
+    "slice": 1,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "up",
+    "slice": 2,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 1,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "drawn-2",
+    "slice": 1,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowDown",
+    "slice": 0,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowUp",
+    "slice": 1,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowUp",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "click",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "click-then-key",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   }
+  ]
+ },
+ "dupInstanceMixed": {
+  "error": null,
+  "steps": [
+   {
+    "at": "drawn",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "up",
+    "slice": 1,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "up",
+    "slice": 2,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 1,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "drawn-2",
+    "slice": 1,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowDown",
+    "slice": 0,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowUp",
+    "slice": 1,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowUp",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "click",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "click-then-key",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   }
+  ]
+ },
+ "noInstance": {
+  "error": null,
+  "steps": [
+   {
+    "at": "drawn",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "up",
+    "slice": 1,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "up",
+    "slice": 2,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 1,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "drawn-2",
+    "slice": 1,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowDown",
+    "slice": 0,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowUp",
+    "slice": 1,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowUp",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "click",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "click-then-key",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   }
+  ]
+ },
+ "mixed": {
+  "error": null,
+  "steps": [
+   {
+    "at": "drawn",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "up",
+    "slice": 1,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "up",
+    "slice": 2,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 1,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "down",
+    "slice": 0,
+    "annotations": 1,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "drawn-2",
+    "slice": 1,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowDown",
+    "slice": 0,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowUp",
+    "slice": 1,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": true,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "ArrowUp",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "click",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   },
+   {
+    "at": "click-then-key",
+    "slice": 2,
+    "annotations": 2,
+    "groups": [
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     },
+     {
+      "visible": false,
+      "parent": "position-group",
+      "text": "Measurement unavailable"
+     }
+    ],
+    "orphans": 0
+   }
+  ]
+ }
+}

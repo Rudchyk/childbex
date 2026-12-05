@@ -1,21 +1,26 @@
 /**
- * Issue #77 (audit): the label on the image is dwv's resolution of the
- * label expression with the measured value. It is recorded here from the
- * installed dwv itself (`Annotation#getText`, run in Node by
- * `testing/dwvAnnotationText.mjs`), and the dialog must never present it
- * as a measurement unless the measurement itself was verified: not for
- * Pixel Aspect Ratio only, a calibration dwv did not measure with, or a
- * malformed value (for which dwv's resolution throws or prints NaN).
+ * Issues #77/#80: dwv's own resolution of a label expression
+ * (`Annotation#getText`, recorded from the installed dwv 0.35.1 in Node by
+ * `testing/dwvAnnotationText.mjs`) is never what ChildBEx paints or shows.
+ * The label on the image and in the dialog comes from the measurement
+ * policy only: for a verified measurement it formats like dwv (four
+ * significant digits), with the verified unit; for anything else it reads
+ * "Measurement unavailable" and never a size, whatever dwv would print
+ * (a size for Pixel Aspect Ratio only, "NaN mm", a raw flag, or a throw).
  * Synthetic metadata only.
  */
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import {
-  measurementLabel,
+  UNAVAILABLE_TEXT,
+  canvasLabelText,
+  parseLabelExpression,
   readMeasurement,
-  type AnnotatedImage,
-} from './DicomViewer.measurement';
+  verifyVolume,
+  type InstanceHeader,
+  type VolumeCalibration,
+} from './DicomViewer.measurementPolicy';
 import { DicomViewerMeasurementDialog } from './DicomViewerMeasurementDialog';
 
 const LINE = { getWorldLength: () => null };
@@ -56,15 +61,17 @@ beforeAll(() => {
   dwvText = Object.fromEntries(names.map((name, i) => [name, results[i]])) as typeof dwvText;
 }, 60_000);
 
-/** A dwv annotation whose label resolves exactly as dwv's did. */
+/** A dwv annotation on `uid-1` whose own label resolution is dwv's. */
 const annotation = (name: CaseName) => {
-  const { quantification } = CASES[name];
+  const { quantification, textExpr } = CASES[name];
   const revived = JSON.parse(JSON.stringify(quantification), (key, value) =>
     key === 'value' && value === 'NaN' ? NaN : value
   );
   return {
     mathShape: name === 'surface' ? RECTANGLE : LINE,
     quantification: revived,
+    referencedSopInstanceUID: 'uid-1',
+    textExpr,
     getText: jest.fn(() => {
       const result = dwvText[name];
       if (result.throws) throw new TypeError(`dwv threw ${result.throws}`);
@@ -73,38 +80,69 @@ const annotation = (name: CaseName) => {
   };
 };
 
-const meta = (elements: Record<string, unknown>) =>
-  Object.fromEntries(Object.entries(elements).map(([tag, value]) => [tag, { value }]));
-const CALIBRATED: AnnotatedImage = {
-  meta: meta({ '00080018': ['uid-1'], '00280030': ['0.5', '0.5'] }),
-  imageUid: 'uid-1',
-  spacing2D: { x: 0.5, y: 0.5 },
-  lengthUnit: 'unit.mm',
+const LOADED = {
+  expected: 1,
+  stored: 1,
+  failed: 0,
+  errorEvents: 0,
+  storedWithErrors: 0,
+  unattributedErrors: 0,
+  gaveUp: false,
+  ended: true,
+  settled: true,
 };
+const volumeOf = (header: InstanceHeader, dwvSpacing: { x: number; y: number }) =>
+  verifyVolume({
+    load: LOADED,
+    instances: [{ sopInstanceUid: ['uid-1'], rows: ['64'], columns: ['64'], ...header }],
+    sliceUids: ['uid-1'],
+    dwvSpacing,
+    dwvLengthUnit: 'unit.mm',
+  });
+const CALIBRATED = volumeOf(
+  {
+    // A synthetic single-frame CT cross-sectional image (Issue #80 F1).
+    sopClassUid: ['1.2.840.10008.5.1.4.1.1.2'],
+    modality: ['CT'],
+    imageType: ['ORIGINAL', 'PRIMARY', 'AXIAL'],
+    pixelSpacing: ['0.5', '0.5'],
+    imageOrientation: ['1', '0', '0', '0', '1', '0'],
+    imagePosition: ['0', '0', '0'],
+  },
+  { x: 0.5, y: 0.5 }
+);
 /** dwv takes Pixel Aspect Ratio alone as a spacing in mm. */
-const ASPECT_ONLY: AnnotatedImage = {
-  meta: meta({ '00080018': ['uid-1'], '00280034': ['1', '1'] }),
-  imageUid: 'uid-1',
-  spacing2D: { x: 1, y: 1 },
-  lengthUnit: 'unit.mm',
-};
+const ASPECT_ONLY = volumeOf({ pixelAspectRatio: ['1', '1'] }, { x: 1, y: 1 });
 /** Pixel Spacing in the header, but dwv measured with another spacing. */
-const MISMATCHED: AnnotatedImage = { ...CALIBRATED, spacing2D: { x: 0.7, y: 0.7 } };
+const MISMATCHED = volumeOf(
+  {
+    // A synthetic single-frame CT cross-sectional image (Issue #80 F1).
+    sopClassUid: ['1.2.840.10008.5.1.4.1.1.2'],
+    modality: ['CT'],
+    imageType: ['ORIGINAL', 'PRIMARY', 'AXIAL'],
+    pixelSpacing: ['0.5', '0.5'],
+    imageOrientation: ['1', '0', '0', '0', '1', '0'],
+    imagePosition: ['0', '0', '0'],
+  },
+  { x: 0.7, y: 0.7 }
+);
 
-const showDialog = (name: CaseName, image: AnnotatedImage) => {
+const showDialog = (name: CaseName, volume: VolumeCalibration) => {
   const target = annotation(name);
-  const readout = readMeasurement(target, image);
-  const label = measurementLabel(target, readout);
+  const readout = readMeasurement(target, volume);
+  const label = parseLabelExpression(target.textExpr, readout.kind);
+  const labelText = canvasLabelText(readout, label);
   render(
     <DicomViewerMeasurementDialog
       readout={readout}
-      labelExpression={CASES[name].textExpr}
-      label={label}
+      labelExpression={target.textExpr}
+      labelText={labelText}
+      noteLines={label.noteLines}
       onClose={jest.fn()}
       onSaveLabel={jest.fn()}
     />
   );
-  return { target, readout, view: within(screen.getByTestId('measurement-dialog')) };
+  return { target, readout, labelText, view: within(screen.getByTestId('measurement-dialog')) };
 };
 /** Any size in mm or cm² (a value with a unit), anywhere in the dialog. */
 const SIZE = /\d\s*(mm|cm²|cm2)\b|NaN/;
@@ -127,13 +165,22 @@ describe('dwv’s own label resolution (dwv 0.35.1, recorded)', () => {
   });
 });
 
-describe('Measurement dialog with dwv’s labels', () => {
-  it('a verified measurement shows dwv’s label beside it', () => {
-    const { view } = showDialog('custom', CALIBRATED);
+describe('The policy’s label, never dwv’s', () => {
+  it('a verified measurement formats like dwv, with the verified unit', () => {
+    expect(CALIBRATED.status).toBe('verified');
+    const { target, view, labelText } = showDialog('custom', CALIBRATED);
     expect(view.getByTestId('measurement-value').textContent).toBe('25.12 mm');
-    expect(view.getByTestId('measurement-label').textContent).toContain('Lesion 25.12 mm');
+    // The user's text is a note on its own line, not part of the value.
+    expect(labelText).toBe('25.12 mm\nNote: Lesion');
+    expect(view.getByTestId('measurement-label-text').textContent).toBe(labelText);
     expect(view.getByTestId('measurement-calibration').dataset.level).toBe('patient');
     expect(view.getByRole('button', { name: 'Copy' })).toHaveProperty('disabled', false);
+    expect(target.getText).not.toHaveBeenCalled();
+  });
+
+  it('agrees with dwv’s digits for an area', () => {
+    const { labelText } = showDialog('surface', CALIBRATED);
+    expect(labelText).toBe(dwvText.surface.text);
   });
 
   it.each([
@@ -145,14 +192,16 @@ describe('Measurement dialog with dwv’s labels', () => {
     ['no value', 'nullValue', CALIBRATED],
     ['no quantification entry', 'noEntry', CALIBRATED],
     ['a malformed quantification', 'junk', CALIBRATED],
-  ] as const)('%s: unavailable, no size, no calibration badge, nothing to copy', (_, name, image) => {
-    const { target, readout, view } = showDialog(name, image);
+  ] as const)('%s: unavailable, no size, no calibration badge, nothing to copy', (_, name, volume) => {
+    const { target, readout, labelText, view } = showDialog(name, volume);
     expect(readout.available).toBe(false);
+    expect(labelText).toBe(UNAVAILABLE_TEXT);
+    expect(labelText).not.toBe(dwvText[name].text);
     expect(view.getByTestId('measurement-unavailable')).toBeTruthy();
     expect(view.queryByTestId('measurement-value')).toBeNull();
     expect(view.queryByTestId('measurement-calibration')).toBeNull();
-    expect(view.getByTestId('measurement-label').dataset.state).toBe('unverified');
-    // dwv's label is not even resolved (it may throw, or state a wrong size).
+    expect(view.getByTestId('measurement-label-text').textContent).toBe(UNAVAILABLE_TEXT);
+    // dwv's label is never resolved (it may throw, or state a wrong size).
     expect(target.getText).not.toHaveBeenCalled();
     expect(screen.getByTestId('measurement-dialog').textContent).not.toMatch(SIZE);
     expect(view.getByRole('button', { name: 'Copy' })).toHaveProperty('disabled', true);

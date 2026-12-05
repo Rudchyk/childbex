@@ -1,0 +1,2286 @@
+{
+ "started": "2026-12-03T15:38:32.161Z",
+ "finished": "2026-12-03T15:50:44.093Z",
+ "summary": {
+  "runs": 55,
+  "recorded": 55,
+  "checks": 4528,
+  "passed": 4526,
+  "failed": 2,
+  "xfail": 0
+ },
+ "runs": [
+  {
+   "run": "patient@1",
+   "viewer": "public",
+   "expected": "verified: mm · 0.8 × 0.5 mm/px",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · 0.8 × 0.5 mm/px",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "37.5 mm",
+   "dialog": {
+    "value": "37.5 mm",
+    "code": null,
+    "basis": "patient",
+    "calibration": "Calibrated (Pixel Spacing). From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 37.5 mm — Calibrated (Pixel Spacing)"
+    ],
+    "rectangle": [
+     "Area: 7.5 cm² — Calibrated (Pixel Spacing)"
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "note-open",
+    "note-label",
+    "note-copy",
+    "dialog-keys-open",
+    "dialog-keys",
+    "anchor-edit",
+    "undo",
+    "redo",
+    "zoom",
+    "pan",
+    "fit",
+    "actual-pixels",
+    "resize",
+    "resize-back",
+    "slice-change",
+    "slice-draw",
+    "slice-back",
+    "focus-mode",
+    "focus-dialog",
+    "focus-exit",
+    "delete",
+    "delete-undo",
+    "delete-redo",
+    "fixed-geometry",
+    "end"
+   ],
+   "paints": 558,
+   "visiblePaints": 558,
+   "labelPaintsChecked": 412,
+   "filesCompleted": null,
+   "checks": 297,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "patient@2",
+   "viewer": "public",
+   "expected": "verified: mm · 0.8 × 0.5 mm/px",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · 0.8 × 0.5 mm/px",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "75 mm",
+   "dialog": {
+    "value": "75 mm",
+    "code": null,
+    "basis": "patient",
+    "calibration": "Calibrated (Pixel Spacing). From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 75 mm — Calibrated (Pixel Spacing)"
+    ],
+    "rectangle": [
+     "Area: 30 cm² — Calibrated (Pixel Spacing)"
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "note-open",
+    "note-label",
+    "note-copy",
+    "dialog-keys-open",
+    "dialog-keys",
+    "anchor-edit",
+    "undo",
+    "redo",
+    "zoom",
+    "pan",
+    "fit",
+    "actual-pixels",
+    "resize",
+    "resize-back",
+    "slice-change",
+    "slice-draw",
+    "slice-back",
+    "focus-mode",
+    "focus-dialog",
+    "focus-exit",
+    "delete",
+    "delete-undo",
+    "delete-redo",
+    "fixed-geometry",
+    "end"
+   ],
+   "paints": 525,
+   "visiblePaints": 525,
+   "labelPaintsChecked": 388,
+   "filesCompleted": null,
+   "checks": 297,
+   "failed": 2,
+   "driverErrors": 0
+  },
+  {
+   "run": "detector@1",
+   "viewer": "public",
+   "expected": "verified: mm at detector plane",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm at detector plane",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "22.5 mm (detector plane)",
+   "dialog": {
+    "value": "22.5 mm (detector plane)",
+    "code": null,
+    "basis": "detector",
+    "calibration": "At detector plane, not corrected for magnification. From the Imager Pixel Spacing (0018,1164): a size at the detector plane, not corrected for geometric magnification. Not a size in the patient."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 22.5 mm (detector plane) — At detector plane, not corrected for magnification. At the detector plane: not corrected for geometric magnification, not a size in the patient."
+    ],
+    "rectangle": [
+     "Area: 2.7 cm² (detector plane) — At detector plane, not corrected for magnification. At the detector plane: not corrected for geometric magnification, not a size in the patient."
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 82,
+   "visiblePaints": 82,
+   "labelPaintsChecked": 82,
+   "filesCompleted": null,
+   "checks": 77,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "detectorPsEqual@1",
+   "viewer": "public",
+   "expected": "verified: mm at detector plane",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm at detector plane",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "22.5 mm (detector plane)",
+   "dialog": {
+    "value": "22.5 mm (detector plane)",
+    "code": null,
+    "basis": "detector",
+    "calibration": "At detector plane, not corrected for magnification. The Pixel Spacing equals the Imager Pixel Spacing (0018,1164), so it was not corrected for geometric magnification: a size at the detector plane, not in the patient."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 22.5 mm (detector plane) — At detector plane, not corrected for magnification. At the detector plane: not corrected for geometric magnification, not a size in the patient."
+    ],
+    "rectangle": [
+     "Area: 2.7 cm² (detector plane) — At detector plane, not corrected for magnification. At the detector plane: not corrected for geometric magnification, not a size in the patient."
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 77,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "geometry@1",
+   "viewer": "public",
+   "expected": "verified: mm · magnification-corrected",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · magnification-corrected",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "13.5 mm (magnification-corrected)",
+   "dialog": {
+    "value": "13.5 mm (magnification-corrected)",
+    "code": null,
+    "basis": "geometry",
+    "calibration": "Magnification-corrected (GEOMETRY). The Pixel Spacing was corrected for an assumed or known geometric magnification at an unspecified depth in the patient (Pixel Spacing Calibration Type GEOMETRY): valid only for objects close to the central ray and at that depth. Calibration description in the images: “SYNTHETIC MAGNIFICATION 1.11”."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 13.5 mm (magnification-corrected) — Magnification-corrected (GEOMETRY). Valid only for objects close to the central ray at the assumed depth in the patient. Calibration description in the images: “SYNTHETIC MAGNIFICATION 1.11”."
+    ],
+    "rectangle": [
+     "Area: 0.972 cm² (magnification-corrected) — Magnification-corrected (GEOMETRY). Valid only for objects close to the central ray at the assumed depth in the patient. Calibration description in the images: “SYNTHETIC MAGNIFICATION 1.11”."
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 81,
+   "visiblePaints": 81,
+   "labelPaintsChecked": 81,
+   "filesCompleted": null,
+   "checks": 77,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "fiducial@1",
+   "viewer": "public",
+   "expected": "verified: mm · fiducial-calibrated",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · fiducial-calibrated",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "18.75 mm (fiducial-calibrated)",
+   "dialog": {
+    "value": "18.75 mm (fiducial-calibrated)",
+    "code": null,
+    "basis": "fiducial",
+    "calibration": "Calibrated against a fiducial (FIDUCIAL). The Pixel Spacing was calibrated against an object of known size in the image (Pixel Spacing Calibration Type FIDUCIAL): valid only for objects close to the central ray and at the depth of that object. Calibration description in the images: “SYNTHETIC BALL”."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 18.75 mm (fiducial-calibrated) — Calibrated against a fiducial (FIDUCIAL). Valid only for objects close to the central ray at the depth of the fiducial. Calibration description in the images: “SYNTHETIC BALL”."
+    ],
+    "rectangle": [
+     "Area: 1.875 cm² (fiducial-calibrated) — Calibrated against a fiducial (FIDUCIAL). Valid only for objects close to the central ray at the depth of the fiducial. Calibration description in the images: “SYNTHETIC BALL”."
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 77,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "mrPatient@1",
+   "viewer": "public",
+   "expected": "verified: mm · 0.8 × 0.5 mm/px",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · 0.8 × 0.5 mm/px",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "37.5 mm",
+   "dialog": {
+    "value": "37.5 mm",
+    "code": null,
+    "basis": "patient",
+    "calibration": "Calibrated (Pixel Spacing). From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 37.5 mm — Calibrated (Pixel Spacing)"
+    ],
+    "rectangle": [
+     "Area: 7.5 cm² — Calibrated (Pixel Spacing)"
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 79,
+   "visiblePaints": 79,
+   "labelPaintsChecked": 79,
+   "filesCompleted": null,
+   "checks": 77,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "unknownSopClass@1",
+   "viewer": "public",
+   "expected": "unavailable: unknownProvenance",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "unknownProvenance",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 3,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 84,
+   "visiblePaints": 84,
+   "labelPaintsChecked": 84,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "noSopClass@1",
+   "viewer": "public",
+   "expected": "unavailable: unknownProvenance",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "unknownProvenance",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 2,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "noModality@1",
+   "viewer": "public",
+   "expected": "unavailable: unknownProvenance",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "unknownProvenance",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 81,
+   "visiblePaints": 81,
+   "labelPaintsChecked": 81,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "scPlane@1",
+   "viewer": "public",
+   "expected": "unavailable: unknownProvenance",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "unknownProvenance",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 84,
+   "visiblePaints": 84,
+   "labelPaintsChecked": 84,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "ctLocalizer@1",
+   "viewer": "public",
+   "expected": "unavailable: localizer",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "localizer",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "ctNoImageType@1",
+   "viewer": "public",
+   "expected": "unavailable: unsupportedImageType",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "unsupportedImageType",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 3,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 82,
+   "visiblePaints": 82,
+   "labelPaintsChecked": 82,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "geometryNoDescription@1",
+   "viewer": "public",
+   "expected": "unavailable: incompleteCalibration",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "incompleteCalibration",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "descriptionNoType@1",
+   "viewer": "public",
+   "expected": "unavailable: incompleteCalibration",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "incompleteCalibration",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 84,
+   "visiblePaints": 84,
+   "labelPaintsChecked": 84,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "tinyPatient@1",
+   "viewer": "public",
+   "expected": "verified: mm · 0.0001 × 0.0001 mm/px",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · 0.0001 × 0.0001 mm/px",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "0.0075 mm",
+   "dialog": {
+    "value": "0.0075 mm",
+    "code": null,
+    "basis": "patient",
+    "calibration": "Calibrated (Pixel Spacing). From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 0.0075 mm — Calibrated (Pixel Spacing)"
+    ],
+    "rectangle": [
+     "Area: 0.0000003 cm² — Calibrated (Pixel Spacing)"
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 82,
+   "visiblePaints": 82,
+   "labelPaintsChecked": 82,
+   "filesCompleted": null,
+   "checks": 77,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "mixedTiny@1",
+   "viewer": "public",
+   "expected": "unavailable: mixedCalibration",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "mixedCalibration",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 82,
+   "visiblePaints": 82,
+   "labelPaintsChecked": 82,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "guardFailure@1",
+   "viewer": "public",
+   "expected": "verified: mm · 0.8 × 0.5 mm/px",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · 0.8 × 0.5 mm/px",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "37.5 mm",
+   "dialog": {
+    "value": "37.5 mm",
+    "code": null,
+    "basis": "patient",
+    "calibration": "Calibrated (Pixel Spacing). From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 37.5 mm — Calibrated (Pixel Spacing)"
+    ],
+    "rectangle": [
+     "Area: 7.5 cm² — Calibrated (Pixel Spacing)"
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "guard-break",
+    "guard-recover",
+    "end"
+   ],
+   "paints": 86,
+   "visiblePaints": 86,
+   "labelPaintsChecked": 86,
+   "filesCompleted": null,
+   "guardBreak": {
+    "guarded": null,
+    "konvaVisible": false,
+    "display": "none",
+    "visibility": "hidden"
+   },
+   "guardRecover": {
+    "guarded": "guarded",
+    "konvaVisible": true,
+    "display": "block",
+    "visibility": "visible"
+   },
+   "checks": 91,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "scannedFilm@1",
+   "viewer": "public",
+   "expected": "verified: mm on scanned film",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm on scanned film",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "22.5 mm (on scanned film)",
+   "dialog": {
+    "value": "22.5 mm (on scanned film)",
+    "code": null,
+    "basis": "scannedFilm",
+    "calibration": "On scanned film (Nominal Scanned Pixel Spacing). From the Nominal Scanned Pixel Spacing (0018,2010) of digitized film: a size on the film, not in the patient."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 22.5 mm (on scanned film) — On scanned film (Nominal Scanned Pixel Spacing). A size on the scanned film, not in the patient."
+    ],
+    "rectangle": [
+     "Area: 2.7 cm² (on scanned film) — On scanned film (Nominal Scanned Pixel Spacing). A size on the scanned film, not in the patient."
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 80,
+   "visiblePaints": 80,
+   "labelPaintsChecked": 80,
+   "filesCompleted": null,
+   "checks": 77,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "scannedMedia@1",
+   "viewer": "public",
+   "expected": "verified: mm on scanned media",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm on scanned media",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "22.5 mm (on scanned media)",
+   "dialog": {
+    "value": "22.5 mm (on scanned media)",
+    "code": null,
+    "basis": "scannedMedia",
+    "calibration": "On scanned media (Nominal Scanned Pixel Spacing). From the Nominal Scanned Pixel Spacing (0018,2010): a size on the scanned medium, not in the patient. The images do not state that the medium is film."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 22.5 mm (on scanned media) — On scanned media (Nominal Scanned Pixel Spacing). A size on the scanned medium (not stated to be film), not in the patient."
+    ],
+    "rectangle": [
+     "Area: 2.7 cm² (on scanned media) — On scanned media (Nominal Scanned Pixel Spacing). A size on the scanned medium (not stated to be film), not in the patient."
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 79,
+   "visiblePaints": 79,
+   "labelPaintsChecked": 79,
+   "filesCompleted": null,
+   "checks": 77,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "pixels@1",
+   "viewer": "public",
+   "expected": "verified: Not calibrated (pixels)",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Not calibrated (pixels)",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "75 px",
+   "dialog": {
+    "value": "75 px",
+    "code": null,
+    "basis": "pixel",
+    "calibration": "Not calibrated (image pixels). The images have no pixel spacing: the value is in image pixels, not millimetres."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 75 px — Not calibrated (image pixels). Image pixels, not millimetres."
+    ],
+    "rectangle": [
+     "Area: 3000 px² — Not calibrated (image pixels). Image pixels, not millimetres."
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 77,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "aspectOnly@1",
+   "viewer": "public",
+   "expected": "unavailable: aspectRatioOnly",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "aspectRatioOnly",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "projectionStack@1",
+   "viewer": "public",
+   "expected": "unavailable: incompleteLoad",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "incompleteLoad",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 82,
+   "visiblePaints": 82,
+   "labelPaintsChecked": 82,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "projectionPsOnly@1",
+   "viewer": "public",
+   "expected": "unavailable: unknownProvenance",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "unknownProvenance",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 82,
+   "visiblePaints": 82,
+   "labelPaintsChecked": 82,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "noPlanePs@1",
+   "viewer": "public",
+   "expected": "unavailable: unknownProvenance",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "unknownProvenance",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "contradictory@1",
+   "viewer": "public",
+   "expected": "unavailable: contradictoryCalibration",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "contradictoryCalibration",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 81,
+   "visiblePaints": 81,
+   "labelPaintsChecked": 81,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "unknownCalibrationType@1",
+   "viewer": "public",
+   "expected": "unavailable: unknownProvenance",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "unknownProvenance",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 84,
+   "visiblePaints": 84,
+   "labelPaintsChecked": 84,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "psZero@1",
+   "viewer": "public",
+   "expected": "unavailable: invalidSpacing",
+   "notDisplayed": true,
+   "toolbar": null,
+   "rulerOnCanvas": null,
+   "dialog": null,
+   "copied": {
+    "ruler": null,
+    "rectangle": null
+   },
+   "instanceDrawnOn": null,
+   "steps": [],
+   "paints": 0,
+   "visiblePaints": 0,
+   "labelPaintsChecked": 0,
+   "filesCompleted": null,
+   "checks": 8,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "psNegative@1",
+   "viewer": "public",
+   "expected": "unavailable: invalidSpacing",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "invalidSpacing",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "psInfinity@1",
+   "viewer": "public",
+   "expected": "unavailable: invalidSpacing",
+   "notDisplayed": true,
+   "toolbar": null,
+   "rulerOnCanvas": null,
+   "dialog": null,
+   "copied": {
+    "ruler": null,
+    "rectangle": null
+   },
+   "instanceDrawnOn": null,
+   "steps": [],
+   "paints": 0,
+   "visiblePaints": 0,
+   "labelPaintsChecked": 0,
+   "filesCompleted": null,
+   "checks": 8,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "psNaN@1",
+   "viewer": "public",
+   "expected": "unavailable: invalidSpacing",
+   "notDisplayed": true,
+   "toolbar": null,
+   "rulerOnCanvas": null,
+   "dialog": null,
+   "copied": {
+    "ruler": null,
+    "rectangle": null
+   },
+   "instanceDrawnOn": null,
+   "steps": [],
+   "paints": 0,
+   "visiblePaints": 0,
+   "labelPaintsChecked": 0,
+   "filesCompleted": null,
+   "checks": 8,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "psUnit@1",
+   "viewer": "public",
+   "expected": "unavailable: invalidSpacing",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "invalidSpacing",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "psOne@1",
+   "viewer": "public",
+   "expected": "unavailable: invalidSpacing",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "invalidSpacing",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "psThree@1",
+   "viewer": "public",
+   "expected": "unavailable: invalidSpacing",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "invalidSpacing",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 3,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 82,
+   "visiblePaints": 82,
+   "labelPaintsChecked": 82,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "multiframe@1",
+   "viewer": "public",
+   "expected": "unavailable: multiframe",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "multiframe",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "mixed@1",
+   "viewer": "public",
+   "expected": "unavailable: mixedCalibration",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "mixedCalibration",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 84,
+   "visiblePaints": 84,
+   "labelPaintsChecked": 84,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "mixedReversed@1",
+   "viewer": "public",
+   "expected": "unavailable: mixedCalibration",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "mixedCalibration",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 80,
+   "visiblePaints": 80,
+   "labelPaintsChecked": 80,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "mixedFirstOdd@1",
+   "viewer": "public",
+   "expected": "unavailable: mixedCalibration",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "mixedCalibration",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 81,
+   "visiblePaints": 81,
+   "labelPaintsChecked": 81,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "mixedPresence@1",
+   "viewer": "public",
+   "expected": "verified: mm · 0.8 × 0.5 mm/px",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · 0.8 × 0.5 mm/px",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "37.5 mm",
+   "dialog": {
+    "value": "37.5 mm",
+    "code": null,
+    "basis": "patient",
+    "calibration": "Calibrated (Pixel Spacing). From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 37.5 mm — Calibrated (Pixel Spacing)"
+    ],
+    "rectangle": [
+     "Area: 7.5 cm² — Calibrated (Pixel Spacing)"
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 79,
+   "visiblePaints": 79,
+   "labelPaintsChecked": 79,
+   "filesCompleted": null,
+   "checks": 77,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "dupInstance@1",
+   "viewer": "public",
+   "expected": "unavailable: loadErrors",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "loadErrors",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 84,
+   "visiblePaints": 84,
+   "labelPaintsChecked": 84,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "dupInstanceMixed@1",
+   "viewer": "public",
+   "expected": "unavailable: loadErrors",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "loadErrors",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 81,
+   "visiblePaints": 81,
+   "labelPaintsChecked": 81,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "noInstance@1",
+   "viewer": "public",
+   "expected": "unavailable: loadErrors",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "loadErrors",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 82,
+   "visiblePaints": 82,
+   "labelPaintsChecked": 82,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "subset@1",
+   "viewer": "public",
+   "expected": "verified: mm · 0.4 × 0.25 mm/px",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · 0.4 × 0.25 mm/px",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "18.75 mm",
+   "dialog": {
+    "value": "18.75 mm",
+    "code": null,
+    "basis": "patient",
+    "calibration": "Calibrated (Pixel Spacing). From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 18.75 mm — Calibrated (Pixel Spacing)"
+    ],
+    "rectangle": [
+     "Area: 1.875 cm² — Calibrated (Pixel Spacing)"
+    ]
+   },
+   "instanceDrawnOn": 2,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 77,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "successive@1",
+   "viewer": "public",
+   "expected": "verified: mm · 0.8 × 0.5 mm/px",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · 0.8 × 0.5 mm/px",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "37.5 mm",
+   "dialog": {
+    "value": "37.5 mm",
+    "code": null,
+    "basis": "patient",
+    "calibration": "Calibrated (Pixel Spacing). From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 37.5 mm — Calibrated (Pixel Spacing)"
+    ],
+    "rectangle": [
+     "Area: 7.5 cm² — Calibrated (Pixel Spacing)"
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "second-load",
+    "second-draw",
+    "second-dialog",
+    "end"
+   ],
+   "paints": 114,
+   "visiblePaints": 106,
+   "labelPaintsChecked": 106,
+   "filesCompleted": null,
+   "checks": 94,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "privatePatient@1",
+   "viewer": "private",
+   "expected": "verified: mm · 0.8 × 0.5 mm/px",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · 0.8 × 0.5 mm/px",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "37.5 mm",
+   "dialog": {
+    "value": "37.5 mm",
+    "code": null,
+    "basis": "patient",
+    "calibration": "Calibrated (Pixel Spacing). From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 37.5 mm — Calibrated (Pixel Spacing)"
+    ],
+    "rectangle": [
+     "Area: 7.5 cm² — Calibrated (Pixel Spacing)"
+    ]
+   },
+   "instanceDrawnOn": 3,
+   "steps": [
+    "pending",
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "slice-change",
+    "slice-back",
+    "focus-mode",
+    "focus-dialog",
+    "vote",
+    "end"
+   ],
+   "paints": 134,
+   "visiblePaints": 134,
+   "labelPaintsChecked": 134,
+   "filesCompleted": 3,
+   "checks": 135,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "privatePatient@2",
+   "viewer": "private",
+   "expected": "verified: mm · 0.8 × 0.5 mm/px",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · 0.8 × 0.5 mm/px",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "75 mm",
+   "dialog": {
+    "value": "75 mm",
+    "code": null,
+    "basis": "patient",
+    "calibration": "Calibrated (Pixel Spacing). From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 75 mm — Calibrated (Pixel Spacing)"
+    ],
+    "rectangle": [
+     "Area: 30 cm² — Calibrated (Pixel Spacing)"
+    ]
+   },
+   "instanceDrawnOn": 3,
+   "steps": [
+    "pending",
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "slice-change",
+    "slice-back",
+    "focus-mode",
+    "focus-dialog",
+    "vote",
+    "end"
+   ],
+   "paints": 137,
+   "visiblePaints": 137,
+   "labelPaintsChecked": 137,
+   "filesCompleted": 3,
+   "checks": 135,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "privateDrawPending@1",
+   "viewer": "private",
+   "expected": "verified: mm · 0.8 × 0.5 mm/px",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · 0.8 × 0.5 mm/px",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "37.5 mm",
+   "dialog": {
+    "value": "37.5 mm",
+    "code": null,
+    "basis": "patient",
+    "calibration": "Calibrated (Pixel Spacing). From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 37.5 mm — Calibrated (Pixel Spacing)"
+    ],
+    "rectangle": [
+     "Area: 7.5 cm² — Calibrated (Pixel Spacing)"
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "draw-pending",
+    "pending",
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": 3,
+   "drawPending": {
+    "before": {
+     "filesDone": 1,
+     "t": 1676.2999999970198,
+     "rulerDisabled": true,
+     "drawLayers": 0,
+     "drawings": 0,
+     "toolbar": null
+    },
+    "after": {
+     "filesDone": 1,
+     "t": 3265.699999988079,
+     "rulerDisabled": true,
+     "drawLayers": 0,
+     "drawings": 0,
+     "toolbar": null
+    }
+   },
+   "checks": 94,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "privateFailedFile@1",
+   "viewer": "private",
+   "expected": "unavailable: incompleteLoad",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "incompleteLoad",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "vote",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": 3,
+   "checks": 81,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "privateMixed@1",
+   "viewer": "private",
+   "expected": "unavailable: mixedCalibration",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "mixedCalibration",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 2,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": 3,
+   "checks": 79,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "privateMixedPresence@1",
+   "viewer": "private",
+   "expected": "unavailable: incompleteLoad",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "incompleteLoad",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 84,
+   "visiblePaints": 84,
+   "labelPaintsChecked": 84,
+   "filesCompleted": 3,
+   "checks": 79,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "ctImageTypeBogus1@1",
+   "viewer": "public",
+   "expected": "unavailable: unsupportedImageType",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "unsupportedImageType",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "ctImageTypeBogus2@1",
+   "viewer": "public",
+   "expected": "unavailable: unsupportedImageType",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "unsupportedImageType",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 84,
+   "visiblePaints": 84,
+   "labelPaintsChecked": 84,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "mrImageTypeBogus1@1",
+   "viewer": "public",
+   "expected": "unavailable: unsupportedImageType",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "Measurement unavailable",
+    "status": "unavailable"
+   },
+   "rulerOnCanvas": "Measurement unavailable",
+   "dialog": {
+    "value": null,
+    "code": "unsupportedImageType",
+    "basis": null,
+    "calibration": null
+   },
+   "copied": {
+    "ruler": [],
+    "rectangle": []
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 73,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "ctDerivedSecondary@1",
+   "viewer": "public",
+   "expected": "verified: mm · 0.8 × 0.5 mm/px",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · 0.8 × 0.5 mm/px",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "37.5 mm",
+   "dialog": {
+    "value": "37.5 mm",
+    "code": null,
+    "basis": "patient",
+    "calibration": "Calibrated (Pixel Spacing). From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 37.5 mm — Calibrated (Pixel Spacing)"
+    ],
+    "rectangle": [
+     "Area: 7.5 cm² — Calibrated (Pixel Spacing)"
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 83,
+   "visiblePaints": 83,
+   "labelPaintsChecked": 83,
+   "filesCompleted": null,
+   "checks": 77,
+   "failed": 0,
+   "driverErrors": 0
+  },
+  {
+   "run": "petPatient@1",
+   "viewer": "public",
+   "expected": "verified: mm · 0.8 × 0.5 mm/px",
+   "notDisplayed": false,
+   "toolbar": {
+    "text": "mm · 0.8 × 0.5 mm/px",
+    "status": "verified"
+   },
+   "rulerOnCanvas": "37.5 mm",
+   "dialog": {
+    "value": "37.5 mm",
+    "code": null,
+    "basis": "patient",
+    "calibration": "Calibrated (Pixel Spacing). From the Pixel Spacing (0028,0030) of every loaded image, verified against the spacing the viewer measured with: a size in the patient’s image plane. Zoom, pan and screen resolution do not change it."
+   },
+   "copied": {
+    "ruler": [
+     "Length: 37.5 mm — Calibrated (Pixel Spacing)"
+    ],
+    "rectangle": [
+     "Area: 7.5 cm² — Calibrated (Pixel Spacing)"
+    ]
+   },
+   "instanceDrawnOn": 1,
+   "steps": [
+    "loaded",
+    "draw-ruler",
+    "draw-rectangle",
+    "dialog-ruler",
+    "copy-ruler",
+    "dialog-rectangle",
+    "copy-rectangle",
+    "end"
+   ],
+   "paints": 81,
+   "visiblePaints": 81,
+   "labelPaintsChecked": 81,
+   "filesCompleted": null,
+   "checks": 77,
+   "failed": 0,
+   "driverErrors": 0
+  }
+ ]
+}
