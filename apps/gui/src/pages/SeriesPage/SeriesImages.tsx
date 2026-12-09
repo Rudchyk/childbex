@@ -40,6 +40,12 @@ type SeriesImage = PatientSeriesResponse['images'][number];
 
 // Bound protected DICOM transfers: large series intermittently failed over HTTP/2 (#83).
 const DICOM_URL_BATCH_SIZE = 8;
+// DWV captures one Authorization header for the entire queued series.
+// With a 300-second issued token, refresh early to cover slow transfers.
+// This is a best-effort reserve, not a guarantee for arbitrarily long loads.
+const DICOM_TOKEN_MIN_VALIDITY_SECONDS = 240;
+const getSeriesRequestHeaders = () =>
+  keycloakAuthHeaders(DICOM_TOKEN_MIN_VALIDITY_SECONDS);
 
 /** Expanded side panel widths (side by side). */
 export const REVIEW_PANEL_WIDTH = 300;
@@ -489,7 +495,7 @@ export const SeriesImages: FC<SeriesImagesProps> = ({ data }) => {
             {sources.length ? (
               <DicomViewer
                 list={sources}
-                getRequestHeaders={keycloakAuthHeaders}
+                getRequestHeaders={getSeriesRequestHeaders}
                 urlBatchSize={DICOM_URL_BATCH_SIZE}
                 onCurrentItemChange={onCurrentItemChange}
                 onLoadResult={setLoadResult}

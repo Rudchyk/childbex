@@ -32,6 +32,8 @@ const imageId = (i) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(i + 1).padStart(12, '0'
 /** Per-file delays (ms) and failing files, by index. */
 let fileDelays = [];
 let failFiles = new Set();
+// Opt-in synthetic expiry check for #83; other smoke scenarios are unchanged.
+let enforceFileTokenExpiry = false;
 
 let votes; // imageId -> reviewerId -> vote
 // Every API request (file downloads included) and the script's marks: method,
@@ -115,13 +117,15 @@ createServer(async (req, res) => {
     count = files.length;
     fileDelays = [];
     failFiles = new Set();
+    enforceFileTokenExpiry = false;
     reset();
     return json(res, { count });
   }
   if (p === '/__files') {
     fileDelays = (url.searchParams.get('delays') ?? '').split(',').filter(Boolean).map(Number);
     failFiles = new Set((url.searchParams.get('fail') ?? '').split(',').filter(Boolean).map(Number));
-    return json(res, { fileDelays, fail: [...failFiles] });
+    enforceFileTokenExpiry = url.searchParams.get('enforceExpiry') === '1';
+    return json(res, { fileDelays, fail: [...failFiles], enforceFileTokenExpiry });
   }
   if (p === '/__mode') {
     mode = { freeze: url.searchParams.get('freeze') === '1', forbid: url.searchParams.get('forbid') === '1', delay: Number(url.searchParams.get('delay') ?? 0), delayGet: Number(url.searchParams.get('delayGet') ?? 0), unauthOnce: url.searchParams.get('unauthOnce') === '1', changeBeforeVote: url.searchParams.get('changeBeforeVote') === '1', failGetsAfterVote: Number(url.searchParams.get('failGetsAfterVote') ?? 0) };
@@ -143,6 +147,15 @@ createServer(async (req, res) => {
       const i = files.findIndex((_, k) => imageId(k) === m[1]);
       if (i < 0) return json(res, { message: 'not found' }, 404);
       stats.files[m[1]] = (stats.files[m[1]] ?? 0) + 1;
+      if (enforceFileTokenExpiry) {
+        let exp;
+        try {
+          exp = JSON.parse(Buffer.from(String(req.headers.authorization).split('.')[1], 'base64url').toString('utf8')).exp;
+        } catch { /* missing or malformed synthetic token */ }
+        if (typeof exp !== 'number' || !Number.isFinite(exp) || exp <= Date.now() / 1000) {
+          return json(res, { message: 'Synthetic token expired' }, 401);
+        }
+      }
       if (fileDelays[i]) await sleep(fileDelays[i]);
       if (failFiles.has(i)) return json(res, { message: 'Service unavailable' }, 503);
       res.writeHead(200, { 'content-type': 'application/dicom' });

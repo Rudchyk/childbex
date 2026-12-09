@@ -15,11 +15,11 @@ import { ensureFreshToken, keycloakRefresher } from '../../auth/reauth';
 
 type AuthHeaders = () => Promise<Record<string, string>>;
 
-/** Refreshes the Keycloak token if needed (uploads can take minutes). */
-export const keycloakAuthHeaders: AuthHeaders = async (): Promise<
+/** Refreshes the Keycloak token if needed, with an optional request-specific validity. */
+export const keycloakAuthHeaders = async (minValidity?: number): Promise<
   Record<string, string>
 > => {
-  await ensureFreshToken(window.keycloak);
+  await ensureFreshToken(window.keycloak, minValidity);
   const token = window.keycloak?.token;
   return token ? { authorization: `Bearer ${token}` } : {};
 };
