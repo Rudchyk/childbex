@@ -11,7 +11,7 @@ import {
 } from './PatientImage.schema.js';
 import { Nullable } from '../../utils/typebox-helpers.js';
 
-/** Stored project domain shapes. No project API is exposed in phase 98.1. */
+/** Stored project domain shapes; scoped read contracts are in ProjectRead.schema. */
 export enum ResearchProjectStatus {
   ACTIVE = 'ACTIVE',
   ARCHIVED = 'ARCHIVED',

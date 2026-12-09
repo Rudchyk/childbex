@@ -60,6 +60,22 @@ const review = {
   reviewUnfreeze: '/review/unfreeze',
 };
 
+/** Explicit project context is mandatory for every scoped archive read. */
+const projects = {
+  projects: '/projects',
+  project: '/projects/:projectId',
+  projectArchive: '/projects/:projectId/archive',
+  projectRestore: '/projects/:projectId/restore',
+  projectPatients: '/projects/:projectId/patients',
+  projectPatient: '/projects/:projectId/patients/:patientId',
+  projectPatientStudies: '/projects/:projectId/patients/:patientId/studies',
+  projectStudySeries:
+    '/projects/:projectId/patients/:patientId/studies/:studyId/series',
+  projectSeries: '/projects/:projectId/patients/:patientId/series/:seriesId',
+  projectImageFile:
+    '/projects/:projectId/patients/:patientId/series/:seriesId/images/:imageId/file',
+};
+
 const uploadSessions = {
   uploadSessions: '/upload-sessions',
   uploadSession: '/upload-sessions/:uploadId',
@@ -68,6 +84,7 @@ const uploadSessions = {
 };
 
 export const apiRoutes = {
+  ...projects,
   ...security,
   ...patients,
   ...hierarchy,
