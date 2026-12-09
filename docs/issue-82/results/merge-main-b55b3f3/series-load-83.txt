@@ -1,0 +1,3 @@
+cold {"active":0,"max":8,"submitted":361,"finished":361,"failed":0,"unique":361,"completeDisabled":false}
+failure {"active":0,"max":8,"submitted":361,"finished":361,"failed":1,"unique":361,"completeDisabled":true}
+recovery {"active":0,"max":8,"submitted":361,"finished":361,"failed":0,"unique":361,"completeDisabled":false}
