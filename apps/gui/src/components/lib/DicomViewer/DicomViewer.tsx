@@ -147,6 +147,8 @@ interface DicomViewerProps {
    * Resolved once, right before the URLs are loaded.
    */
   getRequestHeaders?: () => Promise<Record<string, string>>;
+  /** Maximum simultaneous URL requests in a single DWV load (positive integer). */
+  urlBatchSize?: number;
   isClean?: boolean;
   /**
    * The slice on screen: its `list` entry (undefined while unresolved) and,
@@ -420,6 +422,7 @@ const releaseDwvData = (app: App) => {
 export const DicomViewer: FC<DicomViewerProps> = ({
   list = [],
   getRequestHeaders,
+  urlBatchSize,
   isClean,
   onCurrentItemChange,
   toolbar,
@@ -1429,6 +1432,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
         if (!isMountedRef.current) return;
         loadInputsRef.current = list;
         app.loadURLs(list, {
+          ...(urlBatchSize === undefined ? {} : { batchSize: urlBatchSize }),
           requestHeaders: Object.entries(headers).map(([name, value]) => ({
             name,
             value,

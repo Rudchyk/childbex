@@ -335,6 +335,20 @@ beforeEach(() => {
 });
 
 describe('Series review: the vote target is the image on screen (Issue #68)', () => {
+  it('limits protected series loading to eight concurrent URL requests (Issue #83)', async () => {
+    const data = series(SERIES_A, 'a', 361);
+    render(<SeriesImages key={SERIES_A} data={data} />);
+
+    await waitFor(() => expect(app().loadURLs).toHaveBeenCalledTimes(1));
+    expect(app().loadURLs).toHaveBeenCalledWith(
+      data.images.map(({ id }) => fileOf(id)),
+      {
+        batchSize: 8,
+        requestHeaders: [{ name: 'authorization', value: 'Bearer t' }],
+      }
+    );
+  });
+
   it.each([
     [1, 0],
     [3, 0],

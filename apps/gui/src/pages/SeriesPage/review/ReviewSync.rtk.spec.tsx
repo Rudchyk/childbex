@@ -438,7 +438,7 @@ const createStore = () =>
   });
 
 let view: ReturnType<typeof render>;
-const renderReview = async (seriesId = SERIES) => {
+const renderReview = async (seriesId = SERIES, settleReview = settle) => {
   store = createStore();
   view = render(
     <Provider store={store}>
@@ -446,7 +446,7 @@ const renderReview = async (seriesId = SERIES) => {
     </Provider>
   );
   await waitFor(() => expect(screen.getByTestId('form')).toBeTruthy());
-  await settle();
+  await settleReview();
   mockServer.log.length = 0;
 };
 /** Navigates to the review of `seriesId` (or away from any: null). */
@@ -884,9 +884,11 @@ describe('reconciliation scope: one reviewer, one patient\'s Series, its images'
   };
 
   it('a GET that never answers: unsynced in time (vote saved, one POST), then Read again', async () => {
-    await renderReview(SERIES);
+    // RTK's autoBatchEnhancer captures requestAnimationFrame at store creation.
+    // Install fake timers first so subscription updates and the timeout share one clock.
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
     try {
+      await renderReview(SERIES, () => tick(50));
       fireEvent.click(radio('Abnormal'));
       mockServer.holdGets = true;
       fireEvent.click(voteButton());
@@ -923,9 +925,11 @@ describe('reconciliation scope: one reviewer, one patient\'s Series, its images'
   });
 
   it('closed during the read-back, which then never answers: unsynced (no lock left running), one POST', async () => {
-    await renderReview(SERIES);
+    // RTK's autoBatchEnhancer captures requestAnimationFrame at store creation.
+    // Install fake timers first so subscription updates and the timeout share one clock.
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
     try {
+      await renderReview(SERIES, () => tick(50));
       fireEvent.click(radio('Abnormal'));
       mockServer.holdGets = true;
       fireEvent.click(voteButton());
