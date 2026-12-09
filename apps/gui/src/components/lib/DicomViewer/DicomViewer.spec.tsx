@@ -256,6 +256,24 @@ describe('DicomViewer', () => {
     });
   });
 
+  it('passes the configured batch size for one large authenticated URL load', async () => {
+    const sources = Array.from({ length: 361 }, (_, i) => `/synthetic/${i}/file`);
+    const getRequestHeaders = jest.fn(async () => ({
+      authorization: 'Bearer test-token',
+    }));
+
+    render(
+      <DicomViewer list={sources} getRequestHeaders={getRequestHeaders} urlBatchSize={8} />
+    );
+
+    await waitFor(() => expect(mockLoadURLs).toHaveBeenCalledTimes(1));
+    expect(getRequestHeaders).toHaveBeenCalledTimes(1);
+    expect(mockLoadURLs).toHaveBeenCalledWith(sources, {
+      batchSize: 8,
+      requestHeaders: [{ name: 'authorization', value: 'Bearer test-token' }],
+    });
+  });
+
   it('loads the URLs without extra headers when none are requested', async () => {
     render(<DicomViewer list={urls} />);
 
