@@ -23,13 +23,15 @@ export const FAKE_KEYCLOAK = `window.keycloak = {
  */
 export const HEADED = process.env.HEADED === '1';
 
-export async function launch(outDir, { port = 9400, width = 1366, height = 768, dpr = 1 } = {}) {
+// `args`: extra Chrome switches (default none, as before), e.g. #82's probe
+// keeps a covered headed window from being throttled.
+export async function launch(outDir, { port = 9400, width = 1366, height = 768, dpr = 1, args = [] } = {}) {
   mkdirSync(outDir, { recursive: true });
   const chrome = spawn(CHROME, [
     ...(HEADED ? [`--force-device-scale-factor=${dpr}`, '--window-position=0,0'] : ['--headless=new']),
     `--remote-debugging-port=${port}`,
     `--user-data-dir=${resolve(outDir, `profile-${port}`)}`, '--no-first-run', '--no-default-browser-check',
-    `--window-size=${width},${height}`, 'about:blank',
+    `--window-size=${width},${height}`, ...args, 'about:blank',
   ], { stdio: 'ignore' });
   let wsUrl;
   for (let i = 0; i < 60 && !wsUrl; i++) {

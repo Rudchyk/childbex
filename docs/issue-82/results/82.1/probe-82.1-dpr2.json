@@ -1,0 +1,604 @@
+{
+  "dpr": 2,
+  "headed": false,
+  "started": "2026-12-04T09:24:54.379Z",
+  "cases": [
+    {
+      "name": "C0 control, no menu: Delete",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 0,
+        "line": null,
+        "barcode": 2,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C0 control, no menu: Ctrl+Z",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 0,
+        "line": null,
+        "barcode": 2,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C0 control, no menu: Ctrl+Shift+ArrowUp",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 3,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C0 control, no menu: Ctrl+Shift+ArrowDown",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 1,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C1 mouse-opened menu: Delete",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 0,
+        "line": null,
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C1 mouse-opened menu: Backspace",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 0,
+        "line": null,
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C1 mouse-opened menu: Ctrl+Z",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 0,
+        "line": null,
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C1 mouse-opened menu: Ctrl+Y",
+      "before": {
+        "rulers": 0,
+        "line": null,
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C1 mouse-opened menu: Ctrl+Shift+ArrowUp",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 3,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C1 mouse-opened menu: Ctrl+Shift+ArrowDown",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 1,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C1 mouse-opened menu: Ctrl+ArrowUp",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C2 Shift+F10 menu: Delete",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 0,
+        "line": null,
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C2 Shift+F10 menu: Backspace",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 0,
+        "line": null,
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C2 Shift+F10 menu: Ctrl+Z",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 0,
+        "line": null,
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C2 Shift+F10 menu: Ctrl+Shift+ArrowUp",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 3,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C2 Shift+F10 menu: Ctrl+Shift+ArrowDown",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 1,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C3 Delete with no pause after the right click",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 0,
+        "line": null,
+        "barcode": 2,
+        "menu": true,
+        "dialog": false,
+        "focus": "menuitemradio",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C4 menu closed with Escape, then Delete",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 0,
+        "line": null,
+        "barcode": 2,
+        "menu": false,
+        "dialog": false,
+        "focus": "DIV#dicom-viewport",
+        "listeners": {
+          "capture": 1,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C5 measurement dialog open: Delete, Ctrl+Shift+ArrowUp",
+      "before": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": false,
+        "dialog": true,
+        "focus": "presentation",
+        "listeners": {
+          "capture": 0,
+          "bubble": 0
+        }
+      },
+      "after": {
+        "rulers": 1,
+        "line": "128.21,128,188.15,152.98",
+        "barcode": 2,
+        "menu": false,
+        "dialog": true,
+        "focus": "presentation",
+        "listeners": {
+          "capture": 0,
+          "bubble": 0
+        }
+      }
+    },
+    {
+      "name": "C6 listeners over the lifecycle",
+      "loaded": {
+        "capture": 1,
+        "bubble": 0
+      },
+      "afterDialog": {
+        "capture": 1,
+        "bubble": 0
+      },
+      "beforeUnmount": {
+        "route": "/patients/11111111-1111-4111-8111-111111111111/studies/44444444-4444-4444-8444-444444444444/series/55555555-5555-4555-8555-555555555555",
+        "viewers": 1,
+        "capture": 1,
+        "bubble": 0
+      },
+      "noViewer1": {
+        "route": "/no-viewer-82",
+        "viewers": 0,
+        "capture": 1,
+        "bubble": 0
+      },
+      "publicViewer": {
+        "route": "/dwv",
+        "viewers": 1,
+        "capture": 1,
+        "bubble": 0
+      },
+      "noViewer2": {
+        "route": "/no-viewer-82",
+        "viewers": 0,
+        "capture": 1,
+        "bubble": 0
+      },
+      "privateAgain": {
+        "route": "/patients/11111111-1111-4111-8111-111111111111/studies/44444444-4444-4444-8444-444444444444/series/55555555-5555-4555-8555-555555555555",
+        "viewers": 1,
+        "capture": 2,
+        "bubble": 0
+      }
+    }
+  ],
+  "listeners": {
+    "loaded": {
+      "capture": 1,
+      "bubble": 0
+    },
+    "afterDialog": {
+      "capture": 1,
+      "bubble": 0
+    },
+    "beforeUnmount": {
+      "route": "/patients/11111111-1111-4111-8111-111111111111/studies/44444444-4444-4444-8444-444444444444/series/55555555-5555-4555-8555-555555555555",
+      "viewers": 1,
+      "capture": 1,
+      "bubble": 0
+    },
+    "noViewer1": {
+      "route": "/no-viewer-82",
+      "viewers": 0,
+      "capture": 1,
+      "bubble": 0
+    },
+    "publicViewer": {
+      "route": "/dwv",
+      "viewers": 1,
+      "capture": 1,
+      "bubble": 0
+    },
+    "noViewer2": {
+      "route": "/no-viewer-82",
+      "viewers": 0,
+      "capture": 1,
+      "bubble": 0
+    },
+    "privateAgain": {
+      "route": "/patients/11111111-1111-4111-8111-111111111111/studies/44444444-4444-4444-8444-444444444444/series/55555555-5555-4555-8555-555555555555",
+      "viewers": 1,
+      "capture": 2,
+      "bubble": 0
+    }
+  },
+  "startBarcode": 2,
+  "setupRulers": 1,
+  "console": []
+}

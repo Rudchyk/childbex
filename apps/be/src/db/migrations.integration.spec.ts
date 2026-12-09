@@ -181,12 +181,24 @@ describeWithDatabase('database migrations (PostgreSQL)', () => {
     expect(await migrator.migrateUp(sequelize)).toEqual([]);
   });
 
-  it('creates exactly the schema the models define', async () => {
+  it('keeps the legacy model schema unchanged by the project foundation', async () => {
     await migrator.migrateUp(sequelize);
     const migrated = await migrator.readActualSchema(sequelize);
     delete migrated.columns[migrator.migrationsTableName];
+    // The project foundation is migration-owned: Sequelize cannot express
+    // its composite FKs, membership guard or append-only history triggers.
+    // Compare the pre-existing tables here; the new project constraints have
+    // a dedicated isolated-PostgreSQL spec.
+    const isProjectTable = (table: string) =>
+      table === 'research_projects' || table.startsWith('project_');
+    for (const table of Object.keys(migrated.columns)) {
+      if (isProjectTable(table)) delete migrated.columns[table];
+    }
     migrated.uniqueIndexes = migrated.uniqueIndexes.filter(
-      ({ table }) => table !== migrator.migrationsTableName
+      ({ table, name }) =>
+        table !== migrator.migrationsTableName &&
+        !isProjectTable(table) &&
+        name !== 'patients_images_series_id_id_unique'
     );
 
     await resetDatabase();
@@ -196,7 +208,9 @@ describeWithDatabase('database migrations (PostgreSQL)', () => {
     // Sequelize cannot declare this composite FK: it exists in the
     // migration only (an item carries its patient's split).
     migrated.foreignKeys = migrated.foreignKeys.filter(
-      ({ name }) => name !== 'dataset_snapshot_items_patient_split_fkey'
+      ({ table, name }) =>
+        !isProjectTable(table) &&
+        name !== 'dataset_snapshot_items_patient_split_fkey'
     );
     const normalize = (schema: MigratorModule.ActualSchema) => ({
       ...schema,

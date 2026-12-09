@@ -16,6 +16,8 @@ const mockSetToolFeatures = jest.fn();
 const mockFitToContainer = jest.fn();
 const mockResetZoomPan = jest.fn();
 const mockDefaultOnKeydown = jest.fn();
+/** dwv's ToolboxController#enableShortcuts (issue #82). */
+const mockEnableShortcuts = jest.fn();
 /** dwv's data storage: ids of the data it holds, and removed ones. */
 let mockDataIds = new Set<string>();
 let mockRemovedIds = new Set<string>();
@@ -106,6 +108,7 @@ jest.mock('dwv', () => ({
     fitToContainer: mockFitToContainer,
     resetZoomPan: mockResetZoomPan,
     defaultOnKeydown: mockDefaultOnKeydown,
+    getToolboxController: () => ({ enableShortcuts: mockEnableShortcuts }),
     getStyle: () => mockStyle,
     setTool: mockSetTool,
     setToolFeatures: mockSetToolFeatures,

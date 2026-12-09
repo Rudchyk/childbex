@@ -1,0 +1,2219 @@
+{
+  "phase": "82.2.2",
+  "dpr": 1,
+  "headed": true,
+  "started": "2026-12-04T16:44:20.222Z",
+  "cases": [
+    {
+      "kind": "control",
+      "name": "Delete (ruler selected)",
+      "key": "Delete",
+      "shape": "ruler",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 0,
+        "rectangles": 1,
+        "ruler": null,
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "control",
+      "name": "Backspace (ruler selected)",
+      "key": "Backspace",
+      "shape": "ruler",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 0,
+        "rectangles": 1,
+        "ruler": null,
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "control",
+      "name": "Delete (rectangle selected)",
+      "key": "Delete",
+      "shape": "rectangle",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 0,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": null,
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "control",
+      "name": "Backspace (rectangle selected)",
+      "key": "Backspace",
+      "shape": "rectangle",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 0,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": null,
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "control",
+      "name": "Ctrl+Z",
+      "key": "Ctrl+Z",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 0,
+        "rectangles": 1,
+        "ruler": null,
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "control",
+      "name": "Ctrl+Y",
+      "key": "Ctrl+Y",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 0,
+        "rectangles": 1,
+        "ruler": null,
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "control",
+      "name": "Ctrl+Shift+ArrowUp",
+      "key": "Ctrl+Shift+ArrowUp",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 3,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "control",
+      "name": "Ctrl+Shift+ArrowDown",
+      "key": "Ctrl+Shift+ArrowDown",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 1,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "control",
+      "name": "Ctrl+Space",
+      "key": "Ctrl+Space",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": true,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "control",
+      "name": "Ctrl+Space (Ctrl up first)",
+      "key": "Ctrl+Space (Ctrl up first)",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": true,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "mouse",
+      "name": "mouse menu: Delete (ruler selected)",
+      "key": "Delete",
+      "shape": "ruler",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "mouse",
+      "name": "mouse menu: Backspace (ruler selected)",
+      "key": "Backspace",
+      "shape": "ruler",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "mouse",
+      "name": "mouse menu: Delete (rectangle selected)",
+      "key": "Delete",
+      "shape": "rectangle",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "mouse",
+      "name": "mouse menu: Backspace (rectangle selected)",
+      "key": "Backspace",
+      "shape": "rectangle",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "mouse",
+      "name": "mouse menu: Ctrl+Z",
+      "key": "Ctrl+Z",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "mouse",
+      "name": "mouse menu: Ctrl+Y",
+      "key": "Ctrl+Y",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 0,
+        "rectangles": 1,
+        "ruler": null,
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 0,
+        "rectangles": 1,
+        "ruler": null,
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "before": 0,
+        "after": 1,
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "mouse",
+      "name": "mouse menu: Ctrl+Shift+ArrowUp",
+      "key": "Ctrl+Shift+ArrowUp",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "mouse",
+      "name": "mouse menu: Ctrl+Shift+ArrowDown",
+      "key": "Ctrl+Shift+ArrowDown",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "mouse",
+      "name": "mouse menu: Ctrl+Space",
+      "key": "Ctrl+Space",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "mouse",
+      "name": "mouse menu: Ctrl+Space (Ctrl up first)",
+      "key": "Ctrl+Space (Ctrl up first)",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "Shift+F10",
+      "name": "Shift+F10 menu: Delete (ruler selected)",
+      "key": "Delete",
+      "shape": "ruler",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "Shift+F10",
+      "name": "Shift+F10 menu: Backspace (ruler selected)",
+      "key": "Backspace",
+      "shape": "ruler",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "Shift+F10",
+      "name": "Shift+F10 menu: Ctrl+Z",
+      "key": "Ctrl+Z",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "Shift+F10",
+      "name": "Shift+F10 menu: Ctrl+Y",
+      "key": "Ctrl+Y",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 0,
+        "rectangles": 1,
+        "ruler": null,
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 0,
+        "rectangles": 1,
+        "ruler": null,
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "before": 0,
+        "after": 1,
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "Shift+F10",
+      "name": "Shift+F10 menu: Ctrl+Shift+ArrowUp",
+      "key": "Ctrl+Shift+ArrowUp",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "Shift+F10",
+      "name": "Shift+F10 menu: Ctrl+Shift+ArrowDown",
+      "key": "Ctrl+Shift+ArrowDown",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "Shift+F10",
+      "name": "Shift+F10 menu: Ctrl+Space",
+      "key": "Ctrl+Space",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "Shift+F10",
+      "name": "Shift+F10 menu: Ctrl+Space (Ctrl up first)",
+      "key": "Ctrl+Space (Ctrl up first)",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "ContextMenu key",
+      "name": "ContextMenu key menu: Delete (ruler selected)",
+      "key": "Delete",
+      "shape": "ruler",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "ContextMenu key",
+      "name": "ContextMenu key menu: Backspace (ruler selected)",
+      "key": "Backspace",
+      "shape": "ruler",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "ContextMenu key",
+      "name": "ContextMenu key menu: Ctrl+Z",
+      "key": "Ctrl+Z",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "ContextMenu key",
+      "name": "ContextMenu key menu: Ctrl+Y",
+      "key": "Ctrl+Y",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 0,
+        "rectangles": 1,
+        "ruler": null,
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 0,
+        "rectangles": 1,
+        "ruler": null,
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "before": 0,
+        "after": 1,
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "ContextMenu key",
+      "name": "ContextMenu key menu: Ctrl+Shift+ArrowUp",
+      "key": "Ctrl+Shift+ArrowUp",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "ContextMenu key",
+      "name": "ContextMenu key menu: Ctrl+Shift+ArrowDown",
+      "key": "Ctrl+Shift+ArrowDown",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "ContextMenu key",
+      "name": "ContextMenu key menu: Ctrl+Space",
+      "key": "Ctrl+Space",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "isolation",
+      "opener": "ContextMenu key",
+      "name": "ContextMenu key menu: Ctrl+Space (Ctrl up first)",
+      "key": "Ctrl+Space (Ctrl up first)",
+      "shape": null,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "history": {
+        "ok": true,
+        "rulers": [
+          1,
+          0,
+          1
+        ],
+        "closedListeners": 1
+      }
+    },
+    {
+      "kind": "race",
+      "name": "Delete with no pause after the right click",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "restored",
+      "name": "menu closed with Escape, then Delete",
+      "opened": true,
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 0,
+        "rectangles": 1,
+        "ruler": null,
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "dialog",
+      "name": "dialog open: Delete",
+      "key": "Delete",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": true,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": true,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "dialog",
+      "name": "dialog open: Backspace",
+      "key": "Backspace",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": true,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": true,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "dialog",
+      "name": "dialog open: Ctrl+Z",
+      "key": "Ctrl+Z",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": true,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": true,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "dialog",
+      "name": "dialog open: Ctrl+Shift+ArrowUp",
+      "key": "Ctrl+Shift+ArrowUp",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": true,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": true,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "dialog",
+      "name": "dialog open: Ctrl+Shift+ArrowDown",
+      "key": "Ctrl+Shift+ArrowDown",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": true,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": true,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "dialog",
+      "name": "dialog open: Ctrl+Space",
+      "key": "Ctrl+Space",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": true,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": true,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      }
+    },
+    {
+      "kind": "vote",
+      "name": "Shift+F10, ArrowDown, Enter: one vote",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 0
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 1
+      },
+      "sent": [
+        {
+          "t": 1796402776939,
+          "method": "POST",
+          "endpoint": "vote:add",
+          "target": "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
+          "subject": "synthetic-doctor",
+          "status": 204,
+          "ms": 0,
+          "vote": "abnormal",
+          "comment": "no"
+        }
+      ],
+      "expectedTarget": "aaaaaaaa-aaaa-4aaa-8aaa-000000000002"
+    },
+    {
+      "kind": "draft",
+      "name": "draft: Ctrl+Space (both release orders) and Ctrl+Enter held (Ctrl up, repeats) on Discard keep it; Space discards it",
+      "restored": true,
+      "saved": "",
+      "discardFocused": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 1,
+        "comment": "draft 82"
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 1,
+        "comment": "draft 82"
+      },
+      "afterEnter": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 1,
+        "comment": "draft 82"
+      },
+      "control": {
+        "comment": "",
+        "votes": 1
+      }
+    },
+    {
+      "kind": "enterRepeat",
+      "name": "vote item: Ctrl+Enter held (Ctrl up, repeats) does not vote; plain Enter votes once",
+      "restored": true,
+      "focused": "Normal",
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 1
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 0,
+        "votes": 1
+      },
+      "control": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "false",
+        "fullscreen": null,
+        "dwvListeners": 1,
+        "votes": 2,
+        "sent": [
+          {
+            "t": 1796402785979,
+            "method": "PATCH",
+            "endpoint": "vote:update",
+            "target": "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
+            "subject": "synthetic-doctor",
+            "status": 204,
+            "ms": 0,
+            "vote": "normal",
+            "comment": "no"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "focus",
+      "name": "focus mode: menu open, Delete, then Escape",
+      "restored": true,
+      "before": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "true",
+        "fullscreen": {
+          "viewer": true,
+          "menu": true
+        },
+        "dwvListeners": 0,
+        "votes": 2
+      },
+      "after": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": true,
+        "dialog": false,
+        "focusMode": "true",
+        "fullscreen": {
+          "viewer": true,
+          "menu": true
+        },
+        "dwvListeners": 0,
+        "votes": 2
+      },
+      "afterEscape": {
+        "rulers": 1,
+        "rectangles": 1,
+        "ruler": "128.21,127.79 188.15,152.77",
+        "rectangle": "28.31,82 68.27,102.82",
+        "barcode": 2,
+        "crosshair": false,
+        "menu": false,
+        "dialog": false,
+        "focusMode": "true",
+        "fullscreen": {
+          "viewer": true,
+          "menu": null
+        },
+        "dwvListeners": 1,
+        "votes": 2
+      }
+    },
+    {
+      "kind": "load",
+      "name": "first image arrives while the menu is open",
+      "openedBeforeImage": {
+        "menu": true,
+        "image": false
+      },
+      "events": [
+        {
+          "op": "add",
+          "tick": 866,
+          "t": 4571,
+          "menu": true
+        },
+        {
+          "op": "remove",
+          "tick": 866,
+          "t": 4571.0999999940395,
+          "menu": true
+        },
+        {
+          "op": "add",
+          "tick": 866,
+          "t": 4601.399999976158,
+          "menu": false
+        }
+      ],
+      "listenersNow": 1,
+      "menuNow": false
+    },
+    {
+      "kind": "lifecycle",
+      "name": "viewers / dwv window keydown listeners",
+      "life": {
+        "loaded": {
+          "route": "/patients/11111111-1111-4111-8111-111111111111/studies/44444444-4444-4444-8444-444444444444/series/55555555-5555-4555-8555-555555555555",
+          "viewers": 1,
+          "listeners": 1
+        },
+        "noViewer1": {
+          "route": "/no-viewer-82",
+          "viewers": 0,
+          "listeners": 0
+        },
+        "publicViewer": {
+          "route": "/dwv",
+          "viewers": 1,
+          "listeners": 0
+        },
+        "publicLoaded": {
+          "route": "/dwv",
+          "viewers": 1,
+          "listeners": 1
+        },
+        "publicCleaned": {
+          "route": "/dwv",
+          "viewers": 1,
+          "listeners": 0
+        },
+        "publicReloaded": {
+          "route": "/dwv",
+          "viewers": 1,
+          "listeners": 1
+        },
+        "publicCleanedAgain": {
+          "route": "/dwv",
+          "viewers": 1,
+          "listeners": 0
+        },
+        "noViewer2": {
+          "route": "/no-viewer-82",
+          "viewers": 0,
+          "listeners": 0
+        },
+        "privateAgain": {
+          "route": "/patients/11111111-1111-4111-8111-111111111111/studies/44444444-4444-4444-8444-444444444444/series/55555555-5555-4555-8555-555555555555",
+          "viewers": 1,
+          "listeners": 1
+        },
+        "noViewer3": {
+          "route": "/no-viewer-82",
+          "viewers": 0,
+          "listeners": 0
+        }
+      }
+    }
+  ],
+  "extra": {
+    "dialogClosedListeners": 1,
+    "fullscreenBeforeReload": false,
+    "loadDuringHold": {
+      "openedBeforeImage": {
+        "menu": true,
+        "image": false
+      },
+      "events": [
+        {
+          "op": "add",
+          "tick": 866,
+          "t": 4571,
+          "menu": true
+        },
+        {
+          "op": "remove",
+          "tick": 866,
+          "t": 4571.0999999940395,
+          "menu": true
+        },
+        {
+          "op": "add",
+          "tick": 866,
+          "t": 4601.399999976158,
+          "menu": false
+        }
+      ],
+      "listenersNow": 1,
+      "menuNow": false
+    },
+    "lifecycle": {
+      "loaded": {
+        "route": "/patients/11111111-1111-4111-8111-111111111111/studies/44444444-4444-4444-8444-444444444444/series/55555555-5555-4555-8555-555555555555",
+        "viewers": 1,
+        "listeners": 1
+      },
+      "noViewer1": {
+        "route": "/no-viewer-82",
+        "viewers": 0,
+        "listeners": 0
+      },
+      "publicViewer": {
+        "route": "/dwv",
+        "viewers": 1,
+        "listeners": 0
+      },
+      "publicLoaded": {
+        "route": "/dwv",
+        "viewers": 1,
+        "listeners": 1
+      },
+      "publicCleaned": {
+        "route": "/dwv",
+        "viewers": 1,
+        "listeners": 0
+      },
+      "publicReloaded": {
+        "route": "/dwv",
+        "viewers": 1,
+        "listeners": 1
+      },
+      "publicCleanedAgain": {
+        "route": "/dwv",
+        "viewers": 1,
+        "listeners": 0
+      },
+      "noViewer2": {
+        "route": "/no-viewer-82",
+        "viewers": 0,
+        "listeners": 0
+      },
+      "privateAgain": {
+        "route": "/patients/11111111-1111-4111-8111-111111111111/studies/44444444-4444-4444-8444-444444444444/series/55555555-5555-4555-8555-555555555555",
+        "viewers": 1,
+        "listeners": 1
+      },
+      "noViewer3": {
+        "route": "/no-viewer-82",
+        "viewers": 0,
+        "listeners": 0
+      }
+    }
+  },
+  "baseline": {
+    "rulers": 1,
+    "rectangles": 1,
+    "ruler": "128.21,127.79 188.15,152.77",
+    "rectangle": "28.31,82 68.27,102.82",
+    "barcode": 2,
+    "crosshair": false,
+    "menu": false,
+    "dialog": false,
+    "focusMode": "false",
+    "fullscreen": null,
+    "dwvListeners": 1,
+    "votes": 0
+  },
+  "console": [],
+  "votesTotal": [
+    {
+      "t": 1796402776939,
+      "method": "POST",
+      "endpoint": "vote:add",
+      "target": "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
+      "subject": "synthetic-doctor",
+      "status": 204,
+      "ms": 0,
+      "vote": "abnormal",
+      "comment": "no"
+    },
+    {
+      "t": 1796402785979,
+      "method": "PATCH",
+      "endpoint": "vote:update",
+      "target": "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
+      "subject": "synthetic-doctor",
+      "status": 204,
+      "ms": 0,
+      "vote": "normal",
+      "comment": "no"
+    }
+  ]
+}
