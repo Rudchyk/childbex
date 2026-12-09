@@ -58,3 +58,33 @@ files, and a 503 are not the production HTTP/2 partial-body failure.
 Repeated realistic cold/warm HTTP/2 validation, partial-body/connection fault
 injection and separate RUM/privacy audit remain open. No real patient data,
 URLs, tokens, or production changes are needed for the local smoke.
+
+## Token lifetime follow-up
+
+Owner measured the issued access-token lifetime in the authenticated application:
+300 seconds (290 seconds remaining at inspection). The private series header
+provider now asks the existing Keycloak refresh helper for 240 seconds of
+remaining validity before creating the DWV URL loader. Other API calls and
+uploads retain the 30-second default. No realm/client setting changes.
+
+This is a best-effort reserve for the measured deployment, not a guarantee for
+arbitrarily slow series, a shorter issued lifetime, or refresh failures. DWV
+still captures one header per series; an expired or rejected token must leave
+the load incomplete, not allow completion. The native loader is not patched.
+
+The smoke also exercises an opt-in synthetic expiry check on file requests:
+one real second represents ten token seconds, the initial token has 90
+simulated seconds remaining, and the slow 361-file load outlasts that initial
+token. A successful refresh issues a simulated 300-second token; all files
+must load. A rejected refresh leaves the old token to expire mid-load; at least
+one but not all files must fail and Complete review must stay disabled. This
+does not contact Keycloak or production, and does not simulate real SSO
+revocation or HTTP/2 transport. Keep the production acceptance gate open.
+
+Local verification (2026-12-09, Node 24.22.3, Chromium 158):
+361 unique requests in each scenario, max eight in flight, no pending
+requests after settlement. Cold and recovery: 361/361; injected 503:
+one failure and completion disabled. Accelerated expiry with refresh:
+361/361; refresh unavailable: 102 rejected files and completion disabled.
+GUI Jest: 1307/1307 (46 suites); lint (0 errors, 97 warnings),
+typecheck and production build passed.

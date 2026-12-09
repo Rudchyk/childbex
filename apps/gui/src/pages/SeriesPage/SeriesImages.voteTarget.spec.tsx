@@ -11,6 +11,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { PatientSeriesResponse, SeriesImage } from '@libs/schemas';
 import { SeriesImages } from './SeriesImages';
+import { keycloakAuthHeaders } from '../../modules/archiveUpload/httpTransport';
 import { resetVoteLocksForTests } from './review/useImageVote';
 
 /** One fake dwv App per viewer mount: its listeners, by event. */
@@ -186,7 +187,7 @@ jest.mock('../../auth/useAuth', () => ({
   useAuth: () => mockAuth,
 }));
 jest.mock('../../modules/archiveUpload/httpTransport', () => ({
-  keycloakAuthHeaders: async () => ({ authorization: 'Bearer t' }),
+  keycloakAuthHeaders: jest.fn(async () => ({ authorization: 'Bearer t' })),
 }));
 jest.mock('../../modules/notifications', () => ({
   useNotifications: () => ({
@@ -340,6 +341,8 @@ describe('Series review: the vote target is the image on screen (Issue #68)', ()
     render(<SeriesImages key={SERIES_A} data={data} />);
 
     await waitFor(() => expect(app().loadURLs).toHaveBeenCalledTimes(1));
+    expect(keycloakAuthHeaders).toHaveBeenCalledTimes(1);
+    expect(keycloakAuthHeaders).toHaveBeenCalledWith(240);
     expect(app().loadURLs).toHaveBeenCalledWith(
       data.images.map(({ id }) => fileOf(id)),
       {
