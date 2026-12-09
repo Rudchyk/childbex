@@ -38,6 +38,9 @@ interface SeriesImagesProps {
 
 type SeriesImage = PatientSeriesResponse['images'][number];
 
+// Bound protected DICOM transfers: large series intermittently failed over HTTP/2 (#83).
+const DICOM_URL_BATCH_SIZE = 8;
+
 /** Expanded side panel widths (side by side). */
 export const REVIEW_PANEL_WIDTH = 300;
 export const SLICE_PANEL_WIDTH = 270;
@@ -487,6 +490,7 @@ export const SeriesImages: FC<SeriesImagesProps> = ({ data }) => {
               <DicomViewer
                 list={sources}
                 getRequestHeaders={keycloakAuthHeaders}
+                urlBatchSize={DICOM_URL_BATCH_SIZE}
                 onCurrentItemChange={onCurrentItemChange}
                 onLoadResult={setLoadResult}
                 leadingPanel={reviewPanel}
