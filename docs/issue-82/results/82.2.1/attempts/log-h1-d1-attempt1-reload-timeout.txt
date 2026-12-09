@@ -1,0 +1,56 @@
+control Delete (ruler selected) {}
+control Backspace (ruler selected) {}
+control Delete (rectangle selected) {}
+control Backspace (rectangle selected) {"rulers":"2→1"}
+control Ctrl+Z {"rulers":"1→2"}
+control Ctrl+Y {"rulers":"1→2"}
+control Ctrl+Shift+ArrowUp {"barcode":"2→3"}
+control Ctrl+Shift+ArrowDown {"barcode":"2→1"}
+control Ctrl+Space {"crosshair":"false→true"}
+control Ctrl+Space (Ctrl up first) {"crosshair":"false→true"}
+isolation mouse menu: Delete (ruler selected) {}
+isolation mouse menu: Backspace (ruler selected) {}
+isolation mouse menu: Delete (rectangle selected) {}
+isolation mouse menu: Backspace (rectangle selected) {}
+isolation mouse menu: Ctrl+Z {}
+isolation mouse menu: Ctrl+Y {}
+isolation mouse menu: Ctrl+Shift+ArrowUp {}
+isolation mouse menu: Ctrl+Shift+ArrowDown {}
+isolation mouse menu: Ctrl+Space {}
+isolation mouse menu: Ctrl+Space (Ctrl up first) {}
+isolation Shift+F10 menu: Delete (ruler selected) {}
+isolation Shift+F10 menu: Backspace (ruler selected) {}
+isolation Shift+F10 menu: Ctrl+Z {}
+isolation Shift+F10 menu: Ctrl+Y {}
+isolation Shift+F10 menu: Ctrl+Shift+ArrowUp {}
+isolation Shift+F10 menu: Ctrl+Shift+ArrowDown {}
+isolation Shift+F10 menu: Ctrl+Space {}
+isolation Shift+F10 menu: Ctrl+Space (Ctrl up first) {}
+isolation ContextMenu key menu: Delete (ruler selected) {}
+isolation ContextMenu key menu: Backspace (ruler selected) {}
+isolation ContextMenu key menu: Ctrl+Z {}
+isolation ContextMenu key menu: Ctrl+Y {}
+isolation ContextMenu key menu: Ctrl+Shift+ArrowUp {}
+isolation ContextMenu key menu: Ctrl+Shift+ArrowDown {}
+isolation ContextMenu key menu: Ctrl+Space {}
+isolation ContextMenu key menu: Ctrl+Space (Ctrl up first) {}
+race Delete with no pause after the right click {"menu":"false→true","dwvListeners":"1→0"}
+restored menu closed with Escape, then Delete {"rulers":"2→1"}
+dialog dialog open: Delete {}
+dialog dialog open: Backspace {}
+dialog dialog open: Ctrl+Z {}
+dialog dialog open: Ctrl+Shift+ArrowUp {}
+dialog dialog open: Ctrl+Shift+ArrowDown {}
+dialog dialog open: Ctrl+Space {}
+vote Shift+F10, ArrowDown, Enter: one vote {"menu":"true→false","dwvListeners":"0→1","votes":"0→1"}
+draft draft: Ctrl+Space on Discard keeps it (both release orders); Space discards it {}
+focus focus mode: menu open, Delete, then Escape {}
+file:///c:/playground/childbex-claude/docs/issue-80/verify/cdp.mjs:88
+    throw new Error(`timeout: ${expression}`);
+          ^
+
+Error: timeout: !!document.querySelector('[data-testid="dicom-viewport"]')
+    at Object.waitFor (file:///c:/playground/childbex-claude/docs/issue-80/verify/cdp.mjs:88:11)
+    at async file:///c:/playground/childbex-claude/docs/issue-82/verify/accept.mjs:404:3
+
+Node.js v24.20.0

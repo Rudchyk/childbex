@@ -1,0 +1,4678 @@
+{
+ "summary": {
+  "runs": 55,
+  "recorded": 4,
+  "checks": 923,
+  "passed": 872,
+  "failed": 51,
+  "xfail": 0
+ },
+ "checks": [
+  {
+   "run": "patient@1",
+   "name": "run recorded",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "no driver error",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: loaded",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: draw-ruler",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: draw-rectangle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: dialog-ruler",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: copy-ruler",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: dialog-rectangle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: copy-rectangle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: note-label",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: note-copy",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: anchor-edit",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: undo",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: redo",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: zoom",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: pan",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: fit",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: actual-pixels",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: slice-change",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: slice-draw",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: slice-back",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: focus-mode",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: focus-dialog",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: dialog-keys",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: resize",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: resize-back",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: focus-exit",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: delete",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: delete-undo",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: delete-redo",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: fixed-geometry",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "step recorded: end",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "toolbar: verified calibration",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "draw-ruler: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "draw-ruler: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "draw-ruler: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "draw-ruler: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "draw-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "draw-rectangle: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "draw-rectangle: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "draw-rectangle: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "draw-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "draw-rectangle: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "draw-rectangle: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-keys: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-keys: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-keys: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-keys: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-keys: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-keys: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-keys: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "anchor-edit: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "anchor-edit: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "anchor-edit: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "anchor-edit: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "anchor-edit: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "anchor-edit: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "anchor-edit: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "undo: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "undo: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "undo: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "undo: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "undo: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "undo: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "undo: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "redo: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "redo: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "redo: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "redo: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "redo: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "redo: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "redo: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "zoom: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "zoom: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "zoom: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "zoom: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "zoom: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "zoom: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "zoom: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "pan: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "pan: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "pan: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "pan: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "pan: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "pan: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "pan: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fit: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fit: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fit: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fit: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fit: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fit: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fit: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "actual-pixels: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "actual-pixels: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "actual-pixels: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "actual-pixels: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "actual-pixels: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "actual-pixels: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "actual-pixels: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize-back: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize-back: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize-back: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize-back: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize-back: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize-back: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize-back: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-change: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-change: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-change: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-change: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-change: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-change: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-change: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110933.27 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-back: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-back: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-back: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-back: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-back: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-back: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-back: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-mode: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-mode: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-mode: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-mode: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-mode: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-mode: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-mode: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-exit: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-exit: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-exit: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-exit: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-exit: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-exit: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-exit: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-undo: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-undo: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-undo: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-undo: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-undo: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110906.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-undo: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-undo: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-redo: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-redo: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-redo: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-redo: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fixed-geometry: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fixed-geometry: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fixed-geometry: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fixed-geometry: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fixed-geometry: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110945.36 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fixed-geometry: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fixed-geometry: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fixed-geometry: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "end: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110904.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "end: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "end: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "end: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "end: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110945.36 present",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "end: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "end: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "end: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "drawings checked (non-vacuous)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: dialog open",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-ruler: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: dialog open",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-rectangle: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: dialog open",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: dialog open",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-dialog (real fullscreen): inside the fullscreen element",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: dialog open",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-draw: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "copy-ruler: Copy = oracle value — calibration. limitation",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "copy-ruler: no note copied",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "copy-rectangle: Copy = oracle value — calibration. limitation",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "copy-rectangle: no note copied",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-copy: Copy = oracle value — calibration. limitation",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-copy: no note copied",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: note on its own line",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "note-label: dialog explains notes",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "paint history recorded (non-vacuous)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "every visible paint is the policy’s",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "label recorder: no error",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "every visible label paint = oracle of its geometry (numeric)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "visible committed label paints checked (non-vacuous)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "every layer shows only the policy’s text when first shown",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "the oracle value was painted visibly",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "drawn on an expected instance",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "still that instance at the end",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-change: another instance shown",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-change: first slice’s drawings hidden",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-back: the first instance again",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "slice-back: its drawings shown",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "anchor-edit: the geometry changed",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "undo: back to the drawn geometry",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "redo: the edited geometry again",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "zoom: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "pan: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "fit: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "actual-pixels: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-mode (real fullscreen): focus mode, fullscreen granted by the browser",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-exit (real fullscreen): focus mode and fullscreen left",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize: the window really changed size",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "resize-back: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "focus-exit: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-keys: Delete, Backspace, Ctrl+Z, Ctrl+arrows change no drawing (#70/#76)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-keys: the slice did not change",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-keys: control: Ctrl+Shift+arrow changes the slice with the dialog closed, and back (#82)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-keys: Ctrl+Shift+ArrowUp/Down keep the slice with the dialog open (#82)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "dialog-keys: the dialog stayed open",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete: the Rectangle is removed",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete: no paint of its label afterwards (no orphan)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-undo: the Rectangle is back",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-undo: same geometry and text",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "delete-redo: removed again",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "headed: real device pixel ratio 1",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "no browser prompt (#77)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "every draw layer guarded at the end",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "public viewer: no API request",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "no other host than the app’s sign-in and fonts (both blocked)",
+   "ok": true
+  },
+  {
+   "run": "patient@1",
+   "name": "no page exception (but the sign-in check, blocked here)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "run recorded",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "no driver error",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: loaded",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: draw-ruler",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: draw-rectangle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: dialog-ruler",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: copy-ruler",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: dialog-rectangle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: copy-rectangle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: note-label",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: note-copy",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: anchor-edit",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: undo",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: redo",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: zoom",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: pan",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: fit",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: actual-pixels",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: slice-change",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: slice-draw",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: slice-back",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: focus-mode",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: focus-dialog",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: dialog-keys",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: resize",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: resize-back",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: focus-exit",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: delete",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: delete-undo",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: delete-redo",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: fixed-geometry",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "step recorded: end",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "toolbar: verified calibration",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "draw-ruler: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "draw-ruler: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "draw-ruler: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "draw-ruler: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "draw-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "draw-rectangle: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "draw-rectangle: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "draw-rectangle: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "draw-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "draw-rectangle: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "draw-rectangle: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-keys: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-keys: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-keys: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-keys: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-keys: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-keys: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-keys: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "anchor-edit: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "anchor-edit: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "anchor-edit: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "anchor-edit: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "anchor-edit: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "anchor-edit: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "anchor-edit: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "undo: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "undo: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "undo: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "undo: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "undo: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "undo: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "undo: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "redo: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "redo: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "redo: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "redo: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "redo: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "redo: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "redo: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "zoom: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "zoom: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "zoom: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "zoom: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "zoom: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "zoom: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "zoom: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "pan: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "pan: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "pan: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "pan: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "pan: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "pan: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "pan: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fit: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fit: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fit: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fit: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fit: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fit: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fit: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "actual-pixels: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "actual-pixels: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "actual-pixels: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "actual-pixels: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "actual-pixels: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "actual-pixels: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "actual-pixels: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize-back: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize-back: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize-back: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize-back: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize-back: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize-back: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize-back: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-change: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-change: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-change: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-change: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-change: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-change: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-change: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111020.27 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-back: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-back: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-back: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-back: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-back: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-back: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-back: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-mode: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-mode: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-mode: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-mode: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-mode: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-mode: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-mode: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-exit: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-exit: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-exit: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-exit: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-exit: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-exit: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-exit: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-undo: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-undo: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-undo: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-undo: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-undo: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204110953.18 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-undo: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-undo: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-redo: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-redo: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-redo: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-redo: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fixed-geometry: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fixed-geometry: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fixed-geometry: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fixed-geometry: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fixed-geometry: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111032.36 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fixed-geometry: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fixed-geometry: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fixed-geometry: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "end: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204110952.9 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "end: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "end: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "end: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "end: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111032.36 present",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "end: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "end: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "end: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "drawings checked (non-vacuous)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: dialog open",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-ruler: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: dialog open",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-rectangle: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: dialog open",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: dialog open",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-dialog (real fullscreen): inside the fullscreen element",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: dialog open",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-draw: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "copy-ruler: Copy = oracle value — calibration. limitation",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "copy-ruler: no note copied",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "copy-rectangle: Copy = oracle value — calibration. limitation",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "copy-rectangle: no note copied",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-copy: Copy = oracle value — calibration. limitation",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-copy: no note copied",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: note on its own line",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "note-label: dialog explains notes",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "paint history recorded (non-vacuous)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "every visible paint is the policy’s",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "label recorder: no error",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "every visible label paint = oracle of its geometry (numeric)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "visible committed label paints checked (non-vacuous)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "every layer shows only the policy’s text when first shown",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "the oracle value was painted visibly",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "drawn on an expected instance",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "still that instance at the end",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-change: another instance shown",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-change: first slice’s drawings hidden",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-back: the first instance again",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "slice-back: its drawings shown",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "anchor-edit: the geometry changed",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "undo: back to the drawn geometry",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "redo: the edited geometry again",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "zoom: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "pan: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "fit: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "actual-pixels: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-mode (real fullscreen): focus mode, fullscreen granted by the browser",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-exit (real fullscreen): focus mode and fullscreen left",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize: the window really changed size",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "resize-back: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "focus-exit: same drawing and text",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-keys: Delete, Backspace, Ctrl+Z, Ctrl+arrows change no drawing (#70/#76)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-keys: the slice did not change",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-keys: control: Ctrl+Shift+arrow changes the slice with the dialog closed, and back (#82)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-keys: Ctrl+Shift+ArrowUp/Down keep the slice with the dialog open (#82)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "dialog-keys: the dialog stayed open",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete: the Rectangle is removed",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete: no paint of its label afterwards (no orphan)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-undo: the Rectangle is back",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-undo: same geometry and text",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "delete-redo: removed again",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "headed: real device pixel ratio 2",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "no browser prompt (#77)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "every draw layer guarded at the end",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "public viewer: no API request",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "no other host than the app’s sign-in and fonts (both blocked)",
+   "ok": true
+  },
+  {
+   "run": "patient@2",
+   "name": "no page exception (but the sign-in check, blocked here)",
+   "ok": true
+  },
+  {
+   "run": "detector@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "detectorPsEqual@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "geometry@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "fiducial@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "mrPatient@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "unknownSopClass@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "noSopClass@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "noModality@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "scPlane@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "ctLocalizer@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "ctNoImageType@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "geometryNoDescription@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "descriptionNoType@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "tinyPatient@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "mixedTiny@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "guardFailure@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "scannedFilm@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "scannedMedia@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "pixels@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "aspectOnly@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "projectionStack@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "projectionPsOnly@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "noPlanePs@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "contradictory@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "unknownCalibrationType@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "psZero@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "psNegative@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "psInfinity@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "psNaN@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "psUnit@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "psOne@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "psThree@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "multiframe@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "mixed@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "mixedReversed@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "mixedFirstOdd@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "mixedPresence@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "dupInstance@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "dupInstanceMixed@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "noInstance@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "subset@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "successive@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "run recorded",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "no driver error",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: loaded",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: draw-ruler",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: draw-rectangle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: dialog-ruler",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: copy-ruler",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: dialog-rectangle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: copy-rectangle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: pending",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: focus-mode",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: focus-dialog",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: vote",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: slice-change",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: slice-back",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "step recorded: end",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "toolbar: verified calibration",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "draw-ruler: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111040.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "draw-ruler: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "draw-ruler: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "draw-ruler: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "draw-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111040.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "draw-rectangle: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "draw-rectangle: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "draw-rectangle: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "draw-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111042.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "draw-rectangle: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "draw-rectangle: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111040.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111042.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111040.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111042.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-change: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111040.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-change: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-change: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-change: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-change: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111042.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-change: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-change: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-back: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111040.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-back: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-back: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-back: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-back: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111042.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-back: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-back: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-mode: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111040.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-mode: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-mode: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-mode: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-mode: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111042.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-mode: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-mode: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111040.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111042.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "end: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111040.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "end: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "end: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "end: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "end: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111042.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "end: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "end: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "drawings checked (non-vacuous)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: dialog open",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-ruler: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: dialog open",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "dialog-rectangle: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: dialog open",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-dialog (real fullscreen): inside the fullscreen element",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "copy-ruler: Copy = oracle value — calibration. limitation",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "copy-ruler: no note copied",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "copy-rectangle: Copy = oracle value — calibration. limitation",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "copy-rectangle: no note copied",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "paint history recorded (non-vacuous)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "every visible paint is the policy’s",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "label recorder: no error",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "every visible label paint = oracle of its geometry (numeric)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "visible committed label paints checked (non-vacuous)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "pending: every requested file completed (XHR loadend)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "pending: no calibration claimed before every file completed",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "pending: verified only once every file completed",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "pending: no measurement value painted before every file completed",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "pending: a real in-flight window (first file done ≥ 500 ms before the last)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "pending: toolbar observed during that window, no calibration in it",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "pending: never unavailable on the way to verified",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "pending: verified at the end",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "every layer shows only the policy’s text when first shown",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "the oracle value was painted visibly",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "drawn on an expected instance",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "still that instance at the end",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-change: another instance shown",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-change: first slice’s drawings hidden",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-back: the first instance again",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "slice-back: its drawings shown",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "focus-mode (real fullscreen): focus mode, fullscreen granted by the browser",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "headed: real device pixel ratio 1",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "no browser prompt (#77)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "every draw layer guarded at the end",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "private viewer: only Series, file and vote requests",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "private viewer: every image requested once",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "private viewer: votes only from the vote step",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "vote saved with its precondition (#70/#76)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "no other host than the app’s sign-in and fonts (both blocked)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@1",
+   "name": "no page exception (but the sign-in check, blocked here)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "run recorded",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "no driver error",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: loaded",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: draw-ruler",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: draw-rectangle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: dialog-ruler",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: copy-ruler",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: dialog-rectangle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: copy-rectangle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: pending",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: focus-mode",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: focus-dialog",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: vote",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: slice-change",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: slice-back",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "step recorded: end",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "toolbar: verified calibration",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "draw-ruler: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111102.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "draw-ruler: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "draw-ruler: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "draw-ruler: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "draw-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111102.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "draw-rectangle: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "draw-rectangle: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "draw-rectangle: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "draw-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111103.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "draw-rectangle: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "draw-rectangle: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111102.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111103.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111102.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111103.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-change: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111102.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-change: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-change: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-change: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-change: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111103.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-change: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-change: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-back: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111102.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-back: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-back: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-back: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-back: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111103.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-back: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-back: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-mode: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111102.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-mode: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-mode: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-mode: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-mode: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111103.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-mode: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-mode: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111102.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111103.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "end: drawing 1.2.826.0.1.3680043.9.7278.1.841149799107105110.20261204111102.9 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "end: ruler canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "end: ruler other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "end: ruler end ticks hidden (#68)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "end: drawing 1.2.826.0.1.3680043.9.7278.1.84114979910710511.20261204111103.18 present",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "end: rectangle canvas = oracle",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "end: rectangle other lines are notes",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "drawings checked (non-vacuous)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: dialog open",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-ruler: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: dialog open",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "dialog-rectangle: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: dialog open",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: dialog visible (not covered)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: dialog value = oracle (numeric)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: dialog value = canvas",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: dialog label = canvas",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: dialog basis",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog: no unavailable notice",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-dialog (real fullscreen): inside the fullscreen element",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "copy-ruler: Copy = oracle value — calibration. limitation",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "copy-ruler: no note copied",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "copy-rectangle: Copy = oracle value — calibration. limitation",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "copy-rectangle: no note copied",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "paint history recorded (non-vacuous)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "every visible paint is the policy’s",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "label recorder: no error",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "every visible label paint = oracle of its geometry (numeric)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "visible committed label paints checked (non-vacuous)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "pending: every requested file completed (XHR loadend)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "pending: no calibration claimed before every file completed",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "pending: verified only once every file completed",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "pending: no measurement value painted before every file completed",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "pending: a real in-flight window (first file done ≥ 500 ms before the last)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "pending: toolbar observed during that window, no calibration in it",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "pending: never unavailable on the way to verified",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "pending: verified at the end",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "every layer shows only the policy’s text when first shown",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "the oracle value was painted visibly",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "drawn on an expected instance",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "still that instance at the end",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-change: another instance shown",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-change: first slice’s drawings hidden",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-back: the first instance again",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "slice-back: its drawings shown",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "focus-mode (real fullscreen): focus mode, fullscreen granted by the browser",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "headed: real device pixel ratio 2",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "no browser prompt (#77)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "every draw layer guarded at the end",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "private viewer: only Series, file and vote requests",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "private viewer: every image requested once",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "private viewer: votes only from the vote step",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "vote saved with its precondition (#70/#76)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "no other host than the app’s sign-in and fonts (both blocked)",
+   "ok": true
+  },
+  {
+   "run": "privatePatient@2",
+   "name": "no page exception (but the sign-in check, blocked here)",
+   "ok": true
+  },
+  {
+   "run": "privateDrawPending@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "privateFailedFile@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "privateMixed@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "privateMixedPresence@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "ctImageTypeBogus1@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "ctImageTypeBogus2@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "mrImageTypeBogus1@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "ctDerivedSecondary@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "petPatient@1",
+   "name": "run recorded",
+   "ok": false,
+   "detail": "missing from results"
+  },
+  {
+   "run": "patient",
+   "name": "fixed-geometry: drawn on the requested image pixels (±1 px) at every DPR",
+   "ok": true
+  },
+  {
+   "run": "patient",
+   "name": "fixed-geometry: same image geometry at every DPR (±0.05 px)",
+   "ok": true
+  },
+  {
+   "run": "patient",
+   "name": "fixed-geometry: same value at every DPR",
+   "ok": true
+  },
+  {
+   "run": "manifest",
+   "name": "no run outside the manifest",
+   "ok": true
+  }
+ ]
+}

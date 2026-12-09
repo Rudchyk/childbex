@@ -453,17 +453,38 @@ for (const run of RUNS) {
       // Phase 80.3 (#70/#76 keyboard): with the dialog open, dwv's window
       // shortcuts are off: Delete, Backspace, Ctrl+Z and Ctrl+Up/Down change
       // neither the drawings nor the slice. The dialog stays open.
+      // Issue #82 (Phase 82.2): dwv changes slice on Ctrl+Shift+Up/Down (not
+      // Ctrl alone, as pressed up to Phase 80.3), so those are the keys here,
+      // after a positive control with the dialog closed (the slice changes,
+      // then back). The barcode is recorded after each arrow key.
       await phase('dialog-keys');
+      const control = { start: await ev('__v.barcode()') };
+      let [away, back] = [['ArrowUp', 38], ['ArrowDown', 40]];
+      await b.key(away[0], away[0], away[1], 2 | 8);
+      await sleep(600);
+      if ((await ev('__v.barcode()')) === control.start) {
+        [away, back] = [back, away];
+        await b.key(away[0], away[0], away[1], 2 | 8);
+        await sleep(600);
+      }
+      control.moved = await ev('__v.barcode()');
+      await b.key(back[0], back[0], back[1], 2 | 8);
+      await sleep(600);
+      control.returned = await ev('__v.barcode()');
       await openDialog('ruler', rulerId, 'dialog-keys-open');
       const before = { barcode: await ev('__v.barcode()'), rulers: await ev(`__v.groups('ruler').length`), rects: await ev(`__v.groups('rectangle').length`) };
       await b.key('Delete', 'Delete', 46);
       await b.key('Backspace', 'Backspace', 8);
       await b.key('z', 'KeyZ', 90, 2);
-      await b.key('ArrowUp', 'ArrowUp', 38, 2);
-      await b.key('ArrowDown', 'ArrowDown', 40, 2);
+      const arrows = {};
+      for (const [name, code] of [away, back]) {
+        await b.key(name, name, code, 2 | 8);
+        await sleep(400);
+        arrows[`Ctrl+Shift+${name}`] = await ev('__v.barcode()');
+      }
       await sleep(400);
       const after = { barcode: await ev('__v.barcode()'), rulers: await ev(`__v.groups('ruler').length`), rects: await ev(`__v.groups('rectangle').length`) };
-      rec.steps['dialog-keys'] = { before, after, dialogOpen: !!(await ev('__v.dialog()')) };
+      rec.steps['dialog-keys'] = { before, after, control, arrows, dialogOpen: !!(await ev('__v.dialog()')) };
       await step('dialog-keys', both);
       await escape();
     }

@@ -1,0 +1,1259 @@
+{
+  "summary": {
+    "pass": 206,
+    "fail": 0,
+    "notRun": 0,
+    "na": 2,
+    "total": 208
+  },
+  "rows": [
+    {
+      "run": "DPR 1 headless",
+      "case": "Delete (ruler selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Delete (rectangle selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Backspace (rectangle selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Ctrl+Z",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Ctrl+Y",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Ctrl+Space",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "mouse menu: Delete (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "mouse menu: Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "mouse menu: Delete (rectangle selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "mouse menu: Backspace (rectangle selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "mouse menu: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "mouse menu: Ctrl+Y",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "mouse menu: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "mouse menu: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "mouse menu: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "mouse menu: Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Shift+F10 menu: Delete (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Shift+F10 menu: Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Shift+F10 menu: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Shift+F10 menu: Ctrl+Y",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Shift+F10 menu: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Shift+F10 menu: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Shift+F10 menu: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Shift+F10 menu: Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "ContextMenu key menu: Delete (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "ContextMenu key menu: Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "ContextMenu key menu: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "ContextMenu key menu: Ctrl+Y",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "ContextMenu key menu: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "ContextMenu key menu: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "ContextMenu key menu: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "ContextMenu key menu: Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Delete with no pause after the right click",
+      "result": "PASS",
+      "why": "the Ruler kept; menu open"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "menu closed with Escape, then Delete",
+      "result": "PASS",
+      "why": "Delete acts again after the menu closed"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "dialog open: Delete",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "dialog open: Backspace",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "dialog open: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "dialog open: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "dialog open: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "dialog open: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "Shift+F10, ArrowDown, Enter: one vote",
+      "result": "PASS",
+      "why": "one vote:add on the slice on screen (0002)"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "draft: Ctrl+Space (both release orders) and Ctrl+Enter held (Ctrl up, repeats) on Discard keep it; Space discards it",
+      "result": "PASS",
+      "why": "draft kept on Ctrl+Space (both orders); plain Space discarded it; no vote"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "vote item: Ctrl+Enter held (Ctrl up, repeats) does not vote; plain Enter votes once",
+      "result": "PASS",
+      "why": "no vote while held (Normal); plain Enter: one vote:update"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "focus mode: menu open, Delete, then Escape",
+      "result": "PASS",
+      "why": "isolated in focus mode; Escape closed the menu only"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "real fullscreen (focus mode)",
+      "result": "N/A",
+      "why": "headless (fullscreenElement null)"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "first image arrives while the menu is open",
+      "result": "PASS",
+      "why": "dwv on, then off in the same task (tick 914); now: menu false, listeners 1"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "viewers / dwv window keydown listeners",
+      "result": "PASS",
+      "why": "loaded 1/1; noViewer1 0/0; publicViewer 1/0; publicLoaded 1/1; publicCleaned 1/0; publicReloaded 1/1; publicCleanedAgain 1/0; noViewer2 0/0; privateAgain 1/1; noViewer3 0/0"
+    },
+    {
+      "run": "DPR 1 headless",
+      "case": "dialog closed: dwv listener back",
+      "result": "PASS",
+      "why": "listeners 1"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Delete (ruler selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Delete (rectangle selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Backspace (rectangle selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Ctrl+Z",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Ctrl+Y",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Ctrl+Space",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "mouse menu: Delete (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "mouse menu: Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "mouse menu: Delete (rectangle selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "mouse menu: Backspace (rectangle selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "mouse menu: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "mouse menu: Ctrl+Y",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "mouse menu: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "mouse menu: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "mouse menu: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "mouse menu: Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Shift+F10 menu: Delete (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Shift+F10 menu: Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Shift+F10 menu: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Shift+F10 menu: Ctrl+Y",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Shift+F10 menu: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Shift+F10 menu: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Shift+F10 menu: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Shift+F10 menu: Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "ContextMenu key menu: Delete (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "ContextMenu key menu: Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "ContextMenu key menu: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "ContextMenu key menu: Ctrl+Y",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "ContextMenu key menu: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "ContextMenu key menu: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "ContextMenu key menu: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "ContextMenu key menu: Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Delete with no pause after the right click",
+      "result": "PASS",
+      "why": "the Ruler kept; menu open"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "menu closed with Escape, then Delete",
+      "result": "PASS",
+      "why": "Delete acts again after the menu closed"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "dialog open: Delete",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "dialog open: Backspace",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "dialog open: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "dialog open: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "dialog open: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "dialog open: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "Shift+F10, ArrowDown, Enter: one vote",
+      "result": "PASS",
+      "why": "one vote:add on the slice on screen (0002)"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "draft: Ctrl+Space (both release orders) and Ctrl+Enter held (Ctrl up, repeats) on Discard keep it; Space discards it",
+      "result": "PASS",
+      "why": "draft kept on Ctrl+Space (both orders); plain Space discarded it; no vote"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "vote item: Ctrl+Enter held (Ctrl up, repeats) does not vote; plain Enter votes once",
+      "result": "PASS",
+      "why": "no vote while held (Normal); plain Enter: one vote:update"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "focus mode: menu open, Delete, then Escape",
+      "result": "PASS",
+      "why": "isolated in focus mode; Escape closed the menu only"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "real fullscreen (focus mode)",
+      "result": "N/A",
+      "why": "headless (fullscreenElement null)"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "first image arrives while the menu is open",
+      "result": "PASS",
+      "why": "dwv on, then off in the same task (tick 898); now: menu false, listeners 1"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "viewers / dwv window keydown listeners",
+      "result": "PASS",
+      "why": "loaded 1/1; noViewer1 0/0; publicViewer 1/0; publicLoaded 1/1; publicCleaned 1/0; publicReloaded 1/1; publicCleanedAgain 1/0; noViewer2 0/0; privateAgain 1/1; noViewer3 0/0"
+    },
+    {
+      "run": "DPR 2 headless",
+      "case": "dialog closed: dwv listener back",
+      "result": "PASS",
+      "why": "listeners 1"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Delete (ruler selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Delete (rectangle selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Backspace (rectangle selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Ctrl+Z",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Ctrl+Y",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Ctrl+Space",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "mouse menu: Delete (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "mouse menu: Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "mouse menu: Delete (rectangle selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "mouse menu: Backspace (rectangle selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "mouse menu: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "mouse menu: Ctrl+Y",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "mouse menu: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "mouse menu: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "mouse menu: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "mouse menu: Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Shift+F10 menu: Delete (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Shift+F10 menu: Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Shift+F10 menu: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Shift+F10 menu: Ctrl+Y",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Shift+F10 menu: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Shift+F10 menu: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Shift+F10 menu: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Shift+F10 menu: Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "ContextMenu key menu: Delete (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "ContextMenu key menu: Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "ContextMenu key menu: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "ContextMenu key menu: Ctrl+Y",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "ContextMenu key menu: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "ContextMenu key menu: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "ContextMenu key menu: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "ContextMenu key menu: Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Delete with no pause after the right click",
+      "result": "PASS",
+      "why": "the Ruler kept; menu open"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "menu closed with Escape, then Delete",
+      "result": "PASS",
+      "why": "Delete acts again after the menu closed"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "dialog open: Delete",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "dialog open: Backspace",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "dialog open: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "dialog open: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "dialog open: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "dialog open: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "Shift+F10, ArrowDown, Enter: one vote",
+      "result": "PASS",
+      "why": "one vote:add on the slice on screen (0002)"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "draft: Ctrl+Space (both release orders) and Ctrl+Enter held (Ctrl up, repeats) on Discard keep it; Space discards it",
+      "result": "PASS",
+      "why": "draft kept on Ctrl+Space (both orders); plain Space discarded it; no vote"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "vote item: Ctrl+Enter held (Ctrl up, repeats) does not vote; plain Enter votes once",
+      "result": "PASS",
+      "why": "no vote while held (Normal); plain Enter: one vote:update"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "focus mode: menu open, Delete, then Escape",
+      "result": "PASS",
+      "why": "isolated in focus mode; Escape closed the menu only"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "real fullscreen (focus mode)",
+      "result": "PASS",
+      "why": "{\"withMenu\":{\"viewer\":true,\"menu\":true},\"afterEscape\":{\"viewer\":true,\"menu\":null}}"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "first image arrives while the menu is open",
+      "result": "PASS",
+      "why": "dwv on, then off in the same task (tick 866); now: menu false, listeners 1"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "viewers / dwv window keydown listeners",
+      "result": "PASS",
+      "why": "loaded 1/1; noViewer1 0/0; publicViewer 1/0; publicLoaded 1/1; publicCleaned 1/0; publicReloaded 1/1; publicCleanedAgain 1/0; noViewer2 0/0; privateAgain 1/1; noViewer3 0/0"
+    },
+    {
+      "run": "DPR 1 headed",
+      "case": "dialog closed: dwv listener back",
+      "result": "PASS",
+      "why": "listeners 1"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Delete (ruler selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Delete (rectangle selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Backspace (rectangle selected)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Ctrl+Z",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Ctrl+Y",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Ctrl+Space",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "the shortcut acts with nothing open"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "mouse menu: Delete (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "mouse menu: Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "mouse menu: Delete (rectangle selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "mouse menu: Backspace (rectangle selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "mouse menu: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "mouse menu: Ctrl+Y",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "mouse menu: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "mouse menu: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "mouse menu: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "mouse menu: Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Shift+F10 menu: Delete (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Shift+F10 menu: Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Shift+F10 menu: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Shift+F10 menu: Ctrl+Y",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Shift+F10 menu: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Shift+F10 menu: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Shift+F10 menu: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Shift+F10 menu: Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "ContextMenu key menu: Delete (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "ContextMenu key menu: Backspace (ruler selected)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "ContextMenu key menu: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "ContextMenu key menu: Ctrl+Y",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "ContextMenu key menu: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "ContextMenu key menu: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "ContextMenu key menu: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "ContextMenu key menu: Ctrl+Space (Ctrl up first)",
+      "result": "PASS",
+      "why": "unchanged; history intact; no vote; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Delete with no pause after the right click",
+      "result": "PASS",
+      "why": "the Ruler kept; menu open"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "menu closed with Escape, then Delete",
+      "result": "PASS",
+      "why": "Delete acts again after the menu closed"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "dialog open: Delete",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "dialog open: Backspace",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "dialog open: Ctrl+Z",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "dialog open: Ctrl+Shift+ArrowUp",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "dialog open: Ctrl+Shift+ArrowDown",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "dialog open: Ctrl+Space",
+      "result": "PASS",
+      "why": "unchanged; dwv listener off"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "Shift+F10, ArrowDown, Enter: one vote",
+      "result": "PASS",
+      "why": "one vote:add on the slice on screen (0002)"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "draft: Ctrl+Space (both release orders) and Ctrl+Enter held (Ctrl up, repeats) on Discard keep it; Space discards it",
+      "result": "PASS",
+      "why": "draft kept on Ctrl+Space (both orders); plain Space discarded it; no vote"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "vote item: Ctrl+Enter held (Ctrl up, repeats) does not vote; plain Enter votes once",
+      "result": "PASS",
+      "why": "no vote while held (Normal); plain Enter: one vote:update"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "focus mode: menu open, Delete, then Escape",
+      "result": "PASS",
+      "why": "isolated in focus mode; Escape closed the menu only"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "real fullscreen (focus mode)",
+      "result": "PASS",
+      "why": "{\"withMenu\":{\"viewer\":true,\"menu\":true},\"afterEscape\":{\"viewer\":true,\"menu\":null}}"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "first image arrives while the menu is open",
+      "result": "PASS",
+      "why": "dwv on, then off in the same task (tick 937); now: menu false, listeners 1"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "viewers / dwv window keydown listeners",
+      "result": "PASS",
+      "why": "loaded 1/1; noViewer1 0/0; publicViewer 1/0; publicLoaded 1/1; publicCleaned 1/0; publicReloaded 1/1; publicCleanedAgain 1/0; noViewer2 0/0; privateAgain 1/1; noViewer3 0/0"
+    },
+    {
+      "run": "DPR 2 headed",
+      "case": "dialog closed: dwv listener back",
+      "result": "PASS",
+      "why": "listeners 1"
+    }
+  ]
+}

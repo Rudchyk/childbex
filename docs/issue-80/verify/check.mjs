@@ -285,6 +285,11 @@ for (const { scenario, dpr } of RUNS) {
     const k = rec.steps['dialog-keys'];
     check(key, 'dialog-keys: Delete, Backspace, Ctrl+Z, Ctrl+arrows change no drawing (#70/#76)', k && k.before.rulers === k.after.rulers && k.before.rects === k.after.rects, k);
     check(key, 'dialog-keys: the slice did not change', k && k.before.barcode === k.after.barcode, k);
+    // Issue #82: Ctrl+Shift+Up/Down with the dialog open, after a control.
+    check(key, 'dialog-keys: control: Ctrl+Shift+arrow changes the slice with the dialog closed, and back (#82)',
+      k?.control && k.control.start !== null && k.control.moved !== k.control.start && k.control.returned === k.control.start, k?.control);
+    check(key, 'dialog-keys: Ctrl+Shift+ArrowUp/Down keep the slice with the dialog open (#82)',
+      k?.arrows && Object.keys(k.arrows).length === 2 && Object.values(k.arrows).every((v) => v !== null && v === k.before.barcode), k?.arrows);
     check(key, 'dialog-keys: the dialog stayed open', k?.dialogOpen === true, k);
   }
   if (sc.steps.includes('delete')) {

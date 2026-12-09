@@ -3,10 +3,14 @@
  * annotation, is installed only while viewers are mounted, and dwv's
  * window-level keyboard shortcuts are off while a dialog is open.
  */
+import { createElement, StrictMode, type ReactNode } from 'react';
+import { act, renderHook } from '@testing-library/react';
 import { custom, type Annotation } from 'dwv';
 import {
+  areViewerShortcutsSuspended,
   registerRoiDialogOwner,
   suspendViewerShortcuts,
+  useViewerShortcutHold,
   type RoiDialogOwner,
 } from './DicomViewer.roiDialog';
 
@@ -146,5 +150,73 @@ describe('suspendViewerShortcuts', () => {
     unregisterLate();
     unregisterSecond();
     unregisterFirst();
+  });
+});
+
+describe('areViewerShortcutsSuspended', () => {
+  it('follows the holds', () => {
+    expect(areViewerShortcutsSuspended()).toBe(false);
+    const one = suspendViewerShortcuts();
+    const two = suspendViewerShortcuts();
+    expect(areViewerShortcutsSuspended()).toBe(true);
+    one();
+    one();
+    expect(areViewerShortcutsSuspended()).toBe(true);
+    two();
+    expect(areViewerShortcutsSuspended()).toBe(false);
+  });
+});
+
+describe('useViewerShortcutHold (issue #82)', () => {
+  const strict = ({ children }: { children: ReactNode }) => createElement(StrictMode, null, children);
+
+  it.each([
+    ['', undefined],
+    [' (StrictMode)', strict],
+  ])('holds while active, taken at once by hold(), released when inactive and at unmount%s', (_name, wrapper) => {
+    const viewer = owner();
+    const unregister = registerRoiDialogOwner(viewer);
+    const { result, rerender, unmount } = renderHook(({ active }) => useViewerShortcutHold(active), {
+      initialProps: { active: false },
+      wrapper,
+    });
+    expect(viewer.shortcuts).toEqual([]);
+    // Taken synchronously, before the overlay's state commits.
+    act(() => result.current());
+    expect(viewer.shortcuts).toEqual([false]);
+    // Not committed as open: the next commit releases it.
+    rerender({ active: false });
+    expect(viewer.shortcuts).toEqual([false, true]);
+    expect(areViewerShortcutsSuspended()).toBe(false);
+
+    act(() => result.current());
+    rerender({ active: true });
+    // One hold only, however often it is taken.
+    act(() => result.current());
+    rerender({ active: true });
+    expect(viewer.shortcuts).toEqual([false, true, false]);
+    rerender({ active: false });
+    expect(viewer.shortcuts).toEqual([false, true, false, true]);
+
+    rerender({ active: true });
+    expect(areViewerShortcutsSuspended()).toBe(true);
+    unmount();
+    expect(areViewerShortcutsSuspended()).toBe(false);
+    expect(viewer.shortcuts.at(-1)).toBe(true);
+    unregister();
+  });
+
+  it('two holders overlap: restored only after both are released, in either order', () => {
+    const viewer = owner();
+    const unregister = registerRoiDialogOwner(viewer);
+    const a = renderHook(({ active }) => useViewerShortcutHold(active), { initialProps: { active: true } });
+    const b = renderHook(({ active }) => useViewerShortcutHold(active), { initialProps: { active: true } });
+    a.rerender({ active: false });
+    expect(viewer.shortcuts).toEqual([false]);
+    b.unmount();
+    expect(viewer.shortcuts).toEqual([false, true]);
+    a.unmount();
+    expect(viewer.shortcuts).toEqual([false, true]);
+    unregister();
   });
 });
