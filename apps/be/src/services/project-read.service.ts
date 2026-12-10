@@ -1,4 +1,4 @@
-import { QueryTypes } from 'sequelize';
+import { QueryTypes, type Transaction } from 'sequelize';
 import { HTTPError } from 'fets';
 import type { ProjectSeriesDetail } from '@libs/schemas';
 import { apiRoute, apiRoutes } from '@libs/constants';
@@ -26,8 +26,12 @@ const patientScope = `FROM patients p
   JOIN project_series ps ON ps."seriesId" = se.id AND ps."projectId" = :projectId
   JOIN research_projects rp ON rp.id = ps."projectId" AND rp.status = 'ACTIVE'`;
 
-const findProjectPatients = async (projectId: string, patientId?: string) => {
-  await requireActiveProject(projectId);
+const findProjectPatients = async (
+  projectId: string,
+  transaction: Transaction,
+  patientId?: string
+) => {
+  await requireActiveProject(projectId, transaction);
   return sequelize.query<{
     id: string;
     slug: string;
@@ -42,21 +46,37 @@ const findProjectPatients = async (projectId: string, patientId?: string) => {
      LEFT JOIN patients_images i ON i."seriesId" = se.id
      WHERE p."deletedAt" IS NULL ${patientId ? 'AND p.id = :patientId' : ''}
      GROUP BY p.id ORDER BY p.slug, p.id`,
-    { replacements: { projectId, patientId }, type: QueryTypes.SELECT }
+    {
+      replacements: { projectId, patientId },
+      type: QueryTypes.SELECT,
+      transaction,
+    }
   );
 };
 
-export const projectPatients = (projectId: string) =>
-  findProjectPatients(projectId);
+export const projectPatients = (projectId: string, transaction: Transaction) =>
+  findProjectPatients(projectId, transaction);
 
-export const projectPatient = async (projectId: string, patientId: string) => {
+export const projectPatient = async (
+  projectId: string,
+  patientId: string,
+  transaction: Transaction
+) => {
   if (!validProjectId(patientId)) return null;
-  const [patient] = await findProjectPatients(projectId, patientId);
+  const [patient] = await findProjectPatients(
+    projectId,
+    transaction,
+    patientId
+  );
   return patient ?? null;
 };
 
-export const projectStudies = async (projectId: string, patientId: string) => {
-  if (!(await projectPatient(projectId, patientId))) return null;
+export const projectStudies = async (
+  projectId: string,
+  patientId: string,
+  transaction: Transaction
+) => {
+  if (!(await projectPatient(projectId, patientId, transaction))) return null;
   return sequelize.query<{
     id: string;
     studyDate: string | null;
@@ -70,7 +90,11 @@ export const projectStudies = async (projectId: string, patientId: string) => {
      LEFT JOIN patients_images i ON i."seriesId" = se.id
      WHERE p.id = :patientId AND p."deletedAt" IS NULL
      GROUP BY s.id ORDER BY s."studyDate" NULLS LAST, s."studyTime" NULLS LAST, s.id`,
-    { replacements: { projectId, patientId }, type: QueryTypes.SELECT }
+    {
+      replacements: { projectId, patientId },
+      type: QueryTypes.SELECT,
+      transaction,
+    }
   );
 };
 
@@ -92,6 +116,7 @@ const summaries = async (
   projectId: string,
   patientId: string,
   reviewerId: string | null,
+  transaction: Transaction,
   studyId?: string
 ) => {
   const rows = await sequelize.query<SeriesRow>(
@@ -110,6 +135,7 @@ const summaries = async (
     {
       replacements: { projectId, patientId, reviewerId, studyId },
       type: QueryTypes.SELECT,
+      transaction,
     }
   );
   if (!rows.length) return [];
@@ -117,7 +143,7 @@ const summaries = async (
   const images = await sequelize.query<StackImageRow & { seriesId: string }>(
     `SELECT "seriesId", ${stackImageColumns} FROM patients_images
      WHERE "seriesId" IN (:ids) ORDER BY id`,
-    { replacements: { ids }, type: QueryTypes.SELECT }
+    { replacements: { ids }, type: QueryTypes.SELECT, transaction }
   );
   const bySeries = new Map<string, StackImageRow[]>();
   for (const image of images) {
@@ -128,6 +154,7 @@ const summaries = async (
   }
   const completions = await ProjectSeriesReviewCompletion.findAll({
     where: { projectId, seriesId: ids, reviewerId },
+    transaction,
     order: [
       ['completedAt', 'DESC'],
       ['id', 'DESC'],
@@ -154,6 +181,7 @@ const summaries = async (
       geometryCount: stack.geometryCount,
       geometryIncompleteCount: stack.geometryIncompleteCount,
       reviewable: isSimpleStack(stack),
+      currentImageSetRevision: current,
       ownCompletionCurrent: latest.get(row.id)?.imageSetHash === current,
     };
   });
@@ -163,35 +191,44 @@ export const projectStudySeries = async (
   projectId: string,
   patientId: string,
   studyId: string,
-  reviewerId: string | null
+  reviewerId: string | null,
+  transaction: Transaction
 ) => {
-  const studies = await projectStudies(projectId, patientId);
+  const studies = await projectStudies(projectId, patientId, transaction);
   if (!studies?.some(({ id }) => id === studyId)) return null;
-  return summaries(projectId, patientId, reviewerId, studyId);
+  return summaries(projectId, patientId, reviewerId, transaction, studyId);
 };
 
 export const projectSeriesDetail = async (
   projectId: string,
   patientId: string,
   seriesId: string,
-  reviewerId: string | null
+  reviewerId: string | null,
+  transaction: Transaction
 ): Promise<ProjectSeriesDetail> => {
-  const { studyId } = await projectSeriesChain(projectId, patientId, seriesId);
+  const { studyId } = await projectSeriesChain(
+    projectId,
+    patientId,
+    seriesId,
+    transaction
+  );
   const series = (
-    await summaries(projectId, patientId, reviewerId, studyId)
+    await summaries(projectId, patientId, reviewerId, transaction, studyId)
   ).find(({ id }) => id === seriesId);
   if (!series)
     throw new HTTPError(404, 'Not found', {}, { message: 'Not found.' });
   const rows = await sequelize.query<StackImageRow & { notes: string | null }>(
     `SELECT ${stackImageColumns}, notes FROM patients_images WHERE "seriesId" = :seriesId`,
-    { replacements: { seriesId }, type: QueryTypes.SELECT }
+    { replacements: { seriesId }, type: QueryTypes.SELECT, transaction }
   );
   const votes = await ProjectImageReviewVote.findAll({
     where: { projectId, seriesId, reviewerId },
+    transaction,
   });
   const ownVotes = new Map(votes.map((vote) => [vote.patientImageId, vote]));
   const latest = await ProjectSeriesReviewCompletion.findOne({
     where: { projectId, seriesId, reviewerId },
+    transaction,
     order: [
       ['completedAt', 'DESC'],
       ['id', 'DESC'],
@@ -202,7 +239,7 @@ export const projectSeriesDetail = async (
   );
   const covered = new Set(latest?.imageIds ?? []);
   const stack = orderSeriesImages(rows.map(toStackImage));
-  await requireActiveProject(projectId);
+  await requireActiveProject(projectId, transaction);
   const filePath = apiRoutes.projectImageFile
     .replace(':projectId', projectId)
     .replace(':patientId', patientId)
@@ -212,6 +249,7 @@ export const projectSeriesDetail = async (
     patientId,
     studyId,
     series,
+    currentImageSetRevision: current,
     images: stack.images.map(({ image, orientationGroup }) => {
       const vote = ownVotes.get(image.id);
       return {

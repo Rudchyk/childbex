@@ -1,5 +1,5 @@
 import { HTTPError } from 'fets';
-import { QueryTypes, UniqueConstraintError } from 'sequelize';
+import { QueryTypes, Transaction, UniqueConstraintError } from 'sequelize';
 import { ResearchProjectStatus } from '@libs/schemas';
 import { ResearchProject } from '../db/models/ResearchProject.model';
 import { sequelize } from '../db/sequelize';
@@ -16,7 +16,7 @@ const forbidden = () =>
 type Token = {
   sub?: unknown;
   realm_access?: { roles?: unknown };
-  resource_access?: Record<string, { roles?: unknown }>;
+  resource_access?: Record<string, { roles?: unknown } | undefined>;
 };
 const strings = (value: unknown): string[] =>
   Array.isArray(value)
@@ -37,9 +37,11 @@ export const projectActor = (ctx: Ctx) => {
   const token = getSecurityContentFromResponse(ctx) as Token;
   if (typeof token.sub !== 'string' || !token.sub) throw forbidden();
   const roles = trustedProjectRoles(token);
-  // keycloak.protect('dashboard:admin') denotes the configured client's raw
-  // `admin` role in the token, not a literal `dashboard:admin` token role.
-  const admin = roles.has('admin');
+  // Match the existing keycloak.protect('dashboard:admin') guard exactly.
+  // A realm or unrelated-client `admin` role is not a technical admin.
+  const admin = strings(token.resource_access?.dashboard?.roles).includes(
+    'admin'
+  );
   if (
     !admin &&
     !['user', 'doctor', 'principle'].some((role) => roles.has(role))
@@ -59,6 +61,18 @@ export const requireProjectAdmin = (ctx: Ctx) => {
   return actor;
 };
 
+/** One MVCC view for authorization, membership and all clinical evidence. */
+export const withProjectRead = <T>(
+  read: (transaction: Transaction) => Promise<T>
+) =>
+  sequelize.transaction(
+    { isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ },
+    async (transaction) => {
+      await sequelize.query('SET TRANSACTION READ ONLY', { transaction });
+      return read(transaction);
+    }
+  );
+
 export const listActiveProjects = () =>
   ResearchProject.findAll({
     where: { status: ResearchProjectStatus.ACTIVE },
@@ -68,10 +82,22 @@ export const listActiveProjects = () =>
     ],
   });
 
+export const listArchivedProjects = () =>
+  ResearchProject.findAll({
+    where: { status: ResearchProjectStatus.ARCHIVED },
+    order: [
+      ['name', 'ASC'],
+      ['id', 'ASC'],
+    ],
+  });
+
 /** Ordinary archive reads never see archived projects, even with a known ID. */
-export const requireActiveProject = async (projectId: string) => {
+export const requireActiveProject = async (
+  projectId: string,
+  transaction?: Transaction
+) => {
   if (!validProjectId(projectId)) throw notFound();
-  const project = await ResearchProject.findByPk(projectId);
+  const project = await ResearchProject.findByPk(projectId, { transaction });
   if (!project || project.status !== ResearchProjectStatus.ACTIVE)
     throw notFound();
   return project;
@@ -168,7 +194,8 @@ export const setProjectArchived = async (
 export const projectSeriesChain = async (
   projectId: string,
   patientId: string,
-  seriesId: string
+  seriesId: string,
+  transaction: Transaction
 ) => {
   if (![projectId, patientId, seriesId].every(validProjectId)) throw notFound();
   const [row] = await sequelize.query<{ studyId: string }>(
@@ -181,6 +208,7 @@ export const projectSeriesChain = async (
     {
       replacements: { projectId, patientId, seriesId },
       type: QueryTypes.SELECT,
+      transaction,
     }
   );
   if (!row) throw notFound();
@@ -191,7 +219,8 @@ export const projectImageSource = async (
   projectId: string,
   patientId: string,
   seriesId: string,
-  imageId: string
+  imageId: string,
+  transaction: Transaction
 ) => {
   if (![projectId, patientId, seriesId, imageId].every(validProjectId))
     throw notFound();
@@ -207,6 +236,7 @@ export const projectImageSource = async (
     {
       replacements: { projectId, patientId, seriesId, imageId },
       type: QueryTypes.SELECT,
+      transaction,
     }
   );
   if (!row) throw notFound();

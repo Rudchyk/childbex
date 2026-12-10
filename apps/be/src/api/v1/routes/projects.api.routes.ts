@@ -30,12 +30,14 @@ import {
   createProject,
   getManagedProject,
   listActiveProjects,
+  listArchivedProjects,
   projectActor,
   projectImageSource,
   requireActiveProject,
   requireProjectAdmin,
   setProjectArchived,
   updateProject,
+  withProjectRead,
 } from '../../../services/project-access.service';
 import {
   projectPatient,
@@ -48,6 +50,7 @@ import { openUploadFile } from '../../../services/patient-image-file.service';
 
 const tags = [Tags.PATIENTS];
 const security = getKeycloakSecurity();
+const adminSecurity = getKeycloakSecurity(['dashboard:admin']);
 const responses = { ...unauthorizedResponse, ...defaultResponses };
 const privateJson = <T>(value: T) =>
   Response.json(value, {
@@ -78,7 +81,7 @@ router
     method: 'POST',
     path: apiRoutes.projects,
     tags,
-    ...security,
+    ...adminSecurity,
     schemas: {
       request: { json: CreateResearchProjectBodySchema },
       responses: { 201: ResearchProjectSchema, ...responses },
@@ -95,6 +98,19 @@ router
           Vary: 'Authorization',
         },
       });
+    },
+  })
+  .route({
+    method: 'GET',
+    path: apiRoutes.archivedProjects,
+    tags,
+    ...adminSecurity,
+    schemas: { responses: { 200: ResearchProjectListSchema, ...responses } },
+    async handler(_request, ctx) {
+      requireProjectAdmin(ctx as Ctx);
+      return privateJson(
+        (await listArchivedProjects()).map((project) => project.toJSON())
+      );
     },
   })
   .route({
@@ -120,7 +136,7 @@ router
     method: 'PATCH',
     path: apiRoutes.project,
     tags,
-    ...security,
+    ...adminSecurity,
     schemas: {
       request: {
         params: ProjectIdParamsSchema,
@@ -142,7 +158,7 @@ router
     method: 'POST',
     path: apiRoutes.projectArchive,
     tags,
-    ...security,
+    ...adminSecurity,
     schemas: {
       request: { params: ProjectIdParamsSchema },
       responses: { 200: ResearchProjectSchema, ...responses },
@@ -158,7 +174,7 @@ router
     method: 'POST',
     path: apiRoutes.projectRestore,
     tags,
-    ...security,
+    ...adminSecurity,
     schemas: {
       request: { params: ProjectIdParamsSchema },
       responses: { 200: ResearchProjectSchema, ...responses },
@@ -181,7 +197,11 @@ router
     },
     async handler(request, ctx) {
       projectActor(ctx as Ctx);
-      return privateJson(await projectPatients(request.params.projectId));
+      return privateJson(
+        await withProjectRead((transaction) =>
+          projectPatients(request.params.projectId, transaction)
+        )
+      );
     },
   })
   .route({
@@ -195,9 +215,12 @@ router
     },
     async handler(request, ctx) {
       projectActor(ctx as Ctx);
-      const patient = await projectPatient(
-        request.params.projectId,
-        request.params.patientId
+      const patient = await withProjectRead((transaction) =>
+        projectPatient(
+          request.params.projectId,
+          request.params.patientId,
+          transaction
+        )
       );
       if (!patient) throw getNotFoundError('patient');
       return privateJson(patient);
@@ -214,9 +237,12 @@ router
     },
     async handler(request, ctx) {
       projectActor(ctx as Ctx);
-      const studies = await projectStudies(
-        request.params.projectId,
-        request.params.patientId
+      const studies = await withProjectRead((transaction) =>
+        projectStudies(
+          request.params.projectId,
+          request.params.patientId,
+          transaction
+        )
       );
       if (!studies) throw getNotFoundError('patient');
       return privateJson(studies);
@@ -233,11 +259,14 @@ router
     },
     async handler(request, ctx) {
       const reviewerId = viewer(ctx as Ctx);
-      const series = await projectStudySeries(
-        request.params.projectId,
-        request.params.patientId,
-        request.params.studyId,
-        reviewerId
+      const series = await withProjectRead((transaction) =>
+        projectStudySeries(
+          request.params.projectId,
+          request.params.patientId,
+          request.params.studyId,
+          reviewerId,
+          transaction
+        )
       );
       if (!series) throw getNotFoundError('study');
       return privateJson(series);
@@ -255,11 +284,14 @@ router
     async handler(request, ctx) {
       const reviewerId = viewer(ctx as Ctx);
       return privateJson(
-        await projectSeriesDetail(
-          request.params.projectId,
-          request.params.patientId,
-          request.params.seriesId,
-          reviewerId
+        await withProjectRead((transaction) =>
+          projectSeriesDetail(
+            request.params.projectId,
+            request.params.patientId,
+            request.params.seriesId,
+            reviewerId,
+            transaction
+          )
         )
       );
     },
@@ -279,11 +311,8 @@ router
     async handler(request, ctx) {
       projectActor(ctx as Ctx);
       const { projectId, patientId, seriesId, imageId } = request.params;
-      const source = await projectImageSource(
-        projectId,
-        patientId,
-        seriesId,
-        imageId
+      const source = await withProjectRead((transaction) =>
+        projectImageSource(projectId, patientId, seriesId, imageId, transaction)
       );
       const file = await openUploadFile(source);
       if (!file.ok) throw getNotFoundError('patient image');

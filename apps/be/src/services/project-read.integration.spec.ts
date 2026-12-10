@@ -39,6 +39,7 @@ const I1 = '99999999-9999-4999-8999-000000000041';
 const I2 = '99999999-9999-4999-8999-000000000042';
 const IA = '99999999-9999-4999-8999-000000000043';
 const IB = '99999999-9999-4999-8999-000000000044';
+const I_NEW = '99999999-9999-4999-8999-000000000045';
 
 suite('Issue #99 project read API (approved disposable PostgreSQL)', () => {
   let admin: Sequelize;
@@ -327,16 +328,47 @@ suite('Issue #99 project read API (approved disposable PostgreSQL)', () => {
     route: string,
     user: string | null = 'r1',
     roles = 'doctor',
-    body?: unknown
+    body?: unknown,
+    clientRoles = ''
   ) =>
     fetch(`${origin}/api/v1${route}`, {
       method,
       headers: {
         ...(user ? { 'x-test-user': user, 'x-test-roles': roles } : {}),
+        ...(clientRoles ? { 'x-test-client-roles': clientRoles } : {}),
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+
+  const adminCall = (method: string, route: string, body?: unknown) =>
+    call(method, route, 'admin', 'user', body, 'admin');
+
+  const pauseCompletionLookup = () => {
+    const {
+      ProjectSeriesReviewCompletion,
+    } = require('../db/models/ProjectReview.model');
+    let entered!: () => void;
+    let resume!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const hookName = `issue99_${randomBytes(8).toString('hex')}`;
+    ProjectSeriesReviewCompletion.addHook('beforeFind', hookName, async () => {
+      ProjectSeriesReviewCompletion.removeHook('beforeFind', hookName);
+      entered();
+      await held;
+    });
+    return {
+      reached,
+      resume,
+      cleanup: () =>
+        ProjectSeriesReviewCompletion.removeHook('beforeFind', hookName),
+    };
+  };
 
   it('manages active and archived projects without deletion or slug changes', async () => {
     expect((await call('GET', '/projects', null)).status).toBe(401);
@@ -348,6 +380,23 @@ suite('Issue #99 project read API (approved disposable PostgreSQL)', () => {
         })
       ).status
     ).toBe(403);
+    expect(
+      (
+        await call('POST', '/projects', 'realm-admin', 'admin', {
+          slug: 'realm-only',
+          name: 'Realm only',
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (await call('GET', '/projects/archived', 'realm-admin', 'admin')).status
+    ).toBe(403);
+    expect(
+      (await call('GET', '/projects/archived', 'guest', 'unrelated')).status
+    ).toBe(403);
+    expect((await call('GET', '/projects/archived', 'guest', '')).status).toBe(
+      403
+    );
     const created = await fetch(`${origin}/api/v1/projects`, {
       method: 'POST',
       headers: {
@@ -361,30 +410,28 @@ suite('Issue #99 project read API (approved disposable PostgreSQL)', () => {
     expect(created.status).toBe(201);
     const id = (await created.json()).id;
     expect(
-      (
-        await call('PATCH', `/projects/${id}`, 'admin', 'admin', {
-          slug: 'changed',
-        })
-      ).status
+      (await adminCall('PATCH', `/projects/${id}`, { slug: 'changed' })).status
     ).toBe(400);
-    expect(
-      (await call('POST', `/projects/${id}/archive`, 'admin', 'admin')).status
-    ).toBe(200);
+    expect((await adminCall('POST', `/projects/${id}/archive`)).status).toBe(
+      200
+    );
     expect((await call('GET', `/projects/${id}`)).status).toBe(404);
     expect(
       (await call('GET', '/projects').then((r) => r.json())).find(
         (p: { id: string }) => p.id === id
       )
     ).toBeUndefined();
-    expect(
-      (await call('GET', `/projects/${id}`, 'admin', 'admin')).status
-    ).toBe(200);
-    expect(
-      (await call('POST', `/projects/${id}/restore`, 'admin', 'admin')).status
-    ).toBe(200);
-    expect(
-      (await call('DELETE', `/projects/${id}`, 'admin', 'admin')).status
-    ).not.toBe(200);
+    expect((await call('GET', '/projects/archived')).status).toBe(403);
+    const archivedIds = (
+      await adminCall('GET', '/projects/archived').then((r) => r.json())
+    ).map((p: { id: string }) => p.id);
+    expect(archivedIds).toContain(id);
+    expect(archivedIds).not.toContain(A);
+    expect((await adminCall('GET', `/projects/${id}`)).status).toBe(200);
+    expect((await adminCall('POST', `/projects/${id}/restore`)).status).toBe(
+      200
+    );
+    expect((await adminCall('DELETE', `/projects/${id}`)).status).not.toBe(200);
   });
 
   it('scopes patients, studies, Series and direct DICOM URLs to membership', async () => {
@@ -447,6 +494,7 @@ suite('Issue #99 project read API (approved disposable PostgreSQL)', () => {
       vote: 'abnormal',
       comment: 'own A',
     });
+    expect(a.images[0].fileUrl).toBe(`/api/v1${route(A)}/images/${I1}/file`);
     expect(b.images[0].ownVote).toMatchObject({
       vote: 'uncertain',
       comment: 'own B',
@@ -458,31 +506,127 @@ suite('Issue #99 project read API (approved disposable PostgreSQL)', () => {
     expect(a.images[1].ownImplicitNormal).toBe(true);
     expect(b.images[1].ownImplicitNormal).toBe(false);
     expect(a.ownCompletion.current).toBe(true);
+    expect(a.currentImageSetRevision).toBe(a.ownCompletion.imageSetRevision);
+    expect(a.series.currentImageSetRevision).toBe(a.currentImageSetRevision);
     expect(b.ownCompletion).toBeNull();
     expect(JSON.stringify(a)).not.toMatch(
       /peer A|own B|reviewState|resolution|votesCount|implicitNormals/
     );
     expect(
-      (await call('GET', route(A), 'admin', 'admin').then((r) => r.json()))
-        .images[0].ownVote
+      (await adminCall('GET', route(A)).then((r) => r.json())).images[0].ownVote
     ).toBeNull();
     expect(
       (await call('GET', route(A), 'r1', 'user').then((r) => r.json()))
         .images[0].ownVote
     ).toBeNull();
     expect(
-      (await call('GET', route(A), 'r1', 'doctor,admin').then((r) => r.json()))
-        .images[0].ownVote
+      (
+        await call('GET', route(A), 'r1', 'doctor', undefined, 'admin').then(
+          (r) => r.json()
+        )
+      ).images[0].ownVote
     ).toBeNull();
     expect(
-      (await call('POST', `/projects/${B}/archive`, 'admin', 'admin')).status
-    ).toBe(200);
+      (await call('GET', route(A), 'r1', 'doctor,admin').then((r) => r.json()))
+        .images[0].ownVote.vote
+    ).toBe('abnormal');
+    expect((await adminCall('POST', `/projects/${B}/archive`)).status).toBe(
+      200
+    );
     expect((await call('GET', route(B))).status).toBe(404);
+    expect((await adminCall('GET', route(B))).status).toBe(404);
     expect((await call('GET', `${route(B)}/images/${I1}/file`)).status).toBe(
       404
     );
     expect(
-      (await call('POST', `/projects/${B}/restore`, 'admin', 'admin')).status
-    ).toBe(200);
+      (await adminCall('GET', `${route(B)}/images/${I1}/file`)).status
+    ).toBe(404);
+    expect((await adminCall('POST', `/projects/${B}/restore`)).status).toBe(
+      200
+    );
+  });
+
+  it('keeps votes, completion and summary in one snapshot during a concurrent vote', async () => {
+    const route = `/projects/${A}/patients/${P1}/series/${SHARED}`;
+    const pause = pauseCompletionLookup();
+    const response = call('GET', route).then((result) => result.json());
+    try {
+      await Promise.race([
+        pause.reached,
+        response.then(() => {
+          throw new Error('Read finished before completion barrier.');
+        }),
+      ]);
+      await db.query(
+        `INSERT INTO project_image_review_votes (id, "projectId", "seriesId", "patientImageId",
+         "reviewerId", "reviewerName", vote, comment, revision, "createdAt", "updatedAt")
+         VALUES ('99999999-9999-4999-8999-000000000071', :project, :series, :image,
+         'sub-r1', 'Synthetic reviewer', 'normal', 'concurrent vote', 1, now(), now())`,
+        { replacements: { project: A, series: SHARED, image: I2 } }
+      );
+    } finally {
+      pause.resume();
+      pause.cleanup();
+    }
+    const during = await response;
+    expect(during.series.ownVotedCount).toBe(1);
+    expect(during.images[1].ownVote).toBeNull();
+    expect(during.images[1].ownImplicitNormal).toBe(true);
+    expect(during.ownCompletion.current).toBe(true);
+    const after = await (await call('GET', route)).json();
+    expect(after.series.ownVotedCount).toBe(2);
+    expect(after.images[1].ownVote.comment).toBe('concurrent vote');
+    expect(after.images[1].ownImplicitNormal).toBe(false);
+  });
+
+  it('keeps physical image count and image-set revision in one snapshot during an archive insert', async () => {
+    const route = `/projects/${A}/patients/${P1}/series/${SHARED}`;
+    const before = await (await call('GET', route)).json();
+    const pause = pauseCompletionLookup();
+    const response = call('GET', route).then((result) => result.json());
+    try {
+      await Promise.race([
+        pause.reached,
+        response.then(() => {
+          throw new Error('Read finished before completion barrier.');
+        }),
+      ]);
+      await writeFile(
+        path.join(root, P1, SHARED, `${I_NEW}.dcm`),
+        'synthetic-dicom'
+      );
+      await db.query(
+        `INSERT INTO patients_images (id, source, "seriesId", "isBrocken", status,
+         "instanceNumber", "sopInstanceUid", "studyInstanceUid", "fileSha256", "createdAt", "updatedAt")
+         VALUES (:id, :source, :series, false, 'not_reviewed', 5, '2.25.9795',
+         '2.25.991', :hash, now(), now())`,
+        {
+          replacements: {
+            id: I_NEW,
+            source: `/uploads/${P1}/${SHARED}/${I_NEW}.dcm`,
+            series: SHARED,
+            hash: 'e'.repeat(64),
+          },
+        }
+      );
+    } finally {
+      pause.resume();
+      pause.cleanup();
+    }
+    const during = await response;
+    expect(during.series.imageCount).toBe(2);
+    expect(during.images).toHaveLength(2);
+    expect(during.currentImageSetRevision).toBe(before.currentImageSetRevision);
+    expect(during.ownCompletion.current).toBe(true);
+    const after = await (await call('GET', route)).json();
+    expect(after.series.imageCount).toBe(3);
+    expect(after.images).toHaveLength(3);
+    expect(after.currentImageSetRevision).not.toBe(
+      before.currentImageSetRevision
+    );
+    expect(after.ownCompletion.imageSetRevision).toBe(
+      before.ownCompletion.imageSetRevision
+    );
+    expect(after.ownCompletion.current).toBe(false);
   });
 });

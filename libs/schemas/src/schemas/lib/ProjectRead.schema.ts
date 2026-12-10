@@ -75,6 +75,7 @@ export const ProjectSeriesSummarySchema = Type.Object({
   geometryCount: Type.Integer(),
   geometryIncompleteCount: Type.Integer(),
   reviewable: Type.Boolean(),
+  currentImageSetRevision: Type.String({ pattern: '^[0-9a-f]{64}$' }),
   ownVotedCount: Type.Integer(),
   ownCompletionCurrent: Type.Boolean(),
 });
@@ -100,6 +101,7 @@ export const ProjectSeriesDetailSchema = Type.Object({
   patientId: IDSchema,
   studyId: IDSchema,
   series: ProjectSeriesSummarySchema,
+  currentImageSetRevision: Type.String({ pattern: '^[0-9a-f]{64}$' }),
   images: Type.Array(ProjectSeriesImageSchema),
   ownCompletion: Type.Union([
     Type.Object({

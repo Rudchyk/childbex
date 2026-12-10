@@ -63,6 +63,7 @@ const review = {
 /** Explicit project context is mandatory for every scoped archive read. */
 const projects = {
   projects: '/projects',
+  archivedProjects: '/projects/archived',
   project: '/projects/:projectId',
   projectArchive: '/projects/:projectId/archive',
   projectRestore: '/projects/:projectId/restore',
