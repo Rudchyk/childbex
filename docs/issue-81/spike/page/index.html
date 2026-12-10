@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Issue #81 spike (synthetic data only)</title>
+<script src="/nm/konva/konva.min.js"></script>
+<script src="/nm/jszip/dist/jszip.min.js"></script>
+<script src="/nm/magic-wand-tool/dist/magic-wand.min.js"></script>
+<script type="importmap">{"imports":{"konva":"/page/shim-konva.js","jszip":"/page/shim-jszip.js","magic-wand-tool":"/page/shim-mw.js","dwv":"/nm/dwv/dist/dwv.min.js"}}</script>
+<style>
+  body { margin: 0; background: #222; }
+  #wrap { position: relative; width: 600px; height: 600px; background: #000; overflow: hidden; }
+  #wrap.full { width: 1000px; height: 700px; } /* stands in for fullscreen: a larger container, refitted */
+  #v { position: absolute; inset: 0; }
+  /* As apps/gui/src/components/lib/DicomViewer/DicomViewer.css: dwv's layers stacked. */
+  .layer { position: absolute; pointer-events: none; }
+  .drawDiv { position: absolute; pointer-events: none; }
+</style>
+</head><body>
+<div id="wrap"><div id="v"></div></div>
+<script type="module">
+// Issue #81 spike page. Real dwv 0.35.1 (unpatched), one viewer, wired like
+// ChildBEx's DicomViewer.tsx for load accounting (the PRODUCTION
+// loadAccount and measurement policy modules, served type-stripped).
+// Nothing here is persisted anywhere: the "server" is an in-page model.
+import * as dwv from 'dwv';
+import * as policy from '/prod/policy.mjs';
+import { createLoadTracker } from '/prod/loadAccount.mjs';
+window.dwv = dwv;
+window.policy = policy;
+
+/** Every dwv event the spike observes, in order (test instrumentation). */
+const log = [];
+window.dwvLog = log;
+const OBSERVED = ['undoadd', 'undo', 'redo', 'annotationadd', 'annotationupdate', 'annotationremove',
+  'drawlayeradd', 'loadstart', 'loadend', 'load', 'error', 'abort'];
+
+let current = null;
+let generation = 0;
+
+window.mountViewer = (urls) => new Promise((resolve) => {
+  // A new viewer per load, as ChildBEx remounts per Series.
+  if (current) {
+    current.app.abortAllLoads();
+    for (const id of current.app.getDataIds()) current.app.abortLoad(id);
+    current.app.reset();
+  }
+  document.getElementById('v').innerHTML = '';
+  generation += 1;
+  const gen = generation;
+  const app = new dwv.App();
+  const opts = new dwv.AppOptions({ '*': [new dwv.ViewConfig('v')] });
+  opts.tools = { Scroll: {}, ZoomAndPan: {}, Draw: { options: ['Ruler', 'Rectangle'] } };
+  app.init(opts);
+  const state = { app, gen, urls, tracker: null, headers: [], sourceBySop: new Map(), dataId: undefined };
+  current = state;
+  window.viewer = state;
+  const size = (id) => app.getData(`${id}`)?.image?.getGeometry().getSize().getTotalSize() ?? 0;
+  for (const type of OBSERVED) {
+    app.addEventListener(type, (event) => {
+      let command;
+      try { command = event?.target?.getCurrentCommand?.()?.getName?.(); } catch { command = 'unreadable'; }
+      log.push({ gen, type, command, uid: event?.data?.trackingUid, keys: event?.keys, dataid: event?.dataid });
+    });
+  }
+  app.addEventListener('loadstart', (e) => {
+    state.dataId = `${e.dataid}`;
+    state.tracker = createLoadTracker(state.dataId, urls);
+  });
+  app.addEventListener('loaditem', (e) => {
+    state.tracker?.item(e.source, size(e.dataid));
+    const header = policy.snapshotInstanceHeader(e.data);
+    state.headers.push(header);
+    // The URL each SOP Instance UID was actually decoded from.
+    const sop = header.sopInstanceUid?.[0];
+    if (sop && typeof e.source === 'string') state.sourceBySop.set(sop, new URL(e.source, location.href).pathname);
+  });
+  // As DicomViewer.tsx isStaleLoadEvent: only the image load's own data events
+  // count. dwv also fires dataadd for annotation data (a draw layer's data,
+  // created on the first drawing and by hydration), with another data id.
+  const own = (e) => e?.dataid === undefined || state.dataId === undefined || `${e.dataid}` === state.dataId;
+  app.addEventListener('dataadd', (e) => { if (own(e)) state.tracker?.stored(); });
+  app.addEventListener('dataupdate', (e) => { if (own(e)) state.tracker?.stored(); });
+  const fail = (e) => {
+    if (e.source === undefined) state.tracker?.failedAll();
+    else state.tracker?.failed(e.source, size(e.dataid));
+  };
+  app.addEventListener('error', fail);
+  app.addEventListener('abort', fail);
+  app.addEventListener('keydown', (event) => app.defaultOnKeydown(event));
+  app.addEventListener('loadend', () => {
+    state.tracker?.ended();
+    // Settle checks happen in the driver (dwv's loadend can be early).
+    resolve(gen);
+  });
+  app.loadURLs(urls);
+});
+
+/** dwv's base view controller of the current load. */
+window.vc = () => current.app.getViewLayersByDataId(current.dataId)?.[0]?.getViewController();
+/** SOP Instance UID of each slice, in dwv's slice order (never file order). */
+window.sliceUids = () => {
+  const image = current.app.getData(current.dataId)?.image;
+  const vc = window.vc();
+  if (!image || !vc) return [];
+  const vals = vc.getCurrentIndex().getValues();
+  const n = image.getGeometry().getSize().get(2);
+  return Array.from({ length: n }, (_, i) => { const v = [...vals]; v[2] = i; return image.getImageUid(new dwv.Index(v)); });
+};
+/** The #80 volume verification, exactly as the production viewer computes it. */
+window.volume = () => {
+  const vc = window.vc();
+  try {
+    return policy.verifyVolume({
+      load: current.tracker?.summary() ?? null,
+      instances: current.headers,
+      sliceUids: window.sliceUids(),
+      dwvSpacing: vc?.get2DSpacing(),
+      dwvLengthUnit: vc?.getLengthUnit(),
+    });
+  } catch {
+    return { status: 'unavailable', code: 'notVerified' };
+  }
+};
+await import('/page/spikeApi.mjs');
+window.ready = true;
+</script></body></html>

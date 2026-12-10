@@ -1,0 +1,1847 @@
+{
+ "dpr": 1,
+ "startedAt": "2026-12-10T05:28:47.637Z",
+ "checks": [
+  {
+   "id": "A0-aniso",
+   "name": "empty Series: nothing restored",
+   "result": "PASS",
+   "detail": {
+    "status": "hydrated",
+    "restored": [],
+    "refused": []
+   }
+  },
+  {
+   "id": "A1-aniso",
+   "name": "Ruler stored in image pixels where the mouse was (not CSS/device px)",
+   "result": "PASS",
+   "detail": {
+    "stored": [
+     [
+      39.93600000000001,
+      60.586666666666666
+     ],
+     [
+      150.52800000000002,
+      120.32
+     ]
+    ],
+    "target": [
+     [
+      40.25,
+      60.5
+     ],
+     [
+      150.75,
+      120.25
+     ]
+    ],
+    "tolImagePx": 0.6826676666666667,
+    "dpr": 1
+   }
+  },
+  {
+   "id": "A2-aniso",
+   "name": "Rectangle stored normalised (min, max) in image pixels",
+   "result": "PASS",
+   "detail": {
+    "stored": [
+     [
+      110.25066666666667,
+      150.18666666666667
+     ],
+     [
+      170.32533333333333,
+      200.10666666666665
+     ]
+    ]
+   }
+  },
+  {
+   "id": "A3-aniso",
+   "name": "both bound to the SOP Instance UID on screen, frame null",
+   "result": "PASS",
+   "detail": {
+    "sop1": "1.2.826.0.1.3680043.10.9999.81.10.3.2",
+    "r": "1.2.826.0.1.3680043.10.9999.81.10.3.2",
+    "q": "1.2.826.0.1.3680043.10.9999.81.10.3.2"
+   }
+  },
+  {
+   "id": "A4-aniso",
+   "name": "label position and note are captured",
+   "result": "PASS",
+   "detail": {
+    "label": {
+     "expression": "{length}\nLesion A (synthetic)",
+     "position": [
+      177.83466666666666,
+      130.98666666666668
+     ]
+    }
+   }
+  },
+  {
+   "id": "B1-aniso",
+   "name": "zoom, pan and container resize leave persisted geometry unchanged",
+   "result": "PASS",
+   "detail": {
+    "relativeZoomAfter": 2.5600000000000005
+   }
+  },
+  {
+   "id": "B2-aniso",
+   "name": "view changes create no persistence boundary",
+   "result": "PASS",
+   "detail": {
+    "submitsBefore": 4,
+    "after": 4
+   }
+  },
+  {
+   "id": "B3-aniso",
+   "name": "a Ruler drawn while zoomed is stored in image pixels",
+   "result": "PASS",
+   "detail": {
+    "stored": [
+     [
+      91.70370370370371,
+      124.20370370370372
+     ],
+     [
+      127.7037037037037,
+      146.8888888888889
+     ]
+    ],
+    "target": [
+     [
+      91.75,
+      124.16666666666669
+     ],
+     [
+      127.75,
+      146.91666666666669
+     ]
+    ],
+    "relativeZoom": 4.608000000000001,
+    "tolImagePx": 0.14814914814814825,
+    "unzoomedTol": 0.6826676666666667
+   }
+  },
+  {
+   "id": "A5-aniso",
+   "name": "stored rows contain no measured value",
+   "result": "PASS",
+   "detail": {
+    "bytes": 13411
+   }
+  },
+  {
+   "id": "A6-aniso",
+   "name": "every stored annotation restored after reload",
+   "result": "PASS",
+   "detail": {
+    "status": "hydrated",
+    "restored": [
+     "8e749f4d-87aa-431d-8854-3d41119b9a93",
+     "15c87654-ae0d-427e-8be8-b90908ce8029",
+     "e6ef8e5e-91a5-43b2-bf69-3169c1231f37"
+    ],
+    "refused": []
+   }
+  },
+  {
+   "id": "A7-aniso",
+   "name": "exact geometry, label, position, colour and image binding survive (bit-identical numbers)",
+   "result": "PASS",
+   "detail": {
+    "ids": [
+     "8e749f4d-87aa-431d-8854-3d41119b9a93",
+     "15c87654-ae0d-427e-8be8-b90908ce8029",
+     "e6ef8e5e-91a5-43b2-bf69-3169c1231f37"
+    ]
+   }
+  },
+  {
+   "id": "A8-aniso",
+   "name": "identity: same ids; tracking UID derived from the id (2.25)",
+   "result": "PASS",
+   "detail": [
+    [
+     "8e749f4d-87aa-431d-8854-3d41119b9a93",
+     "2.25.189355912882729898829751088128068393619"
+    ],
+    [
+     "15c87654-ae0d-427e-8be8-b90908ce8029",
+     "2.25.28954647316555502707128597200767975465"
+    ],
+    [
+     "e6ef8e5e-91a5-43b2-bf69-3169c1231f37",
+     "2.25.306966285574406588329341202619506564919"
+    ]
+   ]
+  },
+  {
+   "id": "A9-aniso",
+   "name": "restored values recomputed (production #80 policy) = independent oracle = session 1",
+   "result": "PASS",
+   "detail": [
+    {
+     "id": "8e749f4d-87aa-431d-8854-3d41119b9a93",
+     "kind": "ruler",
+     "expected": 73.08360368175006,
+     "dwv": 73.08360368175006,
+     "text": "73.08 mm",
+     "readout": {
+      "text": "73.08 mm",
+      "value": 73.08360368175006,
+      "unit": "mm"
+     },
+     "quantification": {
+      "length": {
+       "value": 73.08360368175006,
+       "unit": "unit.mm"
+      }
+     },
+     "label": "73.08 mm\nNote: Lesion A (synthetic)",
+     "session1": 73.08360368175006
+    },
+    {
+     "id": "15c87654-ae0d-427e-8be8-b90908ce8029",
+     "kind": "rectangle",
+     "expected": 11.995709439999995,
+     "dwv": 11.995709439999995,
+     "text": "12 cm²",
+     "readout": {
+      "text": "12 cm²",
+      "value": 11.995709439999995,
+      "unit": "cm²"
+     },
+     "quantification": {
+      "width": {
+       "value": 30.03733333333333,
+       "unit": "unit.mm"
+      },
+      "height": {
+       "value": 39.93599999999999,
+       "unit": "unit.mm"
+      },
+      "surface": {
+       "value": 11.995709439999995,
+       "unit": "unit.cm2"
+      },
+      "min": {
+       "value": -100,
+       "unit": "HU"
+      },
+      "max": {
+       "value": 400,
+       "unit": "HU"
+      },
+      "mean": {
+       "value": -55.733333333333334,
+       "unit": "HU"
+      },
+      "stdDev": {
+       "value": 130.0376697559425,
+       "unit": "HU"
+      }
+     },
+     "label": "12 cm²",
+     "session1": 11.995709439999995
+    },
+    {
+     "id": "e6ef8e5e-91a5-43b2-bf69-3169c1231f37",
+     "kind": "ruler",
+     "expected": 25.56081534707242,
+     "dwv": 25.56081534707242,
+     "text": "25.56 mm",
+     "readout": {
+      "text": "25.56 mm",
+      "value": 25.56081534707242,
+      "unit": "mm"
+     },
+     "quantification": {
+      "length": {
+       "value": 25.56081534707242,
+       "unit": "unit.mm"
+      }
+     },
+     "label": "25.56 mm",
+     "session1": 25.56081534707242
+    }
+   ]
+  },
+  {
+   "id": "A10-aniso",
+   "name": "canvas label text through the policy: value + note line",
+   "result": "PASS",
+   "detail": [
+    "73.08 mm\nNote: Lesion A (synthetic)",
+    "12 cm²",
+    "25.56 mm"
+   ]
+  },
+  {
+   "id": "A11-aniso",
+   "name": "Konva shapes drawn at the stored image coordinates",
+   "result": "PASS",
+   "detail": [
+    {
+     "k": [
+      39.93600000000001,
+      60.586666666666666,
+      150.52800000000002,
+      120.32
+     ],
+     "g": [
+      [
+       39.93600000000001,
+       60.586666666666666
+      ],
+      [
+       150.52800000000002,
+       120.32
+      ]
+     ]
+    },
+    {
+     "k": [
+      110.25066666666667,
+      150.18666666666667,
+      170.32533333333333,
+      200.10666666666665
+     ],
+     "g": [
+      [
+       110.25066666666667,
+       150.18666666666667
+      ],
+      [
+       170.32533333333333,
+       200.10666666666665
+      ]
+     ]
+    },
+    {
+     "k": [
+      91.70370370370371,
+      124.20370370370372,
+      127.7037037037037,
+      146.8888888888889
+     ],
+     "g": [
+      [
+       91.70370370370371,
+       124.20370370370372
+      ],
+      [
+       127.7037037037037,
+       146.8888888888889
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "H1-aniso",
+   "name": "hydration adds no undo history",
+   "result": "PASS",
+   "detail": {
+    "before": {
+     "size": 0,
+     "index": 0
+    },
+    "after": {
+     "size": 0,
+     "index": 0
+    }
+   }
+  },
+  {
+   "id": "H2-aniso",
+   "name": "hydration emits no undo events and no persistence submit",
+   "result": "PASS",
+   "detail": {
+    "events": [
+     "drawlayeradd",
+     "annotationadd",
+     "annotationadd",
+     "annotationadd"
+    ],
+    "submits": 0
+   }
+  },
+  {
+   "id": "H3-aniso",
+   "name": "restored annotations are saved state (no autosave echo)",
+   "result": "PASS",
+   "detail": {
+    "8e749f4d-87aa-431d-8854-3d41119b9a93": {
+     "status": "saved",
+     "code": null,
+     "revision": 3,
+     "retryable": false
+    },
+    "15c87654-ae0d-427e-8be8-b90908ce8029": {
+     "status": "saved",
+     "code": null,
+     "revision": 1,
+     "retryable": false
+    },
+    "e6ef8e5e-91a5-43b2-bf69-3169c1231f37": {
+     "status": "saved",
+     "code": null,
+     "revision": 1,
+     "retryable": false
+    }
+   }
+  },
+  {
+   "id": "A12-aniso",
+   "name": "shown on their image only",
+   "result": "PASS",
+   "detail": {
+    "on1": true,
+    "on0": false
+   }
+  },
+  {
+   "id": "H4-aniso",
+   "name": "Ctrl+Z after restore removes nothing and saves nothing",
+   "result": "PASS",
+   "detail": {
+    "n": 3,
+    "submits": 0
+   }
+  },
+  {
+   "id": "A0-iso",
+   "name": "empty Series: nothing restored",
+   "result": "PASS",
+   "detail": {
+    "status": "hydrated",
+    "restored": [],
+    "refused": []
+   }
+  },
+  {
+   "id": "A1-iso",
+   "name": "Ruler stored in image pixels where the mouse was (not CSS/device px)",
+   "result": "PASS",
+   "detail": {
+    "stored": [
+     [
+      40.10666666666667,
+      60.586666666666666
+     ],
+     [
+      150.61333333333334,
+      120.32
+     ]
+    ],
+    "target": [
+     [
+      40.25,
+      60.5
+     ],
+     [
+      150.75,
+      120.25
+     ]
+    ],
+    "tolImagePx": 0.42666766666666667,
+    "dpr": 1
+   }
+  },
+  {
+   "id": "A2-iso",
+   "name": "Rectangle stored normalised (min, max) in image pixels",
+   "result": "PASS",
+   "detail": {
+    "stored": [
+     [
+      110.08,
+      150.18666666666667
+     ],
+     [
+      169.81333333333333,
+      200.10666666666665
+     ]
+    ]
+   }
+  },
+  {
+   "id": "A3-iso",
+   "name": "both bound to the SOP Instance UID on screen, frame null",
+   "result": "PASS",
+   "detail": {
+    "sop1": "1.2.826.0.1.3680043.10.9999.81.11.3.2",
+    "r": "1.2.826.0.1.3680043.10.9999.81.11.3.2",
+    "q": "1.2.826.0.1.3680043.10.9999.81.11.3.2"
+   }
+  },
+  {
+   "id": "A4-iso",
+   "name": "label position and note are captured",
+   "result": "PASS",
+   "detail": {
+    "label": {
+     "expression": "{length}\nLesion A (synthetic)",
+     "position": [
+      167.67999999999998,
+      130.98666666666668
+     ]
+    }
+   }
+  },
+  {
+   "id": "B1-iso",
+   "name": "zoom, pan and container resize leave persisted geometry unchanged",
+   "result": "PASS",
+   "detail": {
+    "relativeZoomAfter": 2.5600000000000005
+   }
+  },
+  {
+   "id": "B2-iso",
+   "name": "view changes create no persistence boundary",
+   "result": "PASS",
+   "detail": {
+    "submitsBefore": 4,
+    "after": 4
+   }
+  },
+  {
+   "id": "B3-iso",
+   "name": "a Ruler drawn while zoomed is stored in image pixels",
+   "result": "PASS",
+   "detail": {
+    "stored": [
+     [
+      97.72222222222223,
+      124.20370370370372
+     ],
+     [
+      133.74074074074073,
+      146.8888888888889
+     ]
+    ],
+    "target": [
+     [
+      97.75,
+      124.16666666666669
+     ],
+     [
+      133.75,
+      146.91666666666669
+     ]
+    ],
+    "relativeZoom": 4.608000000000001,
+    "tolImagePx": 0.09259359259259252,
+    "unzoomedTol": 0.42666766666666667
+   }
+  },
+  {
+   "id": "A5-iso",
+   "name": "stored rows contain no measured value",
+   "result": "PASS",
+   "detail": {
+    "bytes": 13378
+   }
+  },
+  {
+   "id": "A6-iso",
+   "name": "every stored annotation restored after reload",
+   "result": "PASS",
+   "detail": {
+    "status": "hydrated",
+    "restored": [
+     "cad8099b-72e6-454c-a356-36ffdfad53e4",
+     "c20483f5-1c6b-4ec9-9ce2-ebfa5f9e51a5",
+     "0763e537-49b9-4df2-a6f8-7bf50685ed9f"
+    ],
+    "refused": []
+   }
+  },
+  {
+   "id": "A7-iso",
+   "name": "exact geometry, label, position, colour and image binding survive (bit-identical numbers)",
+   "result": "PASS",
+   "detail": {
+    "ids": [
+     "cad8099b-72e6-454c-a356-36ffdfad53e4",
+     "c20483f5-1c6b-4ec9-9ce2-ebfa5f9e51a5",
+     "0763e537-49b9-4df2-a6f8-7bf50685ed9f"
+    ]
+   }
+  },
+  {
+   "id": "A8-iso",
+   "name": "identity: same ids; tracking UID derived from the id (2.25)",
+   "result": "PASS",
+   "detail": [
+    [
+     "cad8099b-72e6-454c-a356-36ffdfad53e4",
+     "2.25.269625786127607822985491981209344758756"
+    ],
+    [
+     "c20483f5-1c6b-4ec9-9ce2-ebfa5f9e51a5",
+     "2.25.257893676785061020418823446557055930789"
+    ],
+    [
+     "0763e537-49b9-4df2-a6f8-7bf50685ed9f",
+     "2.25.9823282411653958654566466035466497439"
+    ]
+   ]
+  },
+  {
+   "id": "A9-iso",
+   "name": "restored values recomputed (production #80 policy) = independent oracle = session 1",
+   "result": "PASS",
+   "detail": [
+    {
+     "id": "cad8099b-72e6-454c-a356-36ffdfad53e4",
+     "kind": "ruler",
+     "expected": 87.93235638577846,
+     "dwv": 87.93235638577848,
+     "text": "87.93 mm",
+     "readout": {
+      "text": "87.93 mm",
+      "value": 87.93235638577848,
+      "unit": "mm"
+     },
+     "quantification": {
+      "length": {
+       "value": 87.93235638577848,
+       "unit": "unit.mm"
+      }
+     },
+     "label": "87.93 mm\nNote: Lesion A (synthetic)",
+     "session1": 87.93235638577848
+    },
+    {
+     "id": "c20483f5-1c6b-4ec9-9ce2-ebfa5f9e51a5",
+     "kind": "rectangle",
+     "expected": 14.611251199999995,
+     "dwv": 14.611251199999995,
+     "text": "14.61 cm²",
+     "readout": {
+      "text": "14.61 cm²",
+      "value": 14.611251199999995,
+      "unit": "cm²"
+     },
+     "quantification": {
+      "width": {
+       "value": 41.81333333333333,
+       "unit": "unit.mm"
+      },
+      "height": {
+       "value": 34.94399999999999,
+       "unit": "unit.mm"
+      },
+      "surface": {
+       "value": 14.611251199999995,
+       "unit": "unit.cm2"
+      },
+      "min": {
+       "value": -100,
+       "unit": "HU"
+      },
+      "max": {
+       "value": 400,
+       "unit": "HU"
+      },
+      "mean": {
+       "value": -55.733333333333334,
+       "unit": "HU"
+      },
+      "stdDev": {
+       "value": 130.0376697559425,
+       "unit": "HU"
+      }
+     },
+     "label": "14.61 cm²",
+     "session1": 14.611251199999995
+    },
+    {
+     "id": "0763e537-49b9-4df2-a6f8-7bf50685ed9f",
+     "kind": "ruler",
+     "expected": 29.796914916580757,
+     "dwv": 29.796914916580757,
+     "text": "29.8 mm",
+     "readout": {
+      "text": "29.8 mm",
+      "value": 29.796914916580757,
+      "unit": "mm"
+     },
+     "quantification": {
+      "length": {
+       "value": 29.796914916580757,
+       "unit": "unit.mm"
+      }
+     },
+     "label": "29.8 mm",
+     "session1": 29.796914916580757
+    }
+   ]
+  },
+  {
+   "id": "A10-iso",
+   "name": "canvas label text through the policy: value + note line",
+   "result": "PASS",
+   "detail": [
+    "87.93 mm\nNote: Lesion A (synthetic)",
+    "14.61 cm²",
+    "29.8 mm"
+   ]
+  },
+  {
+   "id": "A11-iso",
+   "name": "Konva shapes drawn at the stored image coordinates",
+   "result": "PASS",
+   "detail": [
+    {
+     "k": [
+      40.10666666666667,
+      60.586666666666666,
+      150.61333333333334,
+      120.32
+     ],
+     "g": [
+      [
+       40.10666666666667,
+       60.586666666666666
+      ],
+      [
+       150.61333333333334,
+       120.32
+      ]
+     ]
+    },
+    {
+     "k": [
+      110.08,
+      150.18666666666667,
+      169.81333333333333,
+      200.10666666666665
+     ],
+     "g": [
+      [
+       110.08,
+       150.18666666666667
+      ],
+      [
+       169.81333333333333,
+       200.10666666666665
+      ]
+     ]
+    },
+    {
+     "k": [
+      97.72222222222223,
+      124.20370370370372,
+      133.74074074074073,
+      146.8888888888889
+     ],
+     "g": [
+      [
+       97.72222222222223,
+       124.20370370370372
+      ],
+      [
+       133.74074074074073,
+       146.8888888888889
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "H1-iso",
+   "name": "hydration adds no undo history",
+   "result": "PASS",
+   "detail": {
+    "before": {
+     "size": 0,
+     "index": 0
+    },
+    "after": {
+     "size": 0,
+     "index": 0
+    }
+   }
+  },
+  {
+   "id": "H2-iso",
+   "name": "hydration emits no undo events and no persistence submit",
+   "result": "PASS",
+   "detail": {
+    "events": [
+     "drawlayeradd",
+     "annotationadd",
+     "annotationadd",
+     "annotationadd"
+    ],
+    "submits": 0
+   }
+  },
+  {
+   "id": "H3-iso",
+   "name": "restored annotations are saved state (no autosave echo)",
+   "result": "PASS",
+   "detail": {
+    "cad8099b-72e6-454c-a356-36ffdfad53e4": {
+     "status": "saved",
+     "code": null,
+     "revision": 3,
+     "retryable": false
+    },
+    "c20483f5-1c6b-4ec9-9ce2-ebfa5f9e51a5": {
+     "status": "saved",
+     "code": null,
+     "revision": 1,
+     "retryable": false
+    },
+    "0763e537-49b9-4df2-a6f8-7bf50685ed9f": {
+     "status": "saved",
+     "code": null,
+     "revision": 1,
+     "retryable": false
+    }
+   }
+  },
+  {
+   "id": "A12-iso",
+   "name": "shown on their image only",
+   "result": "PASS",
+   "detail": {
+    "on1": true,
+    "on0": false
+   }
+  },
+  {
+   "id": "H4-iso",
+   "name": "Ctrl+Z after restore removes nothing and saves nothing",
+   "result": "PASS",
+   "detail": {
+    "n": 3,
+    "submits": 0
+   }
+  },
+  {
+   "id": "F1",
+   "name": "a drawing in progress (preview) creates no annotation event and no save",
+   "result": "PASS",
+   "detail": {
+    "midSubmits": 0,
+    "midLog": 0
+   }
+  },
+  {
+   "id": "F2",
+   "name": "completed creation: exactly one create, revision 1",
+   "result": "PASS",
+   "detail": {
+    "submits": 1,
+    "row": {
+     "id": "6a9dd714-8716-465a-8baa-5167479932cb",
+     "ownerId": "synthetic-doctor-a",
+     "projectId": "7c445260-fe17-4d8f-a72f-d60f09e120cb",
+     "seriesId": "42a6dba0-fde1-4217-a15f-cf47fc388045",
+     "patientImageId": "1d735db0-f003-4500-88cc-cb38cd09df10",
+     "revision": 1,
+     "deleted": false,
+     "rep": {
+      "schemaVersion": 1,
+      "kind": "ruler",
+      "image": {
+       "sopInstanceUid": "1.2.826.0.1.3680043.10.9999.81.10.3.3",
+       "sopClassUid": "1.2.840.10008.5.1.4.1.1.2",
+       "frame": null
+      },
+      "geometry": {
+       "points": [
+        [
+         29.695999999999998,
+         29.866666666666667
+        ],
+        [
+         89.77066666666666,
+         69.97333333333333
+        ]
+       ]
+      },
+      "label": {
+       "expression": "{length}",
+       "position": null
+      },
+      "style": {
+       "colour": "#ffff80"
+      }
+     },
+     "imageFingerprint": "v1:00b78abf3392db51eb2b42355ee923a05c4678f89dd61c5263841fa6035f60da",
+     "imageFileSha256": "bee952db46761aeb473b746b5aac73cdd97a328faffa3830eb20f1d25e74205d",
+     "createdAt": "2026-01-01T00:00:01.000Z",
+     "updatedAt": "2026-01-01T00:00:01.000Z"
+    }
+   }
+  },
+  {
+   "id": "F3",
+   "name": "anchor drag: no save while dragging, one update at release (revision 2)",
+   "result": "PASS",
+   "detail": {
+    "anchors": 2,
+    "midEdit": 1,
+    "submits": 2
+   }
+  },
+  {
+   "id": "F4",
+   "name": "shape move: one update (revision 3)",
+   "result": "PASS",
+   "detail": {
+    "submits": 3
+   }
+  },
+  {
+   "id": "F5",
+   "name": "Delete: one delete; server keeps a tombstone (revision 4)",
+   "result": "PASS",
+   "detail": {
+    "rev": 4,
+    "deleted": true
+   }
+  },
+  {
+   "id": "F6",
+   "name": "Ctrl+Z of the delete restores the SAME annotation (same id, revision 5)",
+   "result": "PASS",
+   "detail": {
+    "id": "6a9dd714-8716-465a-8baa-5167479932cb",
+    "rev": 5
+   }
+  },
+  {
+   "id": "F7",
+   "name": "Ctrl+Y re-deletes (revision 6)",
+   "result": "PASS",
+   "detail": {
+    "rev": 6,
+    "deleted": true
+   }
+  },
+  {
+   "id": "F8",
+   "name": "undo of a creation tombstones it; redo restores the same id",
+   "result": "PASS",
+   "detail": {
+    "rRow1": 2,
+    "rRow2": 3
+   }
+  },
+  {
+   "id": "F9",
+   "name": "final server state equals dwv state (live rows = live annotations, exact)",
+   "result": "PASS",
+   "detail": {
+    "live": [
+     "6a9dd714-8716-465a-8baa-5167479932cb",
+     "e16dbd55-9206-485e-8027-51bea05b261c"
+    ],
+    "rows": [
+     [
+      "6a9dd714-8716-465a-8baa-5167479932cb",
+      7,
+      false
+     ],
+     [
+      "e16dbd55-9206-485e-8027-51bea05b261c",
+      3,
+      false
+     ]
+    ]
+   }
+  },
+  {
+   "id": "F10",
+   "name": "history: one entry per completed command, no duplicates",
+   "result": "PASS",
+   "detail": [
+    [
+     "6a9dd714",
+     "created",
+     0,
+     1
+    ],
+    [
+     "6a9dd714",
+     "updated",
+     1,
+     2
+    ],
+    [
+     "6a9dd714",
+     "updated",
+     2,
+     3
+    ],
+    [
+     "6a9dd714",
+     "deleted",
+     3,
+     4
+    ],
+    [
+     "6a9dd714",
+     "restored",
+     4,
+     5
+    ],
+    [
+     "6a9dd714",
+     "deleted",
+     5,
+     6
+    ],
+    [
+     "6a9dd714",
+     "restored",
+     6,
+     7
+    ],
+    [
+     "e16dbd55",
+     "created",
+     0,
+     1
+    ],
+    [
+     "e16dbd55",
+     "deleted",
+     1,
+     2
+    ],
+    [
+     "e16dbd55",
+     "restored",
+     2,
+     3
+    ]
+   ]
+  },
+  {
+   "id": "G1",
+   "name": "#82: shortcuts suspended → Delete/Backspace/Ctrl+Z/Ctrl+Y change nothing, save nothing",
+   "result": "PASS",
+   "detail": {
+    "submits": 0
+   }
+  },
+  {
+   "id": "G2",
+   "name": "#82: shortcuts restored → Delete works and is saved once",
+   "result": "PASS",
+   "detail": {
+    "submits": 1
+   }
+  },
+  {
+   "id": "Q1",
+   "name": "committed but response lost: \"error\", never \"saved\"; retry with the same mutation id reconciles; one history entry",
+   "result": "PASS",
+   "detail": {
+    "st1": "error",
+    "st2": "saved",
+    "added": 1
+   }
+  },
+  {
+   "id": "Q2",
+   "name": "concurrent change in another tab: \"conflict\", no silent overwrite, local draft kept",
+   "result": "PASS",
+   "detail": {
+    "other": 200,
+    "st3": "conflict",
+    "server": "other tab"
+   }
+  },
+  {
+   "id": "Q3",
+   "name": "explicit \"keep mine\" saves the draft over the CURRENT revision",
+   "result": "PASS",
+   "detail": {}
+  },
+  {
+   "id": "Q4",
+   "name": "user switched: the change is held (\"blocked\"), nothing is sent",
+   "result": "PASS",
+   "detail": {}
+  },
+  {
+   "id": "C0",
+   "name": "fixture really out of order: dwv slice order ≠ file order ≠ arrival order",
+   "result": "PASS",
+   "detail": {
+    "sliceUids": [
+     "1.2.826.0.1.3680043.10.9999.81.12.3.2",
+     "1.2.826.0.1.3680043.10.9999.81.12.3.4",
+     "1.2.826.0.1.3680043.10.9999.81.12.3.5",
+     "1.2.826.0.1.3680043.10.9999.81.12.3.3",
+     "1.2.826.0.1.3680043.10.9999.81.12.3.1"
+    ],
+    "arrivalOrderSops": [
+     "1.2.826.0.1.3680043.10.9999.81.12.3.5",
+     "1.2.826.0.1.3680043.10.9999.81.12.3.4",
+     "1.2.826.0.1.3680043.10.9999.81.12.3.3",
+     "1.2.826.0.1.3680043.10.9999.81.12.3.2",
+     "1.2.826.0.1.3680043.10.9999.81.12.3.1"
+    ],
+    "files": [
+     "/dicom/ooo/s001.dcm",
+     "/dicom/ooo/s002.dcm",
+     "/dicom/ooo/s003.dcm",
+     "/dicom/ooo/s004.dcm",
+     "/dicom/ooo/s005.dcm"
+    ]
+   }
+  },
+  {
+   "id": "C1",
+   "name": "annotation bound to the SOP UID on screen, not to a file ordinal",
+   "result": "PASS",
+   "detail": {
+    "sop": "1.2.826.0.1.3680043.10.9999.81.12.3.4",
+    "file": 3
+   }
+  },
+  {
+   "id": "C2",
+   "name": "while files are still arriving the volume is not verified (hydration gate closed)",
+   "result": "PASS",
+   "detail": {
+    "early": {
+     "volume": "pending",
+     "code": "pending"
+    },
+    "earlyBegin": "none"
+   }
+  },
+  {
+   "id": "C3",
+   "name": "after a different arrival order the annotation is restored on its SOP UID only",
+   "result": "PASS",
+   "detail": {
+    "j": 1,
+    "vis": true,
+    "others": [
+     false,
+     false,
+     false,
+     false
+    ],
+    "h": {
+     "status": "hydrated",
+     "restored": [
+      "1a4bdbb7-b5b1-4bd3-8cab-95efcf1c2188"
+     ],
+     "refused": []
+    }
+   }
+  },
+  {
+   "id": "C4",
+   "name": "partial load (one file failed): volume unavailable, hydration refused, nothing restored",
+   "result": "PASS",
+   "detail": {
+    "volume": {
+     "status": "unavailable",
+     "code": "incompleteLoad"
+    },
+    "ph": {
+     "status": "volumeNotVerified",
+     "code": "incompleteLoad",
+     "restored": [],
+     "refused": []
+    }
+   }
+  },
+  {
+   "id": "D1",
+   "name": "same SOP UIDs but changed image geometry → every record refused (fingerprintMismatch)",
+   "result": "PASS",
+   "detail": {
+    "status": "hydrated",
+    "restored": [],
+    "refused": [
+     {
+      "id": "c1f15462-40ff-4145-88ac-69ae6424261d",
+      "code": "fingerprintMismatch"
+     },
+     {
+      "id": "84ad918e-0a44-4285-91ee-39475b538fc4",
+      "code": "fingerprintMismatch"
+     }
+    ]
+   }
+  },
+  {
+   "id": "D2",
+   "name": "SOP Instance UID not in this Series → refused (imageNotLoaded); the other record is still restored",
+   "result": "PASS",
+   "detail": {
+    "label": "SOP Instance UID not in this Series",
+    "status": "hydrated",
+    "restored": [
+     "84ad918e-0a44-4285-91ee-39475b538fc4"
+    ],
+    "refused": [
+     {
+      "id": "c1f15462-40ff-4145-88ac-69ae6424261d",
+      "code": "imageNotLoaded"
+     }
+    ],
+    "live": 1
+   }
+  },
+  {
+   "id": "D3",
+   "name": "record names another image id than the one this SOP was loaded from → refused (imageIdMismatch); the other record is still restored",
+   "result": "PASS",
+   "detail": {
+    "label": "record names another image id than the one this SOP was loaded from",
+    "status": "hydrated",
+    "restored": [
+     "84ad918e-0a44-4285-91ee-39475b538fc4"
+    ],
+    "refused": [
+     {
+      "id": "c1f15462-40ff-4145-88ac-69ae6424261d",
+      "code": "imageIdMismatch"
+     }
+    ],
+    "live": 1
+   }
+  },
+  {
+   "id": "D4",
+   "name": "SOP Class UID differs → refused (imageIdentityMismatch); the other record is still restored",
+   "result": "PASS",
+   "detail": {
+    "label": "SOP Class UID differs",
+    "status": "hydrated",
+    "restored": [
+     "84ad918e-0a44-4285-91ee-39475b538fc4"
+    ],
+    "refused": [
+     {
+      "id": "c1f15462-40ff-4145-88ac-69ae6424261d",
+      "code": "imageIdentityMismatch"
+     }
+    ],
+    "live": 1
+   }
+  },
+  {
+   "id": "D5",
+   "name": "frame reference (multi-frame) is unsupported → refused (unsupportedFrame); the other record is still restored",
+   "result": "PASS",
+   "detail": {
+    "label": "frame reference (multi-frame) is unsupported",
+    "status": "hydrated",
+    "restored": [
+     "84ad918e-0a44-4285-91ee-39475b538fc4"
+    ],
+    "refused": [
+     {
+      "id": "c1f15462-40ff-4145-88ac-69ae6424261d",
+      "code": "unsupportedFrame"
+     }
+    ],
+    "live": 1
+   }
+  },
+  {
+   "id": "D6",
+   "name": "unknown schema version → refused (unsupportedVersion); the other record is still restored",
+   "result": "PASS",
+   "detail": {
+    "label": "unknown schema version",
+    "status": "hydrated",
+    "restored": [
+     "84ad918e-0a44-4285-91ee-39475b538fc4"
+    ],
+    "refused": [
+     {
+      "id": "c1f15462-40ff-4145-88ac-69ae6424261d",
+      "code": "unsupportedVersion"
+     }
+    ],
+    "live": 1
+   }
+  },
+  {
+   "id": "D7",
+   "name": "extra field (e.g. a stored measurement) is refused → refused (shape); the other record is still restored",
+   "result": "PASS",
+   "detail": {
+    "label": "extra field (e.g. a stored measurement) is refused",
+    "status": "hydrated",
+    "restored": [
+     "84ad918e-0a44-4285-91ee-39475b538fc4"
+    ],
+    "refused": [
+     {
+      "id": "c1f15462-40ff-4145-88ac-69ae6424261d",
+      "code": "shape"
+     }
+    ],
+    "live": 1
+   }
+  },
+  {
+   "id": "D8",
+   "name": "non-finite / missing coordinate → refused (badGeometry); the other record is still restored",
+   "result": "PASS",
+   "detail": {
+    "label": "non-finite / missing coordinate",
+    "status": "hydrated",
+    "restored": [
+     "84ad918e-0a44-4285-91ee-39475b538fc4"
+    ],
+    "refused": [
+     {
+      "id": "c1f15462-40ff-4145-88ac-69ae6424261d",
+      "code": "badGeometry"
+     }
+    ],
+    "live": 1
+   }
+  },
+  {
+   "id": "D9",
+   "name": "coordinates far outside the image → refused (outOfBounds); the other record is still restored",
+   "result": "PASS",
+   "detail": {
+    "label": "coordinates far outside the image",
+    "status": "hydrated",
+    "restored": [
+     "84ad918e-0a44-4285-91ee-39475b538fc4"
+    ],
+    "refused": [
+     {
+      "id": "c1f15462-40ff-4145-88ac-69ae6424261d",
+      "code": "outOfBounds"
+     }
+    ],
+    "live": 1
+   }
+  },
+  {
+   "id": "D10",
+   "name": "control characters in the label → refused (badLabel); the other record is still restored",
+   "result": "PASS",
+   "detail": {
+    "label": "control characters in the label",
+    "status": "hydrated",
+    "restored": [
+     "84ad918e-0a44-4285-91ee-39475b538fc4"
+    ],
+    "refused": [
+     {
+      "id": "c1f15462-40ff-4145-88ac-69ae6424261d",
+      "code": "badLabel"
+     }
+    ],
+    "live": 1
+   }
+  },
+  {
+   "id": "D11",
+   "name": "image file changed in storage since it was annotated → refused (imageChanged); the other record is still restored",
+   "result": "PASS",
+   "detail": {
+    "label": "image file changed in storage since it was annotated",
+    "status": "hydrated",
+    "restored": [
+     "84ad918e-0a44-4285-91ee-39475b538fc4"
+    ],
+    "refused": [
+     {
+      "id": "c1f15462-40ff-4145-88ac-69ae6424261d",
+      "code": "imageChanged"
+     }
+    ],
+    "live": 1
+   }
+  },
+  {
+   "id": "D12",
+   "name": "multi-frame image: volume unavailable, no hydration, a drawing is not saved",
+   "result": "PASS",
+   "detail": {
+    "mfVolume": {
+     "status": "unavailable",
+     "code": "multiframe"
+    },
+    "mh": {
+     "status": "volumeNotVerified",
+     "code": "multiframe",
+     "restored": [],
+     "refused": []
+    },
+    "submits": 0,
+    "ignored": {
+     "boundaries": 1,
+     "ignoredBeforeHydration": 1,
+     "staleIgnored": 0,
+     "unpersistable": []
+    }
+   }
+  },
+  {
+   "id": "E1",
+   "name": "second hydration of the same load is refused; no duplicates",
+   "result": "PASS",
+   "detail": {
+    "e1a": 2,
+    "e1b": "alreadyHydrated",
+    "live": 2
+   }
+  },
+  {
+   "id": "E2",
+   "name": "an id listed twice in one response is refused in every copy (fail closed); the other record is restored; nothing duplicated",
+   "result": "PASS",
+   "detail": {
+    "restored": [
+     "84ad918e-0a44-4285-91ee-39475b538fc4"
+    ],
+    "refused": [
+     {
+      "id": "c1f15462-40ff-4145-88ac-69ae6424261d",
+      "code": "duplicate"
+     },
+     {
+      "id": "c1f15462-40ff-4145-88ac-69ae6424261d",
+      "code": "duplicate"
+     }
+    ],
+    "live": 1
+   }
+  },
+  {
+   "id": "E3",
+   "name": "stale hydration callback (replaced load) is ignored; the current load restores exactly once",
+   "result": "PASS",
+   "detail": {
+    "slow": "stale",
+    "fresh": 2,
+    "live": 2
+   }
+  },
+  {
+   "id": "E4",
+   "name": "another user's request restores none of these annotations",
+   "result": "PASS",
+   "detail": {
+    "status": "hydrated",
+    "restored": [],
+    "refused": []
+   }
+  }
+ ],
+ "evidence": {
+  "server-aniso-dpr1": [
+   {
+    "id": "8e749f4d-87aa-431d-8854-3d41119b9a93",
+    "revision": 3,
+    "deleted": false,
+    "kind": "ruler",
+    "keys": [
+     "id",
+     "ownerId",
+     "projectId",
+     "seriesId",
+     "patientImageId",
+     "revision",
+     "deleted",
+     "rep",
+     "imageFingerprint",
+     "imageFileSha256",
+     "createdAt",
+     "updatedAt"
+    ]
+   },
+   {
+    "id": "15c87654-ae0d-427e-8be8-b90908ce8029",
+    "revision": 1,
+    "deleted": false,
+    "kind": "rectangle",
+    "keys": [
+     "id",
+     "ownerId",
+     "projectId",
+     "seriesId",
+     "patientImageId",
+     "revision",
+     "deleted",
+     "rep",
+     "imageFingerprint",
+     "imageFileSha256",
+     "createdAt",
+     "updatedAt"
+    ]
+   },
+   {
+    "id": "e6ef8e5e-91a5-43b2-bf69-3169c1231f37",
+    "revision": 1,
+    "deleted": false,
+    "kind": "ruler",
+    "keys": [
+     "id",
+     "ownerId",
+     "projectId",
+     "seriesId",
+     "patientImageId",
+     "revision",
+     "deleted",
+     "rep",
+     "imageFingerprint",
+     "imageFileSha256",
+     "createdAt",
+     "updatedAt"
+    ]
+   }
+  ],
+  "restored-aniso-dpr1": [
+   {
+    "id": "8e749f4d-87aa-431d-8854-3d41119b9a93",
+    "kind": "ruler",
+    "expected": 73.08360368175006,
+    "dwv": 73.08360368175006,
+    "text": "73.08 mm",
+    "readout": {
+     "text": "73.08 mm",
+     "value": 73.08360368175006,
+     "unit": "mm"
+    },
+    "quantification": {
+     "length": {
+      "value": 73.08360368175006,
+      "unit": "unit.mm"
+     }
+    },
+    "label": "73.08 mm\nNote: Lesion A (synthetic)",
+    "session1": 73.08360368175006
+   },
+   {
+    "id": "15c87654-ae0d-427e-8be8-b90908ce8029",
+    "kind": "rectangle",
+    "expected": 11.995709439999995,
+    "dwv": 11.995709439999995,
+    "text": "12 cm²",
+    "readout": {
+     "text": "12 cm²",
+     "value": 11.995709439999995,
+     "unit": "cm²"
+    },
+    "quantification": {
+     "width": {
+      "value": 30.03733333333333,
+      "unit": "unit.mm"
+     },
+     "height": {
+      "value": 39.93599999999999,
+      "unit": "unit.mm"
+     },
+     "surface": {
+      "value": 11.995709439999995,
+      "unit": "unit.cm2"
+     },
+     "min": {
+      "value": -100,
+      "unit": "HU"
+     },
+     "max": {
+      "value": 400,
+      "unit": "HU"
+     },
+     "mean": {
+      "value": -55.733333333333334,
+      "unit": "HU"
+     },
+     "stdDev": {
+      "value": 130.0376697559425,
+      "unit": "HU"
+     }
+    },
+    "label": "12 cm²",
+    "session1": 11.995709439999995
+   },
+   {
+    "id": "e6ef8e5e-91a5-43b2-bf69-3169c1231f37",
+    "kind": "ruler",
+    "expected": 25.56081534707242,
+    "dwv": 25.56081534707242,
+    "text": "25.56 mm",
+    "readout": {
+     "text": "25.56 mm",
+     "value": 25.56081534707242,
+     "unit": "mm"
+    },
+    "quantification": {
+     "length": {
+      "value": 25.56081534707242,
+      "unit": "unit.mm"
+     }
+    },
+    "label": "25.56 mm",
+    "session1": 25.56081534707242
+   }
+  ],
+  "server-iso-dpr1": [
+   {
+    "id": "cad8099b-72e6-454c-a356-36ffdfad53e4",
+    "revision": 3,
+    "deleted": false,
+    "kind": "ruler",
+    "keys": [
+     "id",
+     "ownerId",
+     "projectId",
+     "seriesId",
+     "patientImageId",
+     "revision",
+     "deleted",
+     "rep",
+     "imageFingerprint",
+     "imageFileSha256",
+     "createdAt",
+     "updatedAt"
+    ]
+   },
+   {
+    "id": "c20483f5-1c6b-4ec9-9ce2-ebfa5f9e51a5",
+    "revision": 1,
+    "deleted": false,
+    "kind": "rectangle",
+    "keys": [
+     "id",
+     "ownerId",
+     "projectId",
+     "seriesId",
+     "patientImageId",
+     "revision",
+     "deleted",
+     "rep",
+     "imageFingerprint",
+     "imageFileSha256",
+     "createdAt",
+     "updatedAt"
+    ]
+   },
+   {
+    "id": "0763e537-49b9-4df2-a6f8-7bf50685ed9f",
+    "revision": 1,
+    "deleted": false,
+    "kind": "ruler",
+    "keys": [
+     "id",
+     "ownerId",
+     "projectId",
+     "seriesId",
+     "patientImageId",
+     "revision",
+     "deleted",
+     "rep",
+     "imageFingerprint",
+     "imageFileSha256",
+     "createdAt",
+     "updatedAt"
+    ]
+   }
+  ],
+  "restored-iso-dpr1": [
+   {
+    "id": "cad8099b-72e6-454c-a356-36ffdfad53e4",
+    "kind": "ruler",
+    "expected": 87.93235638577846,
+    "dwv": 87.93235638577848,
+    "text": "87.93 mm",
+    "readout": {
+     "text": "87.93 mm",
+     "value": 87.93235638577848,
+     "unit": "mm"
+    },
+    "quantification": {
+     "length": {
+      "value": 87.93235638577848,
+      "unit": "unit.mm"
+     }
+    },
+    "label": "87.93 mm\nNote: Lesion A (synthetic)",
+    "session1": 87.93235638577848
+   },
+   {
+    "id": "c20483f5-1c6b-4ec9-9ce2-ebfa5f9e51a5",
+    "kind": "rectangle",
+    "expected": 14.611251199999995,
+    "dwv": 14.611251199999995,
+    "text": "14.61 cm²",
+    "readout": {
+     "text": "14.61 cm²",
+     "value": 14.611251199999995,
+     "unit": "cm²"
+    },
+    "quantification": {
+     "width": {
+      "value": 41.81333333333333,
+      "unit": "unit.mm"
+     },
+     "height": {
+      "value": 34.94399999999999,
+      "unit": "unit.mm"
+     },
+     "surface": {
+      "value": 14.611251199999995,
+      "unit": "unit.cm2"
+     },
+     "min": {
+      "value": -100,
+      "unit": "HU"
+     },
+     "max": {
+      "value": 400,
+      "unit": "HU"
+     },
+     "mean": {
+      "value": -55.733333333333334,
+      "unit": "HU"
+     },
+     "stdDev": {
+      "value": 130.0376697559425,
+      "unit": "HU"
+     }
+    },
+    "label": "14.61 cm²",
+    "session1": 14.611251199999995
+   },
+   {
+    "id": "0763e537-49b9-4df2-a6f8-7bf50685ed9f",
+    "kind": "ruler",
+    "expected": 29.796914916580757,
+    "dwv": 29.796914916580757,
+    "text": "29.8 mm",
+    "readout": {
+     "text": "29.8 mm",
+     "value": 29.796914916580757,
+     "unit": "mm"
+    },
+    "quantification": {
+     "length": {
+      "value": 29.796914916580757,
+      "unit": "unit.mm"
+     }
+    },
+    "label": "29.8 mm",
+    "session1": 29.796914916580757
+   }
+  ],
+  "history": [
+   [
+    "6a9dd714",
+    "created",
+    0,
+    1
+   ],
+   [
+    "6a9dd714",
+    "updated",
+    1,
+    2
+   ],
+   [
+    "6a9dd714",
+    "updated",
+    2,
+    3
+   ],
+   [
+    "6a9dd714",
+    "deleted",
+    3,
+    4
+   ],
+   [
+    "6a9dd714",
+    "restored",
+    4,
+    5
+   ],
+   [
+    "6a9dd714",
+    "deleted",
+    5,
+    6
+   ],
+   [
+    "6a9dd714",
+    "restored",
+    6,
+    7
+   ],
+   [
+    "e16dbd55",
+    "created",
+    0,
+    1
+   ],
+   [
+    "e16dbd55",
+    "deleted",
+    1,
+    2
+   ],
+   [
+    "e16dbd55",
+    "restored",
+    2,
+    3
+   ]
+  ],
+  "ooo": {
+   "sliceUids": [
+    "1.2.826.0.1.3680043.10.9999.81.12.3.2",
+    "1.2.826.0.1.3680043.10.9999.81.12.3.4",
+    "1.2.826.0.1.3680043.10.9999.81.12.3.5",
+    "1.2.826.0.1.3680043.10.9999.81.12.3.3",
+    "1.2.826.0.1.3680043.10.9999.81.12.3.1"
+   ],
+   "arrivalOrderSops": [
+    "1.2.826.0.1.3680043.10.9999.81.12.3.5",
+    "1.2.826.0.1.3680043.10.9999.81.12.3.4",
+    "1.2.826.0.1.3680043.10.9999.81.12.3.3",
+    "1.2.826.0.1.3680043.10.9999.81.12.3.2",
+    "1.2.826.0.1.3680043.10.9999.81.12.3.1"
+   ],
+   "files": [
+    "/dicom/ooo/s001.dcm",
+    "/dicom/ooo/s002.dcm",
+    "/dicom/ooo/s003.dcm",
+    "/dicom/ooo/s004.dcm",
+    "/dicom/ooo/s005.dcm"
+   ]
+  }
+ },
+ "browser": "Chrome/159.0.8154.59",
+ "devicePixelRatio": 1,
+ "console": [],
+ "finishedAt": "2026-12-10T05:29:27.942Z",
+ "summary": {
+  "pass": 77,
+  "fail": 0
+ }
+}
