@@ -75,6 +75,14 @@ const projects = {
   projectSeries: '/projects/:projectId/patients/:patientId/series/:seriesId',
   projectImageFile:
     '/projects/:projectId/patients/:patientId/series/:seriesId/images/:imageId/file',
+  projectVoteCreate:
+    '/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/images/:imageId/review/votes',
+  projectVotePatch:
+    '/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/images/:imageId/review/votes/:voteId',
+  projectBulkVotes:
+    '/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/review/votes',
+  projectCompleteReview:
+    '/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/review/complete',
 };
 
 const uploadSessions = {

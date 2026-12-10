@@ -61,6 +61,24 @@ export const requireProjectAdmin = (ctx: Ctx) => {
   return actor;
 };
 
+/** A technical administrator never inherits a clinical reviewer capability. */
+export const requireProjectClinicalReviewer = (ctx: Ctx) => {
+  const actor = projectActor(ctx);
+  if (!actor.clinical || actor.admin) throw forbidden();
+  const token = getSecurityContentFromResponse(ctx) as Token & {
+    name?: unknown;
+    preferred_username?: unknown;
+  };
+  return {
+    id: actor.id,
+    name:
+      (typeof token.name === 'string' && token.name) ||
+      (typeof token.preferred_username === 'string' &&
+        token.preferred_username) ||
+      actor.id,
+  };
+};
+
 /** One MVCC view for authorization, membership and all clinical evidence. */
 export const withProjectRead = <T>(
   read: (transaction: Transaction) => Promise<T>
@@ -180,15 +198,25 @@ export const updateProject = async (
 export const setProjectArchived = async (
   projectId: string,
   archived: boolean
-) => {
-  const project = await getManagedProject(projectId);
-  await project.update({
-    status: archived
-      ? ResearchProjectStatus.ARCHIVED
-      : ResearchProjectStatus.ACTIVE,
+) =>
+  sequelize.transaction(async (transaction) => {
+    if (!validProjectId(projectId)) throw notFound();
+    // Clinical writes take the same project row lock after the freeze lock.
+    const project = await ResearchProject.findByPk(projectId, {
+      lock: transaction.LOCK.UPDATE,
+      transaction,
+    });
+    if (!project) throw notFound();
+    await project.update(
+      {
+        status: archived
+          ? ResearchProjectStatus.ARCHIVED
+          : ResearchProjectStatus.ACTIVE,
+      },
+      { transaction }
+    );
+    return project;
   });
-  return project;
-};
 
 /** Membership and the complete active physical hierarchy in one query. */
 export const projectSeriesChain = async (

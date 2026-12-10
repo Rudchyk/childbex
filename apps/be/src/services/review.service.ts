@@ -316,7 +316,7 @@ export interface VoteInput {
 }
 
 /** Checks the form of a precondition (before any lock is taken). */
-const checkPrecondition = (expected: VotePrecondition | null | undefined): VotePrecondition => {
+export const checkPrecondition = (expected: VotePrecondition | null | undefined): VotePrecondition => {
   if (expected === undefined || expected === null) {
     throw new ReviewError(
       'VOTE_PRECONDITION_REQUIRED',
@@ -341,7 +341,7 @@ const checkPrecondition = (expected: VotePrecondition | null | undefined): VoteP
 };
 
 /** Whether the stored own vote (or its absence) is the version that was seen. */
-const isExpected = (
+export const isExpected = (
   stored: Pick<PatientImageReviewVote, 'id' | 'revision'> | null | undefined,
   expected: VotePrecondition
 ) =>
@@ -349,7 +349,7 @@ const isExpected = (
     ? !stored
     : !!stored && stored.id === expected.voteId && stored.revision === expected.revision;
 
-const voteConflict = (images = 1) =>
+export const voteConflict = (images = 1) =>
   new ReviewError(
     'VOTE_CONFLICT',
     images > 1

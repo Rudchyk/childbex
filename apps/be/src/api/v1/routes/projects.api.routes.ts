@@ -35,6 +35,7 @@ import {
   projectImageSource,
   requireActiveProject,
   requireProjectAdmin,
+  requireProjectClinicalReviewer,
   setProjectArchived,
   updateProject,
   withProjectRead,
@@ -47,6 +48,7 @@ import {
   projectStudySeries,
 } from '../../../services/project-read.service';
 import { openUploadFile } from '../../../services/patient-image-file.service';
+import './project-review.api.routes';
 
 const tags = [Tags.PATIENTS];
 const security = getKeycloakSecurity();
@@ -60,7 +62,9 @@ const privateJson = <T>(value: T) =>
 const viewer = (ctx: Ctx) => {
   const actor = projectActor(ctx);
   // Technical administrators and ordinary users receive no clinical evidence.
-  return actor.clinical && !actor.admin ? actor.id : null;
+  return actor.clinical && !actor.admin
+    ? requireProjectClinicalReviewer(ctx).id
+    : null;
 };
 
 router

@@ -1,5 +1,6 @@
 import {
   projectActor,
+  requireProjectClinicalReviewer,
   requireProjectAdmin,
   trustedProjectRoles,
   validProjectId,
@@ -78,5 +79,21 @@ describe('project access role scope', () => {
     expect(
       projectActor(actor(['doctor'], { dashboard: ['admin'] }))
     ).toMatchObject({ admin: true, clinical: true });
+  });
+
+  it('allows only doctor or principle without dashboard administration to write clinically', () => {
+    expect(requireProjectClinicalReviewer(actor(['doctor']))).toMatchObject({
+      id: 'synthetic-subject',
+    });
+    expect(requireProjectClinicalReviewer(actor(['principle']))).toMatchObject({
+      id: 'synthetic-subject',
+    });
+    for (const context of [
+      actor(['user']),
+      actor([], { dashboard: ['admin'] }),
+      actor(['doctor'], { dashboard: ['admin'] }),
+    ]) {
+      expect(() => requireProjectClinicalReviewer(context)).toThrow();
+    }
   });
 });

@@ -1,4 +1,4 @@
-# Issue #99 Phase 99.2: Research Project read API
+# Issue #99 Phases 99.2–99.3: Research Project API
 
 All paths below use `/api/v1`. A project UUID is mandatory. No request uses a
 selected GUI project, implicit first project, slug, header, or query fallback.
@@ -28,8 +28,11 @@ Authenticated `user`, `doctor`, `principle` and dashboard administrators may
 read the physical archive in an active project.
 Only doctor/principle receive their own review evidence; technical admins and
 ordinary users receive no clinical vote/completion fields. Admin capability
-does not grant a clinical vote or resolution right. Role provisioning and
-clinical write checks remain Issue #84 and Phase 99.3.
+does not grant a clinical vote or resolution right. Role provisioning remains
+Issue #84, and resolution APIs remain outside this phase.
+Project clinical writes require `doctor` or `principle` without
+`dashboard:admin`, even when both role types appear in one token. The reviewer
+ID and name come from the authenticated token, never from a request body.
 
 Multi-query clinical reads use a PostgreSQL read-only `REPEATABLE READ`
 transaction. Project status, membership, hierarchy, vote and completion queries
@@ -53,6 +56,56 @@ The legacy `patients_images` review cache is never queried by these routes.
 The `project_image_review_states` projection remains internal; ordinary
 readers receive only their own project vote and completion evidence. HTTP JSON
 and files are private and not stored by caches.
+
+## Project-scoped clinical writes (Phase 99.3)
+
+Write paths below include `/api/v1`. They require an active project, Series
+membership, active patient, the exact Patient → Study → Series → Image chain,
+and a clinical reviewer role. Successful responses are `private, no-store` and contain
+only the caller's own vote or completion information.
+
+| Method and path                                                                                                         | Payload and result                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/images/:imageId/review/votes`          | `{vote, comment?, expected:{voteId:null,revision:null}}`; 201 `{id,vote,comment,revision}`. Creates one own vote.                                                                                |
+| `PATCH /projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/images/:imageId/review/votes/:voteId` | `{vote?,comment?,expected:{voteId,revision}}`; 200 own vote. Omitted fields stay unchanged. A current no-op returns the same revision without an event.                                          |
+| `POST /projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/review/votes`                          | `{imageIds,vote,expected:[{imageId,voteId,revision},...]}`; 200 `{requested,created,changed,unchanged}`. Expected entries name each distinct image exactly once. Existing comments are retained. |
+| `POST /projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/review/complete`                       | `{presentedImageIds,expectedImageSetRevision}`; 200 completion ID/time, stored revision, explicit and implicit counts. A repeat is a new attestation in append-only history.                     |
+
+Vote and comment writes compare the caller's own expected vote ID and monotonic
+revision under row locks. Missing `expected` is 428
+`VOTE_PRECONDITION_REQUIRED`; malformed inputs are 400; a stale, duplicate or
+ABA request is 409 `VOTE_CONFLICT`. Wrong project/resource/vote ownership is
+404 without peer details. Unauthorized roles are 403. A bulk conflict rolls
+back every selected change. No-op requests still check the precondition.
+
+Complete Review requires the exact non-broken image IDs and the
+`currentImageSetRevision` returned by a scoped read. Empty, changed or
+incomplete sets are rejected; geometry, orientation and multiframe checks use
+the existing Series stack rules. A mismatch is 409 `SERIES_CHANGED`; a Series
+that cannot be shown completely is 409 `SERIES_NOT_FULLY_REVIEWABLE`. The
+server validates the presented set; the GUI must also refuse completion unless
+every expected DICOM instance loaded and decoded successfully (#83). Explicit
+votes override the reviewer's implicit Normal. Historical completion rows and
+legacy per-image completion provenance remain immutable.
+
+Each mutation uses the global shared review-freeze advisory lock first (409
+`REVIEW_FROZEN` when frozen; 409 `REVIEW_LOCKED` during exclusive snapshot or
+freeze work). It then locks the project, active patient and Study rows
+`FOR SHARE`, the physical Series row `FOR UPDATE`, and image rows by ascending UUID
+`FOR NO KEY UPDATE`. Project archive/restore uses the same project row lock.
+The Series lock blocks FK-backed inserts/reassignment until completion or vote
+validation ends; future #101 mutations must take the same physical
+Patient → Study → Series → ascending Image order before changing the image set.
+Future #86/#88 project resolution writers must use the same project and image
+lock order before changing resolution evidence.
+Votes, append-only events, completion and the internal project projection are
+saved in one transaction. Projection recomputation reads only that project's
+votes, latest per-reviewer completions, legacy image completions and active
+resolution; it does not write legacy global clinical caches or another project.
+
+These routes implement scoped writes, not full Blind Review. The future #85
+exposure key remains authenticated reviewer ID plus physical Series ID across
+all projects. Existing historical reviews are not claimed to be independent.
 
 ## GUI contract and negative cases for #100
 

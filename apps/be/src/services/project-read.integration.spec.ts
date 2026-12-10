@@ -1,7 +1,7 @@
 /** Issue #99: synthetic project reads in a fresh scratch schema of the approved
  * disposable database. Public and all pre-existing contents are untouched. */
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -40,14 +40,20 @@ const I2 = '99999999-9999-4999-8999-000000000042';
 const IA = '99999999-9999-4999-8999-000000000043';
 const IB = '99999999-9999-4999-8999-000000000044';
 const I_NEW = '99999999-9999-4999-8999-000000000045';
+const IB_MORE = '99999999-9999-4999-8999-000000000046';
+const imageSetRevisionFor = (ids: readonly string[]) =>
+  createHash('sha256')
+    .update([...ids].sort().join('\n'))
+    .digest('hex');
 
-suite('Issue #99 project read API (approved disposable PostgreSQL)', () => {
+suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
   let admin: Sequelize;
   let db: Sequelize;
   let scratch: string;
   let root: string;
   let server: Server;
   let origin: string;
+  const arrivals = new Map<string, () => void>();
 
   beforeAll(async () => {
     require('dotenv').config({ path: 'apps/be/.env.local', quiet: true });
@@ -281,6 +287,7 @@ suite('Issue #99 project read API (approved disposable PostgreSQL)', () => {
         ) => {
           const user = req.header('x-test-user');
           if (!user) return void res.status(401).end();
+          arrivals.get(req.header('x-test-arrival') ?? '')?.();
           (req as unknown as { kauth: unknown }).kauth = {
             grant: {
               access_token: {
@@ -368,6 +375,88 @@ suite('Issue #99 project read API (approved disposable PostgreSQL)', () => {
       cleanup: () =>
         ProjectSeriesReviewCompletion.removeHook('beforeFind', hookName),
     };
+  };
+
+  const pauseProjectVoteLookup = () => {
+    const {
+      ProjectImageReviewVote,
+    } = require('../db/models/ProjectReview.model');
+    let entered!: () => void;
+    let resume!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const hookName = `issue99_${randomBytes(8).toString('hex')}`;
+    ProjectImageReviewVote.addHook('beforeFind', hookName, async () => {
+      ProjectImageReviewVote.removeHook('beforeFind', hookName);
+      entered();
+      await held;
+    });
+    return {
+      reached,
+      resume,
+      cleanup: () => ProjectImageReviewVote.removeHook('beforeFind', hookName),
+    };
+  };
+
+  const pauseCompletionCreate = () => {
+    const {
+      ProjectSeriesReviewCompletion,
+    } = require('../db/models/ProjectReview.model');
+    let entered!: () => void;
+    let resume!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const hookName = `issue99_${randomBytes(8).toString('hex')}`;
+    ProjectSeriesReviewCompletion.addHook(
+      'beforeCreate',
+      hookName,
+      async () => {
+        ProjectSeriesReviewCompletion.removeHook('beforeCreate', hookName);
+        entered();
+        await held;
+      }
+    );
+    return {
+      reached,
+      resume,
+      cleanup: () =>
+        ProjectSeriesReviewCompletion.removeHook('beforeCreate', hookName),
+    };
+  };
+
+  const arrivedRequest = (
+    key: string,
+    route: string,
+    body: unknown,
+    user = 'r2',
+    roles = 'doctor',
+    clientRoles = ''
+  ) => {
+    let arrived!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    arrivals.set(key, arrived);
+    const response = fetch(`${origin}/api/v1${route}`, {
+      method: 'POST',
+      headers: {
+        'x-test-user': user,
+        'x-test-roles': roles,
+        'x-test-arrival': key,
+        ...(clientRoles ? { 'x-test-client-roles': clientRoles } : {}),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    return { reached, response, cleanup: () => arrivals.delete(key) };
   };
 
   it('manages active and archived projects without deletion or slug changes', async () => {
@@ -628,5 +717,817 @@ suite('Issue #99 project read API (approved disposable PostgreSQL)', () => {
       before.ownCompletion.imageSetRevision
     );
     expect(after.ownCompletion.current).toBe(false);
+  });
+
+  const writeBase = (
+    projectId: string,
+    patientId = P1,
+    studyId = ST1,
+    seriesId = SHARED
+  ) =>
+    `/projects/${projectId}/patients/${patientId}/studies/${studyId}/series/${seriesId}`;
+  const votePath = (projectId: string, imageId: string) =>
+    `${writeBase(projectId)}/images/${imageId}/review/votes`;
+  const none = { voteId: null, revision: null };
+
+  it('writes independent project votes and projection state without changing legacy clinical fields', async () => {
+    const physical = path.join(root, P1, SHARED, `${I_NEW}.dcm`);
+    const beforeFile = await readFile(physical);
+    const before = await db.query<{
+      status: string;
+      reviewState: string;
+      votesCount: number;
+    }>(
+      'SELECT status, "reviewState", "votesCount" FROM patients_images WHERE id = :id',
+      { replacements: { id: I_NEW }, type: QueryTypes.SELECT }
+    );
+    const a = await call('POST', votePath(A, I_NEW), 'r1', 'doctor', {
+      vote: 'normal',
+      expected: none,
+    });
+    expect(a.status).toBe(201);
+    expect(a.headers.get('cache-control')).toBe('private, no-store');
+    expect(await a.json()).toMatchObject({ vote: 'normal', revision: 1 });
+    const b = await call('POST', votePath(B, I_NEW), 'r1', 'principle', {
+      vote: 'abnormal',
+      comment: 'B only',
+      expected: none,
+    });
+    expect(b.status).toBe(201);
+    expect(await b.json()).toMatchObject({
+      vote: 'abnormal',
+      comment: 'B only',
+      revision: 1,
+    });
+    const peer = await call('POST', votePath(A, I_NEW), 'r2', 'doctor', {
+      vote: 'abnormal',
+      expected: none,
+    });
+    expect(peer.status).toBe(201);
+    const states = await db.query<{
+      projectId: string;
+      reviewState: string;
+      votesCount: number;
+    }>(
+      'SELECT "projectId", "reviewState", "votesCount" FROM project_image_review_states WHERE "patientImageId" = :id ORDER BY "projectId"',
+      { replacements: { id: I_NEW }, type: QueryTypes.SELECT }
+    );
+    expect(states).toEqual([
+      expect.objectContaining({
+        projectId: A,
+        reviewState: 'CONFLICTED',
+        votesCount: 2,
+      }),
+      expect.objectContaining({
+        projectId: B,
+        reviewState: 'ABNORMAL',
+        votesCount: 1,
+      }),
+    ]);
+    const after = await db.query<{
+      status: string;
+      reviewState: string;
+      votesCount: number;
+    }>(
+      'SELECT status, "reviewState", "votesCount" FROM patients_images WHERE id = :id',
+      { replacements: { id: I_NEW }, type: QueryTypes.SELECT }
+    );
+    expect(after).toEqual(before);
+    expect(await readFile(physical)).toEqual(beforeFile);
+    const own = await (
+      await call('GET', `/projects/${A}/patients/${P1}/series/${SHARED}`, 'r1')
+    ).json();
+    expect(
+      own.images.find((image: { id: string }) => image.id === I_NEW).ownVote
+        .vote
+    ).toBe('normal');
+    expect(JSON.stringify(own)).not.toMatch(/B only|sub-r2|CONFLICTED/);
+  });
+
+  it('enforces role, hierarchy and OCC while preserving no-op and comment-only history', async () => {
+    const pathA = votePath(A, I_NEW);
+    const ownA = await (
+      await call('GET', `/projects/${A}/patients/${P1}/series/${SHARED}`, 'r1')
+    ).json();
+    const voteA = ownA.images.find(
+      (image: { id: string }) => image.id === I_NEW
+    ).ownVote;
+    const ownB = await (
+      await call('GET', `/projects/${B}/patients/${P1}/series/${SHARED}`, 'r1')
+    ).json();
+    const voteB = ownB.images.find(
+      (image: { id: string }) => image.id === I_NEW
+    ).ownVote;
+    const patch = (
+      expected: { voteId: string; revision: number },
+      body: Record<string, unknown>
+    ) =>
+      call('PATCH', `${pathA}/${voteA.id}`, 'r1', 'doctor', {
+        ...body,
+        expected,
+      });
+    const expected = { voteId: voteA.id, revision: 1 };
+    const eventCount = async () => {
+      const [row] = await db.query<{ count: number }>(
+        'SELECT count(*)::int AS count FROM project_image_review_vote_events WHERE "projectId" = :project AND "patientImageId" = :image AND "reviewerId" = :reviewer',
+        {
+          replacements: { project: A, image: I_NEW, reviewer: 'sub-r1' },
+          type: QueryTypes.SELECT,
+        }
+      );
+      return row.count;
+    };
+    expect(await eventCount()).toBe(1);
+    const comment = await patch(expected, { comment: 'own note' });
+    expect(comment.status).toBe(200);
+    expect(await comment.json()).toMatchObject({
+      vote: 'normal',
+      comment: 'own note',
+      revision: 2,
+    });
+    expect(await eventCount()).toBe(2);
+    const same = await patch(
+      { voteId: voteA.id, revision: 2 },
+      { comment: 'own note' }
+    );
+    expect(same.status).toBe(200);
+    expect(await same.json()).toMatchObject({ revision: 2 });
+    expect(await eventCount()).toBe(2);
+    const stale = await patch(expected, { comment: 'own note' });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: 'VOTE_CONFLICT' });
+    const abnormal = await patch(
+      { voteId: voteA.id, revision: 2 },
+      { vote: 'abnormal' }
+    );
+    expect(abnormal.status).toBe(200);
+    expect(await abnormal.json()).toMatchObject({
+      revision: 3,
+      vote: 'abnormal',
+      comment: 'own note',
+    });
+    const back = await patch(
+      { voteId: voteA.id, revision: 3 },
+      { vote: 'normal' }
+    );
+    expect(back.status).toBe(200);
+    expect(await back.json()).toMatchObject({ revision: 4, vote: 'normal' });
+    expect(
+      (await patch({ voteId: voteA.id, revision: 2 }, { vote: 'normal' }))
+        .status
+    ).toBe(409);
+    expect(await eventCount()).toBe(4);
+    expect(
+      (
+        await call('POST', pathA, 'r1', 'doctor', {
+          vote: 'normal',
+          expected: none,
+        })
+      ).status
+    ).toBe(409);
+    expect(
+      (
+        await call('PATCH', `${pathA}/${voteB.id}`, 'r1', 'doctor', {
+          vote: 'normal',
+          expected: { voteId: voteB.id, revision: 1 },
+        })
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await call('POST', pathA, 'user', 'user', {
+          vote: 'normal',
+          expected: none,
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (await adminCall('POST', pathA, { vote: 'normal', expected: none }))
+        .status
+    ).toBe(403);
+    expect(
+      (
+        await call(
+          'POST',
+          pathA,
+          'r1',
+          'doctor',
+          { vote: 'normal', expected: none },
+          'admin'
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await call('POST', pathA.replace(ST1, ST3), 'r2', 'doctor', {
+          vote: 'normal',
+          expected: none,
+        })
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await call('POST', pathA.replace(P1, P2), 'r2', 'doctor', {
+          vote: 'normal',
+          expected: none,
+        })
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await call('POST', pathA.replace(SHARED, ONLY_A), 'r2', 'doctor', {
+          vote: 'normal',
+          expected: none,
+        })
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await call('POST', pathA.replace(I_NEW, IB), 'r2', 'doctor', {
+          vote: 'normal',
+          expected: none,
+        })
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await call(
+          'POST',
+          `${writeBase(A, P2, ST3, ONLY_B)}/images/${IB}/review/votes`,
+          'r2',
+          'doctor',
+          { vote: 'normal', expected: none }
+        )
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await call('POST', pathA, 'r2', 'doctor', {
+          vote: 'normal',
+          expected: none,
+          projectId: B,
+        })
+      ).status
+    ).toBe(400);
+    expect(
+      (await call('POST', pathA, 'r2', 'doctor', { vote: 'normal' })).status
+    ).toBe(428);
+    const wrong = await call('POST', pathA, 'r2', 'doctor', {
+      vote: 'normal',
+      expected: { voteId: null, revision: 1 },
+    });
+    expect(wrong.status).toBe(400);
+    expect(await eventCount()).toBe(4);
+  });
+
+  it('bulk votes atomically with per-image OCC and preserves comments', async () => {
+    const route = `${writeBase(B)}/review/votes`;
+    const own = await (
+      await call('GET', `/projects/${B}/patients/${P1}/series/${SHARED}`, 'r1')
+    ).json();
+    const first = own.images.find(
+      (image: { id: string }) => image.id === I1
+    ).ownVote;
+    const beforeA = await (
+      await call('GET', `/projects/${A}/patients/${P1}/series/${SHARED}`, 'r1')
+    ).json();
+    const body = {
+      imageIds: [I2, I1],
+      vote: 'normal',
+      expected: [
+        { imageId: I1, voteId: first.id, revision: first.revision },
+        { imageId: I2, ...none },
+      ],
+    };
+    const response = await call('POST', route, 'r1', 'doctor', body);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      requested: 2,
+      created: 1,
+      changed: 1,
+      unchanged: 0,
+    });
+    const after = await (
+      await call('GET', `/projects/${B}/patients/${P1}/series/${SHARED}`, 'r1')
+    ).json();
+    const nowFirst = after.images.find(
+      (image: { id: string }) => image.id === I1
+    ).ownVote;
+    const nowSecond = after.images.find(
+      (image: { id: string }) => image.id === I2
+    ).ownVote;
+    expect(nowFirst).toMatchObject({
+      vote: 'normal',
+      comment: 'own B',
+      revision: 2,
+    });
+    expect(nowSecond).toMatchObject({ vote: 'normal', revision: 1 });
+    const noOp = await call('POST', route, 'r1', 'doctor', {
+      imageIds: [I1, I2],
+      vote: 'normal',
+      expected: [
+        { imageId: I1, voteId: nowFirst.id, revision: 2 },
+        { imageId: I2, voteId: nowSecond.id, revision: 1 },
+      ],
+    });
+    expect(noOp.status).toBe(200);
+    expect(await noOp.json()).toEqual({
+      requested: 2,
+      created: 0,
+      changed: 0,
+      unchanged: 2,
+    });
+    const stale = await call('POST', route, 'r1', 'doctor', {
+      imageIds: [I1, I2],
+      vote: 'abnormal',
+      expected: body.expected,
+    });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: 'VOTE_CONFLICT' });
+    const duplicate = await call('POST', route, 'r1', 'doctor', {
+      imageIds: [I1, I1],
+      vote: 'abnormal',
+      expected: body.expected,
+    });
+    expect(duplicate.status).toBe(400);
+    const unchanged = await (
+      await call('GET', `/projects/${B}/patients/${P1}/series/${SHARED}`, 'r1')
+    ).json();
+    expect(
+      unchanged.images.find((image: { id: string }) => image.id === I2).ownVote
+    ).toMatchObject({ vote: 'normal', revision: 1 });
+    const afterA = await (
+      await call('GET', `/projects/${A}/patients/${P1}/series/${SHARED}`, 'r1')
+    ).json();
+    expect(
+      afterA.images.find((image: { id: string }) => image.id === I1).ownVote
+    ).toEqual(
+      beforeA.images.find((image: { id: string }) => image.id === I1).ownVote
+    );
+  });
+
+  it('completes only the exact loaded reviewable image set and maintains implicit Normal', async () => {
+    const read = `/projects/${B}/patients/${P2}/series/${ONLY_B}`;
+    const route = `${writeBase(B, P2, ST3, ONLY_B)}/review/complete`;
+    const before = await (await call('GET', read, 'r1')).json();
+    expect(before.series.reviewable).toBe(true);
+    const body = {
+      presentedImageIds: [IB],
+      expectedImageSetRevision: before.currentImageSetRevision,
+    };
+    expect(
+      (
+        await call('POST', route, 'r1', 'doctor', {
+          ...body,
+          presentedImageIds: [],
+        })
+      ).status
+    ).toBe(400);
+    const stale = await call('POST', route, 'r1', 'doctor', {
+      ...body,
+      expectedImageSetRevision: '0'.repeat(64),
+    });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: 'SERIES_CHANGED' });
+    const completion = await call('POST', route, 'r1', 'doctor', body);
+    expect(completion.status).toBe(200);
+    const saved = await completion.json();
+    expect(saved).toMatchObject({
+      imageCount: 1,
+      implicitNormal: 1,
+      imageSetRevision: body.expectedImageSetRevision,
+    });
+    const own = await (await call('GET', read, 'r1')).json();
+    expect(own.images[0]).toMatchObject({
+      ownVote: null,
+      ownImplicitNormal: true,
+    });
+    const [state] = await db.query<{
+      reviewState: string;
+      reviewStateSource: string;
+      implicitNormals: number;
+    }>(
+      'SELECT "reviewState", "reviewStateSource", "implicitNormals" FROM project_image_review_states WHERE "projectId" = :project AND "patientImageId" = :image',
+      { replacements: { project: B, image: IB }, type: QueryTypes.SELECT }
+    );
+    expect(state).toMatchObject({
+      reviewState: 'NORMAL',
+      reviewStateSource: 'FINISH_REVIEW',
+      implicitNormals: 1,
+    });
+    expect(
+      (
+        await call('POST', `${writeBase(A)}/review/complete`, 'r1', 'doctor', {
+          presentedImageIds: [I1, I2, I_NEW],
+          expectedImageSetRevision: imageSetRevisionFor([I1, I2, I_NEW]),
+        })
+      ).status
+    ).toBe(409);
+    expect((await call('POST', route, 'user', 'user', body)).status).toBe(403);
+    expect((await adminCall('POST', route, body)).status).toBe(403);
+  });
+
+  it('serializes an overlapping single vote after an atomic bulk vote', async () => {
+    const bulkRoute = `${writeBase(B)}/review/votes`;
+    const first = {
+      imageIds: [I1, I2],
+      vote: 'abnormal',
+      expected: [
+        { imageId: I1, ...none },
+        { imageId: I2, ...none },
+      ],
+    };
+    const pause = pauseProjectVoteLookup();
+    const bulk = call('POST', bulkRoute, 'r2', 'doctor', first);
+    let single: ReturnType<typeof arrivedRequest> | undefined;
+    try {
+      await pause.reached;
+      single = arrivedRequest('single-bulk', votePath(B, I2), {
+        vote: 'normal',
+        expected: none,
+      });
+      await single.reached;
+    } finally {
+      pause.resume();
+      pause.cleanup();
+      single?.cleanup();
+    }
+    if (!single) throw new Error('The competing request did not start.');
+    const [bulkResult, singleResult] = await Promise.all([
+      bulk,
+      single.response,
+    ]);
+    expect(bulkResult.status).toBe(200);
+    expect(await bulkResult.json()).toMatchObject({ created: 2, changed: 0 });
+    expect(singleResult.status).toBe(409);
+    expect(await singleResult.json()).toMatchObject({ code: 'VOTE_CONFLICT' });
+    const own = await (
+      await call('GET', `/projects/${B}/patients/${P1}/series/${SHARED}`, 'r2')
+    ).json();
+    expect(
+      own.images.find((image: { id: string }) => image.id === I1).ownVote.vote
+    ).toBe('abnormal');
+    expect(
+      own.images.find((image: { id: string }) => image.id === I2).ownVote.vote
+    ).toBe('abnormal');
+  });
+
+  it('serializes overlapping bulk votes and rejects the stale second request', async () => {
+    const route = `${writeBase(B)}/review/votes`;
+    const own = await (
+      await call('GET', `/projects/${B}/patients/${P1}/series/${SHARED}`, 'r2')
+    ).json();
+    const expected = [I1, I2].map((imageId) => {
+      const vote = own.images.find(
+        (image: { id: string }) => image.id === imageId
+      ).ownVote;
+      return { imageId, voteId: vote.id, revision: vote.revision };
+    });
+    const pause = pauseProjectVoteLookup();
+    const first = call('POST', route, 'r2', 'doctor', {
+      imageIds: [I1, I2],
+      vote: 'normal',
+      expected,
+    });
+    let second: ReturnType<typeof arrivedRequest> | undefined;
+    try {
+      await pause.reached;
+      second = arrivedRequest('bulk-bulk', route, {
+        imageIds: [I1, I2],
+        vote: 'uncertain',
+        expected,
+      });
+      await second.reached;
+    } finally {
+      pause.resume();
+      pause.cleanup();
+      second?.cleanup();
+    }
+    if (!second) throw new Error('The competing request did not start.');
+    const [a, b] = await Promise.all([first, second.response]);
+    expect(a.status).toBe(200);
+    expect(await a.json()).toMatchObject({ changed: 2 });
+    expect(b.status).toBe(409);
+    expect(await b.json()).toMatchObject({ code: 'VOTE_CONFLICT' });
+    const after = await (
+      await call('GET', `/projects/${B}/patients/${P1}/series/${SHARED}`, 'r2')
+    ).json();
+    for (const id of [I1, I2])
+      expect(
+        after.images.find((image: { id: string }) => image.id === id).ownVote
+      ).toMatchObject({ vote: 'normal', revision: 2 });
+  });
+
+  it('serializes project archiving after an in-flight clinical write', async () => {
+    const path = votePath(B, IB)
+      .replace(P1, P2)
+      .replace(ST1, ST3)
+      .replace(SHARED, ONLY_B);
+    const pause = pauseProjectVoteLookup();
+    const write = call('POST', path, 'r2', 'doctor', {
+      vote: 'uncertain',
+      expected: none,
+    });
+    let archive: ReturnType<typeof arrivedRequest> | undefined;
+    try {
+      await pause.reached;
+      archive = arrivedRequest(
+        'archive-write',
+        `/projects/${B}/archive`,
+        undefined,
+        'admin',
+        'user',
+        'admin'
+      );
+      await archive.reached;
+    } finally {
+      pause.resume();
+      pause.cleanup();
+      archive?.cleanup();
+    }
+    if (!archive) throw new Error('The archive request did not start.');
+    const [saved, archived] = await Promise.all([write, archive.response]);
+    expect(saved.status).toBe(201);
+    expect(archived.status).toBe(200);
+    expect(
+      (
+        await call('POST', path, 'r1', 'doctor', {
+          vote: 'normal',
+          expected: none,
+        })
+      ).status
+    ).toBe(404);
+    expect(
+      (await call('GET', `/projects/${B}/patients/${P2}/series/${ONLY_B}`))
+        .status
+    ).toBe(404);
+    expect((await adminCall('POST', `/projects/${B}/restore`)).status).toBe(
+      200
+    );
+  });
+
+  it('honors the global freeze and transient snapshot lock without partial writes', async () => {
+    const {
+      freezeReview,
+      unfreezeReview,
+      REVIEW_FREEZE_LOCK_KEY,
+    } = require('./review.service');
+    const route = votePath(A, I_NEW);
+    const own = await (
+      await call('GET', `/projects/${A}/patients/${P1}/series/${SHARED}`, 'r1')
+    ).json();
+    const current = own.images.find(
+      (image: { id: string }) => image.id === I_NEW
+    ).ownVote;
+    const other = await (
+      await call('GET', `/projects/${B}/patients/${P1}/series/${SHARED}`, 'r2')
+    ).json();
+    const otherVote = other.images.find(
+      (image: { id: string }) => image.id === I1
+    ).ownVote;
+    const before = await db.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM project_image_review_vote_events WHERE "projectId" = :project',
+      { replacements: { project: A }, type: QueryTypes.SELECT }
+    );
+    await freezeReview(
+      { id: 'synthetic-admin', name: 'Synthetic' },
+      'Synthetic freeze'
+    );
+    try {
+      const frozen = await call(
+        'PATCH',
+        `${route}/${current.id}`,
+        'r1',
+        'doctor',
+        {
+          comment: 'blocked',
+          expected: { voteId: current.id, revision: current.revision },
+        }
+      );
+      expect(frozen.status).toBe(409);
+      expect(await frozen.json()).toMatchObject({ code: 'REVIEW_FROZEN' });
+      const bulk = await call(
+        'POST',
+        `${writeBase(B)}/review/votes`,
+        'r2',
+        'doctor',
+        {
+          imageIds: [I1],
+          vote: 'uncertain',
+          expected: [
+            { imageId: I1, voteId: otherVote.id, revision: otherVote.revision },
+          ],
+        }
+      );
+      expect(bulk.status).toBe(409);
+      expect(await bulk.json()).toMatchObject({ code: 'REVIEW_FROZEN' });
+      const complete = await call(
+        'POST',
+        `${writeBase(B, P2, ST3, ONLY_B)}/review/complete`,
+        'r1',
+        'doctor',
+        {
+          presentedImageIds: [IB],
+          expectedImageSetRevision: imageSetRevisionFor([IB]),
+        }
+      );
+      expect(complete.status).toBe(409);
+      expect(await complete.json()).toMatchObject({ code: 'REVIEW_FROZEN' });
+    } finally {
+      await unfreezeReview({ id: 'synthetic-admin', name: 'Synthetic' });
+    }
+    await db.transaction(async (transaction) => {
+      await db.query('SELECT pg_advisory_xact_lock(:key)', {
+        replacements: { key: REVIEW_FREEZE_LOCK_KEY },
+        transaction,
+      });
+      const locked = await call('POST', route, 'r3', 'doctor', {
+        vote: 'normal',
+        expected: none,
+      });
+      expect(locked.status).toBe(409);
+      expect(await locked.json()).toMatchObject({ code: 'REVIEW_LOCKED' });
+    });
+    const after = await db.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM project_image_review_vote_events WHERE "projectId" = :project',
+      { replacements: { project: A }, type: QueryTypes.SELECT }
+    );
+    expect(after).toEqual(before);
+  });
+
+  it('blocks a physical image insert until Complete Review commits and rejects its stale image set', async () => {
+    const route = `${writeBase(B, P2, ST3, ONLY_B)}/review/complete`;
+    const body = {
+      presentedImageIds: [IB],
+      expectedImageSetRevision: imageSetRevisionFor([IB]),
+    };
+    const count = async () => {
+      const [row] = await db.query<{ count: number }>(
+        'SELECT count(*)::int AS count FROM project_series_review_completions WHERE "projectId" = :project AND "seriesId" = :series',
+        {
+          replacements: { project: B, series: ONLY_B },
+          type: QueryTypes.SELECT,
+        }
+      );
+      return row.count;
+    };
+    const before = await count();
+    const pause = pauseCompletionCreate();
+    const completing = call('POST', route, 'r1', 'doctor', body);
+    const insert = (transaction?: import('sequelize').Transaction) =>
+      db.query(
+        `INSERT INTO patients_images (id, source, "seriesId", "isBrocken", status,
+       "instanceNumber", "imageOrientationPatient", "imagePositionPatient", "numberOfFrames",
+       "sopInstanceUid", "studyInstanceUid", "fileSha256", rows, columns, "pixelSpacing",
+       "createdAt", "updatedAt") VALUES (:id, :source, :series, false, 'not_reviewed', 6,
+       ARRAY[1,0,0,0,1,0]::double precision[], ARRAY[0,0,5]::double precision[], 1,
+       '2.25.9796', '2.25.993', :hash, 512, 512,
+       ARRAY[0.7,0.7]::double precision[], now(), now())`,
+        {
+          replacements: {
+            id: IB_MORE,
+            source: `/uploads/${P2}/${ONLY_B}/${IB_MORE}.dcm`,
+            series: ONLY_B,
+            hash: 'd'.repeat(64),
+          },
+          transaction,
+        }
+      );
+    let blockedCode: string | undefined;
+    try {
+      await pause.reached;
+      try {
+        await db.transaction(async (transaction) => {
+          await db.query("SET LOCAL lock_timeout = '150ms'", { transaction });
+          await insert(transaction);
+        });
+      } catch (error) {
+        blockedCode = (error as { parent?: { code?: string } }).parent?.code;
+      }
+    } finally {
+      pause.resume();
+      pause.cleanup();
+    }
+    expect(blockedCode).toBe('55P03');
+    const saved = await completing;
+    expect(saved.status).toBe(200);
+    expect(await count()).toBe(before + 1);
+    await writeFile(
+      path.join(root, P2, ONLY_B, `${IB_MORE}.dcm`),
+      'synthetic-dicom'
+    );
+    await insert();
+    const stale = await call('POST', route, 'r1', 'doctor', body);
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: 'SERIES_CHANGED' });
+    expect(await count()).toBe(before + 1);
+  });
+
+  it('derives the internal projection from project-only votes, implicit and historical evidence with resolution precedence', async () => {
+    const state = async () => {
+      const [row] = await db.query<{
+        reviewState: string;
+        reviewStateSource: string;
+        votesCount: number;
+        uncertainVotes: number;
+        implicitNormals: number;
+      }>(
+        'SELECT "reviewState", "reviewStateSource", "votesCount", "uncertainVotes", "implicitNormals" FROM project_image_review_states WHERE "projectId" = :project AND "patientImageId" = :image',
+        { replacements: { project: B, image: IB }, type: QueryTypes.SELECT }
+      );
+      return row;
+    };
+    expect(await state()).toMatchObject({
+      reviewState: 'CONFLICTED',
+      implicitNormals: 1,
+      uncertainVotes: 1,
+    });
+    await db.query(
+      `INSERT INTO project_image_review_completions
+       (id, "projectId", "seriesId", "patientImageId", "runId", "scopeSeriesId",
+        "completedById", "completedByName", "createdAt")
+       VALUES ('99999999-9999-4999-8999-000000000081', :project, :series, :image,
+       '99999999-9999-4999-8999-000000000082', :series, 'historical', 'Synthetic historical', now())`,
+      { replacements: { project: B, series: ONLY_B, image: IB } }
+    );
+    await db.query(
+      `INSERT INTO project_image_review_resolutions
+       (id, "projectId", "seriesId", "patientImageId", label, origin,
+        "confirmedByName", "createdAt")
+       VALUES ('99999999-9999-4999-8999-000000000083', :project, :series, :image,
+       'ABNORMAL', 'legacy_confirmed', 'Synthetic historical', now())`,
+      { replacements: { project: B, series: ONLY_B, image: IB } }
+    );
+    const own = await (
+      await call('GET', `/projects/${B}/patients/${P2}/series/${ONLY_B}`, 'r2')
+    ).json();
+    const vote = own.images.find(
+      (image: { id: string }) => image.id === IB
+    ).ownVote;
+    const patch = await call(
+      'PATCH',
+      `${writeBase(B, P2, ST3, ONLY_B)}/images/${IB}/review/votes/${vote.id}`,
+      'r2',
+      'doctor',
+      {
+        comment: 'own follow-up',
+        expected: { voteId: vote.id, revision: vote.revision },
+      }
+    );
+    expect(patch.status).toBe(200);
+    expect(await state()).toMatchObject({
+      reviewState: 'ABNORMAL',
+      reviewStateSource: 'RESOLUTION',
+      votesCount: 1,
+      uncertainVotes: 1,
+      implicitNormals: 1,
+    });
+    const history = await db.query<{ completedById: string }>(
+      'SELECT "completedById" FROM project_image_review_completions WHERE "projectId" = :project AND "patientImageId" = :image',
+      { replacements: { project: B, image: IB }, type: QueryTypes.SELECT }
+    );
+    expect(history).toEqual([{ completedById: 'historical' }]);
+    const ordinary = await (
+      await call('GET', `/projects/${B}/patients/${P2}/series/${ONLY_B}`, 'r1')
+    ).json();
+    expect(JSON.stringify(ordinary)).not.toMatch(
+      /RESOLUTION|ABNORMAL|Synthetic historical|own follow-up/
+    );
+  });
+
+  it('rolls back a vote and its event when projection persistence fails', async () => {
+    const {
+      ProjectImageReviewState,
+    } = require('../db/models/ProjectReview.model');
+    const hookName = `issue99_${randomBytes(8).toString('hex')}`;
+    ProjectImageReviewState.addHook('beforeBulkCreate', hookName, () => {
+      throw new Error('Synthetic projection failure');
+    });
+    let response: globalThis.Response | undefined;
+    try {
+      response = await call(
+        'POST',
+        `${writeBase(B, P2, ST3, ONLY_B)}/images/${IB_MORE}/review/votes`,
+        'r2',
+        'doctor',
+        { vote: 'normal', expected: none }
+      );
+    } finally {
+      ProjectImageReviewState.removeHook('beforeBulkCreate', hookName);
+    }
+    if (!response) throw new Error('The rollback request did not finish.');
+    expect(response.status).toBe(500);
+    const [row] = await db.query<{
+      votes: number;
+      events: number;
+      states: number;
+    }>(
+      `SELECT
+       (SELECT count(*)::int FROM project_image_review_votes WHERE "projectId" = :project AND "patientImageId" = :image) AS votes,
+       (SELECT count(*)::int FROM project_image_review_vote_events WHERE "projectId" = :project AND "patientImageId" = :image) AS events,
+       (SELECT count(*)::int FROM project_image_review_states WHERE "projectId" = :project AND "patientImageId" = :image) AS states`,
+      { replacements: { project: B, image: IB_MORE }, type: QueryTypes.SELECT }
+    );
+    expect(row).toEqual({ votes: 0, events: 0, states: 0 });
   });
 });
