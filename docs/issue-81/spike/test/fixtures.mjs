@@ -1,4 +1,4 @@
-// Issue #81 Phase 81.1: synthetic fixtures for the Node tests (no real data).
+// Issue #81 Phase 81.1 / 81.1.1: synthetic fixtures for the Node tests (no real data).
 import { randomUUID } from 'node:crypto';
 import { createServerModel } from '../lib/serverModel.mjs';
 
@@ -34,10 +34,15 @@ export function world(options) {
     db.images.set(id, row);
     return { id, ...row };
   });
-  const put = (ctx, over = {}) => server.put(ctx, scope, {
-    id: over.id ?? randomUUID(), mutationId: over.mutationId ?? randomUUID(), expectedRevision: over.expectedRevision ?? 0,
-    patientImageId: over.patientImageId ?? images[0].id, representation: over.representation ?? ruler(images[0].sopInstanceUid),
-    imageFingerprint: over.imageFingerprint ?? FP,
-  });
+  const put = (ctx, over = {}) => {
+    const patientImageId = over.patientImageId ?? images[0].id;
+    return server.put(ctx, scope, {
+      id: over.id ?? randomUUID(), mutationId: over.mutationId ?? randomUUID(), expectedRevision: over.expectedRevision ?? 0,
+      patientImageId, representation: over.representation ?? ruler(images[0].sopInstanceUid),
+      imageFingerprint: over.imageFingerprint ?? FP,
+      // F1 (81.1.1): the file version the client loaded (default: the stored one).
+      imageSha256: over.imageSha256 ?? images.find((i) => i.id === patientImageId)?.fileSha256 ?? '0'.repeat(64),
+    });
+  };
   return { server, db, scope, images, put };
 }

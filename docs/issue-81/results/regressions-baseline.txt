@@ -1,0 +1,568 @@
+TAP version 13
+# Subtest: [F1] create naming a file version other than the stored one is refused (IMAGE_VERSION_MISMATCH)
+not ok 1 - [F1] create naming a file version other than the stored one is refused (IMAGE_VERSION_MISMATCH)
+  ---
+  duration_ms: 23.4579
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:79:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    201 !== 409
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 409
+  actual: 201
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:82:10)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.start (node:internal/test_runner/test:1292:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17)
+  ...
+# Subtest: [F1] file replaced under the same SOP Instance UID: update and restore of an annotation bound to the old file are refused
+not ok 2 - [F1] file replaced under the same SOP Instance UID: update and restore of an annotation bound to the old file are refused
+  ---
+  duration_ms: 3.6407
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:87:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    an edit made on the new file is not applied to an annotation of the old file
+    + actual - expected
+    
+    + undefined
+    - 'IMAGE_CHANGED'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'IMAGE_CHANGED'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:93:10)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+    Test.postRun (node:internal/test_runner/test:1572:19)
+    Test.run (node:internal/test_runner/test:1497:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)
+  ...
+# Subtest: [F1] stale client still naming the old file after the store changed is refused (IMAGE_VERSION_MISMATCH)
+not ok 3 - [F1] stale client still naming the old file after the store changed is refused (IMAGE_VERSION_MISMATCH)
+  ---
+  duration_ms: 1.403
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:100:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + undefined
+    - 'IMAGE_VERSION_MISMATCH'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'IMAGE_VERSION_MISMATCH'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:106:10)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+    Test.postRun (node:internal/test_runner/test:1572:19)
+    Test.run (node:internal/test_runner/test:1497:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F1] the content binding is immutable: the stored file hash of a row cannot be rewritten
+not ok 4 - [F1] the content binding is immutable: the stored file hash of a row cannot be rewritten
+  ---
+  duration_ms: 0.522
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:110:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + undefined
+    - '1111111111111111111111111111111111111111111111111111111111111111'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: '1111111111111111111111111111111111111111111111111111111111111111'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:115:10)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+    Test.postRun (node:internal/test_runner/test:1572:19)
+    Test.run (node:internal/test_runner/test:1497:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F2] a replay states the revision it applied and, separately, the current one
+not ok 5 - [F2] a replay states the revision it applied and, separately, the current one
+  ---
+  duration_ms: 1.1074
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:122:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    current revision, reported apart
+    
+    undefined !== 2
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 2
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:131:10)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+    Test.postRun (node:internal/test_runner/test:1572:19)
+    Test.run (node:internal/test_runner/test:1497:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F2] queue: a lost response for an edit later changed elsewhere is not acknowledged as saved
+not ok 6 - [F2] queue: a lost response for an edit later changed elsewhere is not acknowledged as saved
+  ---
+  duration_ms: 33.451
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:135:1'
+  failureType: 'testCodeFailure'
+  error: 'the screen shows "mine", the server has "other tab"'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'saved'
+  actual: 'saved'
+  operator: 'notStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:145:10)
+    async Test.run (node:internal/test_runner/test:1439:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F2] (guard) concurrent edits from two sessions of the same author: no lost update, a linear history
+ok 7 - [F2] (guard) concurrent edits from two sessions of the same author: no lost update, a linear history
+  ---
+  duration_ms: 10.3864
+  type: 'test'
+  ...
+# Subtest: [F3] the reviewer's ghost: unknown create → account switch → local delete is never 'saved'; it is reconciled, then tombstoned
+not ok 8 - [F3] the reviewer's ghost: unknown create → account switch → local delete is never 'saved'; it is reconciled, then tombstoned
+  ---
+  duration_ms: 5.6404
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:171:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    no live ghost row on the server
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:186:10)
+    async Test.run (node:internal/test_runner/test:1439:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F3] an ambiguous HTTP failure (502 after the commit) keeps the same attempt; the retry is answered by replay
+not ok 9 - [F3] an ambiguous HTTP failure (502 after the commit) keeps the same attempt; the retry is answered by replay
+  ---
+  duration_ms: 8.2517
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:190:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    same mutation id
+    + actual - expected
+    
+    + '365f1f5e-6c54-48bf-9a71-1df5e7820b7e'
+    - 'f1d02a1c-fdd1-45fc-a785-cf74c5862902'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'f1d02a1c-fdd1-45fc-a785-cf74c5862902'
+  actual: '365f1f5e-6c54-48bf-9a71-1df5e7820b7e'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:199:10)
+    async Test.run (node:internal/test_runner/test:1439:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F3] a retry after a project switch goes to the project of the original attempt, never the current one
+not ok 10 - [F3] a retry after a project switch goes to the project of the original attempt, never the current one
+  ---
+  duration_ms: 4.7116
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:204:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + '92ac373e-bc8c-41e5-a544-025b3a72fe3f'
+    - 'db2faa99-e2be-4502-8771-1c91c590ca20'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'db2faa99-e2be-4502-8771-1c91c590ca20'
+  actual: '92ac373e-bc8c-41e5-a544-025b3a72fe3f'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:216:10)
+    async Test.run (node:internal/test_runner/test:1439:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F3] hydration never overwrites a pending draft: adopt is refused while an attempt is unknown
+not ok 11 - [F3] hydration never overwrites a pending draft: adopt is refused while an attempt is unknown
+  ---
+  duration_ms: 1.4121
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:219:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected "actual" to be strictly unequal to:
+    
+    'saved'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'saved'
+  actual: 'saved'
+  operator: 'notStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:228:10)
+    async Test.run (node:internal/test_runner/test:1439:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F3] a 404 is not proof of non-commit: the committed attempt is kept and reconciled later
+not ok 12 - [F3] a 404 is not proof of non-commit: the committed attempt is kept and reconciled later
+  ---
+  duration_ms: 2.9421
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:234:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    the same attempt is answered by replay, no false conflict
+    + actual - expected
+    
+    + 'conflict'
+    - 'saved'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'saved'
+  actual: 'conflict'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:246:10)
+    async Test.run (node:internal/test_runner/test:1439:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F4] a malformed id does not abort restoring the other records
+not ok 13 - [F4] a malformed id does not abort restoring the other records
+  ---
+  duration_ms: 3.9596
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:268:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    hydrate threw: not a UUID
+    + actual - expected
+    
+    + 'not a UUID'
+    - undefined
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  actual: 'not a UUID'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:272:10)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+    Test.postRun (node:internal/test_runner/test:1572:19)
+    Test.run (node:internal/test_runner/test:1497:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F4] one record dwv cannot rebuild exactly is refused alone; the others are restored
+not ok 14 - [F4] one record dwv cannot rebuild exactly is refused alone; the others are restored
+  ---
+  duration_ms: 5.3812
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:277:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    hydrate threw: dwv's annotation differs from record 9a7c1ab8-6212-4be9-a81e-4a75ea74bf2c
+    + actual - expected
+    
+    + "dwv's annotation differs from record 9a7c1ab8-6212-4be9-a81e-4a75ea74bf2c"
+    - undefined
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  actual: "dwv's annotation differs from record 9a7c1ab8-6212-4be9-a81e-4a75ea74bf2c"
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:283:10)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+    Test.postRun (node:internal/test_runner/test:1572:19)
+    Test.run (node:internal/test_runner/test:1497:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F4] after "take server", undo/redo of a command from before the resolution is refused before it runs; later commands are not
+not ok 15 - [F4] after "take server", undo/redo of a command from before the resolution is refused before it runs; later commands are not
+  ---
+  duration_ms: 3.603
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:289:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + undefined
+    - true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:298:10)
+    async Test.run (node:internal/test_runner/test:1439:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F4] (OD-14) a completed edit that cannot be stored marks the annotation "not saved", never leaves it "saved"
+not ok 16 - [F4] (OD-14) a completed edit that cannot be stored marks the annotation "not saved", never leaves it "saved"
+  ---
+  duration_ms: 1.2997
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:309:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'saved'
+    - 'notSaved'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'notSaved'
+  actual: 'saved'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:321:10)
+    async Test.run (node:internal/test_runner/test:1439:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F5] invariants hold over a full lifecycle (identity immutable; revision, history and ledger in step)
+not ok 17 - [F5] invariants hold over a full lifecycle (identity immutable; revision, history and ledger in step)
+  ---
+  duration_ms: 0.3011
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:327:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    an invariant checker for the 81.2 constraints
+    + actual - expected
+    
+    + 'undefined'
+    - 'function'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'function'
+  actual: 'undefined'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:328:10)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+    Test.postRun (node:internal/test_runner/test:1572:19)
+    Test.run (node:internal/test_runner/test:1497:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F5] the idempotency ledger never stores the representation or note text
+not ok 18 - [F5] the idempotency ledger never stores the representation or note text
+  ---
+  duration_ms: 0.5496
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:339:1'
+  failureType: 'testCodeFailure'
+  error: 'note text in the ledger'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:343:12)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+    Test.postRun (node:internal/test_runner/test:1572:19)
+    Test.run (node:internal/test_runner/test:1497:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F5] retention purge: only with an authorization record; keeps the tombstone, history and ledger; a restore is then refused (410)
+not ok 19 - [F5] retention purge: only with an authorization record; keeps the tombstone, history and ledger; a restore is then refused (410)
+  ---
+  duration_ms: 0.8554
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:348:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    a separately authorized purge
+    + actual - expected
+    
+    + 'undefined'
+    - 'function'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'function'
+  actual: 'undefined'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:354:10)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+    Test.postRun (node:internal/test_runner/test:1572:19)
+    Test.run (node:internal/test_runner/test:1497:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F6] another user's id answers exactly the 404 of an unknown id (put, get, delete)
+not ok 20 - [F6] another user's id answers exactly the 404 of an unknown id (put, get, delete)
+  ---
+  duration_ms: 3.367
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:369:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      {
+        body: {
+    +     code: 'ID_UNAVAILABLE'
+    -     code: 'REVISION_CONFLICT'
+        },
+        status: 409
+      }
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    status: 409
+    body:
+      code: 'REVISION_CONFLICT'
+  actual:
+    status: 409
+    body:
+      code: 'ID_UNAVAILABLE'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:376:10)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+    Test.postRun (node:internal/test_runner/test:1572:19)
+    Test.run (node:internal/test_runner/test:1497:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F6] the author's own id in another project's route answers the same 404
+not ok 21 - [F6] the author's own id in another project's route answers the same 404
+  ---
+  duration_ms: 2.0947
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:382:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      {
+        body: {
+    +     code: 'SCOPE_MISMATCH'
+    -     code: 'REVISION_CONFLICT'
+        },
+        status: 409
+      }
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    status: 409
+    body:
+      code: 'REVISION_CONFLICT'
+  actual:
+    status: 409
+    body:
+      code: 'SCOPE_MISMATCH'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:390:10)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+    Test.postRun (node:internal/test_runner/test:1572:19)
+    Test.run (node:internal/test_runner/test:1497:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F6] a mutation key replayed through another scope answers 404, not MUTATION_ID_REUSED
+not ok 22 - [F6] a mutation key replayed through another scope answers 404, not MUTATION_ID_REUSED
+  ---
+  duration_ms: 1.4228
+  type: 'test'
+  location: '<spike>\\test\\regressions.test.mjs:394:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    422 !== 404
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 404
+  actual: 422
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<spike>/test/regressions.test.mjs:403:10)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+    Test.postRun (node:internal/test_runner/test:1572:19)
+    Test.run (node:internal/test_runner/test:1497:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+  ...
+# Subtest: [F6] (guard) another user's replay of a key, with any body, answers 404
+ok 23 - [F6] (guard) another user's replay of a key, with any body, answers 404
+  ---
+  duration_ms: 1.1177
+  type: 'test'
+  ...
+1..23
+# tests 23
+# suites 0
+# pass 2
+# fail 21
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 524.4206

@@ -5,8 +5,8 @@
 // Writes <outDir>/results-dpr<N>.json: every check with its evidence.
 // Usage: node spike81.mjs <outDir> [dpr=1] [httpPort=4392] [cdpPort=9492]
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { launch, sleep } from '../../issue-80/verify/cdp.mjs';
 import { makeSeries, startServer } from './harness.mjs';
 
@@ -30,12 +30,26 @@ const FX = {
   // The SAME UIDs as `aniso` (same root), different pixel spacing: a changed image.
   replaced: series('replaced', '81.10', [0, 1, 2].map(() => ({ ps: String.raw`0.6\0.6` }))),
 };
+// F1 (Phase 81.1.1): the SAME files as `aniso` (same SOP UIDs, same geometry
+// headers, so the same header fingerprint) with different pixel bytes.
+FX.repixel = (() => {
+  const dir = join(srv.fixturesDir, 'repixel');
+  mkdirSync(dir, { recursive: true });
+  const files = readdirSync(join(srv.fixturesDir, 'aniso')).sort();
+  for (const f of files) {
+    const bytes = readFileSync(join(srv.fixturesDir, 'aniso', f));
+    for (let i = bytes.length - 4096; i < bytes.length; i += 2) bytes[i] ^= 0x01; // last pixels, low byte
+    writeFileSync(join(dir, f), bytes);
+  }
+  return { name: 'repixel', urls: files.map((f) => `/dicom/repixel/${f}`) };
+})();
 const SPACING = { aniso: { cs: 0.5, rs: 0.8 }, iso: { cs: 0.7, rs: 0.7 }, ooo: { cs: 0.5, rs: 0.8 } };
 // The image id each URL is requested as (the private viewer's itemsMapping).
 const imageIdByUrl = {};
 for (const fx of Object.values(FX)) for (const u of fx.urls) imageIdByUrl[u] = randomUUID();
 // `replaced` is the same images as `aniso` (same ids), changed in storage.
 FX.replaced.urls.forEach((u, i) => { imageIdByUrl[u] = imageIdByUrl[FX.aniso.urls[i]]; });
+FX.repixel.urls.forEach((u, i) => { imageIdByUrl[u] = imageIdByUrl[FX.aniso.urls[i]]; });
 const scopes = {};
 const scopeOf = (name) => (scopes[name] ??= { projectId: randomUUID(), patientId: randomUUID(), seriesId: randomUUID() });
 scopes.replaced = scopeOf('aniso');
@@ -413,7 +427,7 @@ for (const name of ['aniso', 'iso']) {
   const other = await ev(`(() => { const r = spike.server.db.annotations.get(${JSON.stringify(q.id)});
     const rep = JSON.parse(JSON.stringify(r.rep)); rep.label.expression = 'other tab';
     return spike.server.put({ sub: spike.subject, roles: ['doctor'] }, spike.scope, { id: r.id, mutationId: crypto.randomUUID(), expectedRevision: r.revision,
-      patientImageId: r.patientImageId, representation: rep, imageFingerprint: r.imageFingerprint }).status; })()`);
+      patientImageId: r.patientImageId, representation: rep, imageFingerprint: r.imageFingerprint, imageSha256: r.imageSha256 }).status; })()`);
   await moveShape(q.trackingUid, -12, 0);
   await idle();
   const st3 = await ev(`spike.queue.status(${JSON.stringify(q.id)})`);
@@ -535,7 +549,7 @@ for (const name of ['aniso', 'iso']) {
   };
   const cases = [
     ['D2', 'SOP Instance UID not in this Series', `(r) => { r.rep.image.sopInstanceUid = '1.2.826.0.1.3680043.10.9999.81.99.3.1'; }`, 'imageNotLoaded'],
-    ['D3', 'record names another image id than the one this SOP was loaded from', `(r) => { r.patientImageId = '${randomUUID()}'; }`, 'imageIdMismatch'],
+    ['D3', 'record names another image id than the one this SOP was loaded from', `(r, db) => { db.annotations.set(r.id, { ...r, patientImageId: '${randomUUID()}' }); }`, 'imageIdMismatch'],
     ['D4', 'SOP Class UID differs', `(r) => { r.rep.image.sopClassUid = '1.2.840.10008.5.1.4.1.1.4'; }`, 'imageIdentityMismatch'],
     ['D5', 'frame reference (multi-frame) is unsupported', `(r) => { r.rep.image.frame = 2; }`, 'unsupportedFrame'],
     ['D6', 'unknown schema version', `(r) => { r.rep.schemaVersion = 2; }`, 'unsupportedVersion'],
@@ -597,6 +611,201 @@ for (const name of ['aniso', 'iso']) {
   await begin('aniso');
   const otherUser = await ev(`spike.hydrateFromServer({ subject: 'synthetic-doctor-b' })`);
   check('E4', "another user's request restores none of these annotations", otherUser.restored.length === 0 && (await snap()).length === 0, otherUser);
+
+  /* ============ R: Phase 81.1.1 review hardening (F1–F4, OD-12 / OD-14) ============ */
+  const freshLoad = async () => {
+    await open(FX.aniso);
+    await ev(`spike.importServer(${JSON.stringify(seed)})`);
+    await begin('aniso');
+  };
+  const summaryOf = async (id) => (await ev('spike.queue.summary()'))[id];
+  const otherTabPut = (id, expression) => ev(`(() => { const r = spike.server.db.annotations.get(${JSON.stringify(id)});
+    const rep = JSON.parse(JSON.stringify(r.rep)); rep.label.expression = ${JSON.stringify(expression)};
+    return spike.server.put({ sub: spike.subject, roles: ['doctor'] }, spike.scope, { id: r.id, mutationId: crypto.randomUUID(), expectedRevision: r.revision,
+      patientImageId: r.patientImageId, representation: rep, imageFingerprint: r.imageFingerprint, imageSha256: r.imageSha256 }).status; })()`);
+
+  // R1 (F1): identical SOP UIDs and geometry headers, different pixel bytes.
+  for (const catalog of ['keep', 'refresh']) {
+    await open(FX.repixel);
+    await ev(`spike.importServer(${JSON.stringify(seed)})`);
+    await ev(`spike.begin(${JSON.stringify({ scope: scopeOf('aniso'), imageIdByUrl, catalog })})`);
+    const r = await ev('spike.hydrateFromServer()');
+    check(`R1-${catalog}`, `same SOP UIDs and geometry headers, different pixel bytes (server catalog ${catalog === 'keep' ? 'still names the old file' : 'replaced by the new file'}) → every record refused as imageVersionMismatch (the header fingerprint matched)`,
+      r.restored.length === 0 && r.refused.length === 2 && r.refused.every((x) => x.code === 'imageVersionMismatch') && (await snap()).length === 0, r);
+  }
+
+  // R2 (F1): stale client. The stored file is replaced while this page shows the old bytes.
+  await freshLoad();
+  const h2 = await ev('spike.hydrateFromServer()');
+  await goSlice(0);
+  const t2 = (await snap()).find((a) => a.id === ids[0]);
+  await ev(`(() => { const r = spike.server.db.annotations.get(${JSON.stringify(ids[0])}); spike.server.db.images.get(r.patientImageId).fileSha256 = 'e'.repeat(64); return true; })()`);
+  const rev2 = (await serverRow(ids[0])).revision;
+  await setTool('Ruler');
+  await moveShape(t2.trackingUid, 10, 0);
+  await idle();
+  const s2 = await summaryOf(ids[0]);
+  check('R2', 'stale client: the stored file was replaced while this page shows the old bytes → the edit is refused (IMAGE_VERSION_MISMATCH), not retryable, never "saved", nothing written',
+    h2.restored.length === 2 && s2?.status === 'error' && s2.code === 'IMAGE_VERSION_MISMATCH' && !s2.retryable && (await serverRow(ids[0])).revision === rev2 && (await ev('spike.queue.hasUnsaved()')), { s2 });
+
+  // R3 (F3): an ambiguous HTTP failure after the commit (a proxy's 502).
+  await freshLoad();
+  await ev('spike.hydrateFromServer()');
+  await goSlice(0);
+  const t3 = (await snap()).find((a) => a.id === ids[0]);
+  await setTool('Ruler');
+  const hl3 = (await history()).length;
+  await ev(`spike.faults.push('http502AfterCommit'); true`);
+  await moveShape(t3.trackingUid, 10, 0);
+  await idle();
+  const s3a = await summaryOf(ids[0]);
+  await ev(`spike.queue.retry(${JSON.stringify(ids[0])}).then(() => true)`);
+  await idle();
+  const s3b = await summaryOf(ids[0]);
+  const log3 = await ev('spike.transportLog.slice(-2)');
+  check('R3', 'ambiguous HTTP failure (502 after the commit): outcome unknown, never "saved"; the retry re-sends the same mutation id and is answered by replay; one history entry',
+    s3a.status === 'error' && s3a.unknown && s3a.code.startsWith('UNKNOWN_502') && s3b.status === 'saved' && !s3b.unknown &&
+    log3[0].mutationId === log3[1].mutationId && (await history()).length === hl3 + 1, { s3a, s3b, added: (await history()).length - hl3 });
+
+  // R4 (F3): the reviewer's ghost — unknown create, account switch, local delete.
+  await freshLoad();
+  await ev('spike.hydrateFromServer()');
+  await goSlice(2);
+  await setTool('Ruler');
+  await ev(`spike.faults.push('dropResponse'); true`);
+  await b.drag(await toScreen(30, 30), await toScreen(90, 70));
+  await idle();
+  const ghost = (await snap()).find((a) => !ids.includes(a.id));
+  const g1 = await summaryOf(ghost.id);
+  await ev(`spike.subject = 'synthetic-doctor-b'; true`);
+  await b.click(await grabShape(ghost.trackingUid));
+  await b.key('Delete', 'Delete', 46);
+  await idle();
+  await ev(`spike.queue.retry(${JSON.stringify(ghost.id)}).then(() => true)`);
+  await idle();
+  const g2 = await summaryOf(ghost.id);
+  const guard = await ev('spike.registry.unsaved()');
+  await ev(`spike.subject = 'synthetic-doctor-a'; true`);
+  await ev(`spike.queue.retry(${JSON.stringify(ghost.id)}).then(() => true)`);
+  await idle();
+  const g3 = await summaryOf(ghost.id);
+  const gRow = await serverRow(ghost.id);
+  const gHist = (await history()).filter((h) => h.annotationId === ghost.id).map((h) => h.action);
+  check('R4', 'unknown create → account switch → local delete: never "saved" while unresolved (blocked, the attempt kept, guard warns); back as the author the create is reconciled, then tombstoned: no ghost',
+    g1.status === 'error' && g1.unknown && g2.status === 'blocked' && g2.unknown && guard.some((q) => q.unknown.includes(ghost.id)) &&
+    g3.status === 'saved' && gRow?.deleted === true && JSON.stringify(gHist) === '["created","deleted"]' && (await snap()).every((a) => a.id !== ghost.id),
+    { g1, g2, g3, gHist });
+
+  // R5 (F2): the committed-but-lost edit was followed by another tab's edit; the replay must not acknowledge it as current.
+  await freshLoad();
+  await ev('spike.hydrateFromServer()');
+  await goSlice(0);
+  const t5 = (await snap()).find((a) => a.id === ids[0]);
+  await setTool('Ruler');
+  await ev(`spike.faults.push('dropResponse'); true`);
+  await moveShape(t5.trackingUid, 10, 0);
+  await idle();
+  const other5 = await otherTabPut(ids[0], 'other tab');
+  await ev(`spike.queue.retry(${JSON.stringify(ids[0])}).then(() => true)`);
+  await idle();
+  const s5 = await summaryOf(ids[0]);
+  const row5 = await serverRow(ids[0]);
+  check('R5', 'replay after a later change elsewhere: acknowledged at the revision it applied, then "conflict" (CHANGED_SINCE) with the server state, never "saved" at the newer revision',
+    other5 === 200 && s5.status === 'conflict' && s5.code === 'CHANGED_SINCE' && s5.revision === row5.revision - 1 && row5.rep.label.expression === 'other tab',
+    { s5, serverRevision: row5.revision });
+
+  // R6 (F3): the same Series loaded again in this page while a change is unresolved (503).
+  await freshLoad();
+  await ev('spike.hydrateFromServer()');
+  await goSlice(1);
+  const t6 = (await snap()).find((a) => a.id === ids[1]);
+  await setTool('Rectangle');
+  await ev(`spike.faults.push('http503BeforeCommit'); true`);
+  await moveShape(t6.trackingUid, 15, 0);
+  await idle();
+  const draft6 = (await snap()).find((a) => a.id === ids[1]).rep;
+  const server6 = (await serverRow(ids[1])).rep;
+  await ev(`mountViewer(${JSON.stringify(FX.aniso.urls)}).then(() => true)`);
+  await b.waitFor(`volume().status === 'verified'`, 15000);
+  await begin('aniso');
+  const h6 = await ev('spike.hydrateFromServer()');
+  await goSlice(1);
+  const shown6 = (await snap()).find((a) => a.id === ids[1]);
+  const s6 = await summaryOf(ids[1]);
+  await ev(`spike.queue.retry(${JSON.stringify(ids[1])}).then(() => true)`);
+  await idle();
+  const s6b = await summaryOf(ids[1]);
+  check('R6', 'reload of the Series with an unresolved change: the local draft is drawn (not the server copy), not adopted, still unsaved; the kept attempt then saves it',
+    h6.local.includes(ids[1]) && !h6.adopted.includes(ids[1]) && JSON.stringify(shown6?.rep) === JSON.stringify(draft6) && JSON.stringify(draft6) !== JSON.stringify(server6) &&
+    s6.status === 'error' && s6.unknown && s6b.status === 'saved' && JSON.stringify((await serverRow(ids[1])).rep) === JSON.stringify(draft6),
+    { h6: { restored: h6.restored, local: h6.local, adopted: h6.adopted }, s6, s6b });
+
+  // R7 (F4): malformed and unbuildable records among valid ones.
+  await freshLoad();
+  const h7 = await ev(`(() => { const items = spike.server.list({ sub: spike.subject, roles: ['doctor'] }, spike.scope).body.items;
+    const bad = JSON.parse(JSON.stringify(items[0])); bad.id = 'not-a-uuid';
+    const odd = JSON.parse(JSON.stringify(items[0])); odd.id = crypto.randomUUID(); odd.representation.label.position = [-0, 10];
+    const r = spike.bridge.hydrate([bad, ...JSON.parse(JSON.stringify(items)), odd, null]);
+    return { restored: r.restored, refused: r.refused, oddId: odd.id }; })()`);
+  const codes7 = h7.refused.map((x) => x.code).sort();
+  check('R7', 'a malformed id, a record dwv cannot rebuild exactly and a null entry are each refused on their own; the valid records are restored',
+    h7.restored.length === 2 && ids.every((id) => h7.restored.includes(id)) && JSON.stringify(codes7) === '["badId","badRecord","dwvMismatch"]' &&
+    h7.refused.find((x) => x.code === 'dwvMismatch')?.id === h7.oddId && (await snap()).length === 2, h7);
+
+  // R8/R9 (F4): undo/redo after a conflict resolved by "take server".
+  await freshLoad();
+  await ev('spike.hydrateFromServer()');
+  await goSlice(0);
+  const t8 = (await snap()).find((a) => a.id === ids[0]);
+  await setTool('Ruler');
+  await moveShape(t8.trackingUid, 10, 0);
+  await idle();
+  await otherTabPut(ids[0], 'server wins');
+  await moveShape(t8.trackingUid, 10, 0);
+  await idle();
+  const c8 = await summaryOf(ids[0]);
+  const took = await ev(`spike.takeServer(${JSON.stringify(ids[0])})`);
+  const afterTake = (await snap()).find((a) => a.id === ids[0]);
+  const hl8 = (await history()).length;
+  const sub8 = await submits();
+  const u8 = await undoState();
+  await b.key('z', 'KeyZ', 90, CTRL);
+  await idle();
+  const afterUndo = (await snap()).find((a) => a.id === ids[0]);
+  check('R8', 'after "take server", Ctrl+Z of an edit made before the resolution is refused before dwv runs it: the server state stays on screen, nothing is written',
+    c8.status === 'conflict' && took.ok && afterTake?.rep?.label.expression === 'server wins' && JSON.stringify(afterUndo?.rep) === JSON.stringify(afterTake.rep) &&
+    (await history()).length === hl8 && (await submits()) === sub8 && JSON.stringify(await undoState()) === JSON.stringify(u8) &&
+    (await ev('spike.bridge.stats.refusedUndo')) >= 1 && (await summaryOf(ids[0])).status === 'saved',
+    { c8, took, undo: u8, refusedUndo: await ev('spike.bridge.stats.refusedUndo') });
+  const t9 = (await snap()).find((a) => a.id === ids[0]);
+  await moveShape(t9.trackingUid, 0, 12);
+  await idle();
+  const moved9 = (await serverRow(ids[0])).rep;
+  await b.key('z', 'KeyZ', 90, CTRL);
+  await idle();
+  const row9 = await serverRow(ids[0]);
+  check('R9', 'an edit made after the resolution is undone normally: one OCC write back to the server state',
+    JSON.stringify(moved9) !== JSON.stringify(afterTake.rep) && JSON.stringify(row9.rep) === JSON.stringify(afterTake.rep) && (await summaryOf(ids[0])).status === 'saved', { rev: row9.revision });
+
+  // R10 (OD-12 / OD-14): a measurement drawn partly outside the image.
+  await freshLoad();
+  await ev('spike.hydrateFromServer()');
+  await goSlice(2);
+  await setTool('ZoomAndPan');
+  await b.drag(VIEW_CENTRE, { x: VIEW_CENTRE.x + 200, y: VIEW_CENTRE.y });
+  const leftEdge = await ev(`(() => { const r = document.getElementById('v').getBoundingClientRect(); return { x: r.left + 10, y: r.top + r.height / 2 }; })()`);
+  const outside = await toImage(leftEdge);
+  await setTool('Ruler');
+  const sb10 = await submits();
+  const hl10 = (await history()).length;
+  await b.drag(await toScreen(40, outside[1]), leftEdge);
+  await idle();
+  const out10 = (await snap()).find((a) => !ids.includes(a.id));
+  const s10 = out10?.id ? await summaryOf(out10.id) : null;
+  check('R10', 'a ruler ending outside the image: refused (outOfBounds), never clamped, shown as "not saved"; nothing sent; the guard counts it',
+    outside[0] < 0 && out10?.encodeError === 'outOfBounds' && s10?.status === 'notSaved' && s10.code === 'outOfBounds' &&
+    (await submits()) === sb10 && (await history()).length === hl10 && (await ev('spike.queue.hasUnsaved()')),
+    { outsideImagePoint: outside, s10, encodeError: out10?.encodeError });
 }
 
 results.console = b.consoleLog.filter((l) => !/Cannot view annotation|DWV v0.34/.test(l)).slice(0, 50);

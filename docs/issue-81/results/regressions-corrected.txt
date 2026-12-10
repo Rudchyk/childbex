@@ -1,0 +1,148 @@
+TAP version 13
+# Subtest: [F1] create naming a file version other than the stored one is refused (IMAGE_VERSION_MISMATCH)
+ok 1 - [F1] create naming a file version other than the stored one is refused (IMAGE_VERSION_MISMATCH)
+  ---
+  duration_ms: 3.861
+  type: 'test'
+  ...
+# Subtest: [F1] file replaced under the same SOP Instance UID: update and restore of an annotation bound to the old file are refused
+ok 2 - [F1] file replaced under the same SOP Instance UID: update and restore of an annotation bound to the old file are refused
+  ---
+  duration_ms: 9.9293
+  type: 'test'
+  ...
+# Subtest: [F1] stale client still naming the old file after the store changed is refused (IMAGE_VERSION_MISMATCH)
+ok 3 - [F1] stale client still naming the old file after the store changed is refused (IMAGE_VERSION_MISMATCH)
+  ---
+  duration_ms: 0.9959
+  type: 'test'
+  ...
+# Subtest: [F1] the content binding is immutable: the stored file hash of a row cannot be rewritten
+ok 4 - [F1] the content binding is immutable: the stored file hash of a row cannot be rewritten
+  ---
+  duration_ms: 2.5255
+  type: 'test'
+  ...
+# Subtest: [F2] a replay states the revision it applied and, separately, the current one
+ok 5 - [F2] a replay states the revision it applied and, separately, the current one
+  ---
+  duration_ms: 4.1619
+  type: 'test'
+  ...
+# Subtest: [F2] queue: a lost response for an edit later changed elsewhere is not acknowledged as saved
+ok 6 - [F2] queue: a lost response for an edit later changed elsewhere is not acknowledged as saved
+  ---
+  duration_ms: 15.627
+  type: 'test'
+  ...
+# Subtest: [F2] (guard) concurrent edits from two sessions of the same author: no lost update, a linear history
+ok 7 - [F2] (guard) concurrent edits from two sessions of the same author: no lost update, a linear history
+  ---
+  duration_ms: 13.5697
+  type: 'test'
+  ...
+# Subtest: [F3] the reviewer's ghost: unknown create → account switch → local delete is never 'saved'; it is reconciled, then tombstoned
+ok 8 - [F3] the reviewer's ghost: unknown create → account switch → local delete is never 'saved'; it is reconciled, then tombstoned
+  ---
+  duration_ms: 14.9853
+  type: 'test'
+  ...
+# Subtest: [F3] an ambiguous HTTP failure (502 after the commit) keeps the same attempt; the retry is answered by replay
+ok 9 - [F3] an ambiguous HTTP failure (502 after the commit) keeps the same attempt; the retry is answered by replay
+  ---
+  duration_ms: 14.0357
+  type: 'test'
+  ...
+# Subtest: [F3] a retry after a project switch goes to the project of the original attempt, never the current one
+ok 10 - [F3] a retry after a project switch goes to the project of the original attempt, never the current one
+  ---
+  duration_ms: 8.6755
+  type: 'test'
+  ...
+# Subtest: [F3] hydration never overwrites a pending draft: adopt is refused while an attempt is unknown
+ok 11 - [F3] hydration never overwrites a pending draft: adopt is refused while an attempt is unknown
+  ---
+  duration_ms: 9.5053
+  type: 'test'
+  ...
+# Subtest: [F3] a 404 is not proof of non-commit: the committed attempt is kept and reconciled later
+ok 12 - [F3] a 404 is not proof of non-commit: the committed attempt is kept and reconciled later
+  ---
+  duration_ms: 2.1037
+  type: 'test'
+  ...
+# Subtest: [F4] a malformed id does not abort restoring the other records
+ok 13 - [F4] a malformed id does not abort restoring the other records
+  ---
+  duration_ms: 3.9317
+  type: 'test'
+  ...
+# Subtest: [F4] one record dwv cannot rebuild exactly is refused alone; the others are restored
+ok 14 - [F4] one record dwv cannot rebuild exactly is refused alone; the others are restored
+  ---
+  duration_ms: 1.3054
+  type: 'test'
+  ...
+# Subtest: [F4] after "take server", undo/redo of a command from before the resolution is refused before it runs; later commands are not
+ok 15 - [F4] after "take server", undo/redo of a command from before the resolution is refused before it runs; later commands are not
+  ---
+  duration_ms: 36.2402
+  type: 'test'
+  ...
+# Subtest: [F4] (OD-14) a completed edit that cannot be stored marks the annotation "not saved", never leaves it "saved"
+ok 16 - [F4] (OD-14) a completed edit that cannot be stored marks the annotation "not saved", never leaves it "saved"
+  ---
+  duration_ms: 9.3743
+  type: 'test'
+  ...
+# Subtest: [F5] invariants hold over a full lifecycle (identity immutable; revision, history and ledger in step)
+ok 17 - [F5] invariants hold over a full lifecycle (identity immutable; revision, history and ledger in step)
+  ---
+  duration_ms: 13.1693
+  type: 'test'
+  ...
+# Subtest: [F5] the idempotency ledger never stores the representation or note text
+ok 18 - [F5] the idempotency ledger never stores the representation or note text
+  ---
+  duration_ms: 2.9488
+  type: 'test'
+  ...
+# Subtest: [F5] retention purge: only with an authorization record; keeps the tombstone, history and ledger; a restore is then refused (410)
+ok 19 - [F5] retention purge: only with an authorization record; keeps the tombstone, history and ledger; a restore is then refused (410)
+  ---
+  duration_ms: 6.6579
+  type: 'test'
+  ...
+# Subtest: [F6] another user's id answers exactly the 404 of an unknown id (put, get, delete)
+ok 20 - [F6] another user's id answers exactly the 404 of an unknown id (put, get, delete)
+  ---
+  duration_ms: 2.6284
+  type: 'test'
+  ...
+# Subtest: [F6] the author's own id in another project's route answers the same 404
+ok 21 - [F6] the author's own id in another project's route answers the same 404
+  ---
+  duration_ms: 2.1072
+  type: 'test'
+  ...
+# Subtest: [F6] a mutation key replayed through another scope answers 404, not MUTATION_ID_REUSED
+ok 22 - [F6] a mutation key replayed through another scope answers 404, not MUTATION_ID_REUSED
+  ---
+  duration_ms: 1.8805
+  type: 'test'
+  ...
+# Subtest: [F6] (guard) another user's replay of a key, with any body, answers 404
+ok 23 - [F6] (guard) another user's replay of a key, with any body, answers 404
+  ---
+  duration_ms: 1.8354
+  type: 'test'
+  ...
+1..23
+# tests 23
+# suites 0
+# pass 23
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1193.9007

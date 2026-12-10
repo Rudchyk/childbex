@@ -25,7 +25,7 @@ function rig({ subject = doctorA.sub } = {}) {
   const events = [];
   const queue = createSyncQueue({ transport, subject, currentSubject: () => net.current, onChange: (e) => events.push(e) });
   const payload = (expression = '{length}') => ({
-    patientImageId: w.images[0].id, imageFingerprint: FP,
+    patientImageId: w.images[0].id, imageFingerprint: FP, imageSha256: w.images[0].fileSha256,
     representation: ruler(w.images[0].sopInstanceUid, { label: { expression, position: null } }),
   });
   return { w, net, queue, events, payload };

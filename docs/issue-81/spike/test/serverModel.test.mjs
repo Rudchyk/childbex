@@ -34,7 +34,7 @@ test('idempotent create: the same (id, mutationId) replays the recorded outcome,
   assert.equal(a.status, 201);
   assert.equal(b.status, 201);
   assert.equal(b.body.revision, 1);
-  assert.equal(b.replayed, true);
+  assert.equal(b.body.replayed, true); // 81.1.1: replay flag is part of the body (F2)
   assert.equal(w.db.history.length, 1);
 });
 
@@ -91,7 +91,7 @@ test('delete → tombstone (revision+1, representation hidden); delete again is 
   assert.equal(d.status, 200);
   assert.equal(d.body.deleted, true);
   assert.equal(d.body.revision, 2);
-  assert.equal(d.body.representation, null);
+  assert.equal(d.body.current.representation, null); // 81.1.1: the row's state is under `current` (F2)
   const again = w.server.remove(doctorA, w.scope, { id: body.id, mutationId: randomUUID(), expectedRevision: 2 });
   assert.equal(again.status, 200);
   assert.equal(again.body.revision, 2);
@@ -132,7 +132,7 @@ test('own-only: another user cannot list, read, update, delete or take over an i
   const { body } = w.put(doctorA);
   assert.equal(w.server.list(doctorB, w.scope).body.items.length, 0);
   assert.equal(w.server.get(doctorB, w.scope, body.id).status, 404);
-  assert.equal(w.put(doctorB, { id: body.id, expectedRevision: 1 }).body.code, 'ID_UNAVAILABLE');
+  assert.equal(w.put(doctorB, { id: body.id, expectedRevision: 1 }).body.code, 'NOT_FOUND'); // 81.1.1 F6: uniform 404 (was ID_UNAVAILABLE)
   assert.equal(w.server.remove(doctorB, w.scope, { id: body.id, mutationId: randomUUID(), expectedRevision: 1 }).status, 404);
 });
 
@@ -144,8 +144,8 @@ test('project isolation: the same Series in another project does not see or acce
   w.db.projectSeries.add(`${other.projectId}|${w.scope.seriesId}`);
   assert.equal(w.server.list(doctorA, other).body.items.length, 0);
   assert.equal(w.server.get(doctorA, other, body.id).status, 404);
-  const moved = w.server.put(doctorA, other, { id: body.id, mutationId: randomUUID(), expectedRevision: 1, patientImageId: w.images[0].id, representation: ruler(w.images[0].sopInstanceUid), imageFingerprint: FP });
-  assert.equal(moved.body.code, 'SCOPE_MISMATCH');
+  const moved = w.server.put(doctorA, other, { id: body.id, mutationId: randomUUID(), expectedRevision: 1, patientImageId: w.images[0].id, representation: ruler(w.images[0].sopInstanceUid), imageFingerprint: FP, imageSha256: w.images[0].fileSha256 });
+  assert.equal(moved.status, 404); // 81.1.1 F6: uniform 404 (was 409 SCOPE_MISMATCH)
 });
 
 test('scope must be consistent: Series not in the project, wrong patient, trashed patient → 404', () => {
@@ -161,7 +161,7 @@ test('an annotation never moves to another image', () => {
   const w = world();
   const { body } = w.put(doctorA);
   const r = w.put(doctorA, { id: body.id, expectedRevision: 1, patientImageId: w.images[1].id, representation: ruler(w.images[1].sopInstanceUid) });
-  assert.equal(r.body.code, 'SCOPE_MISMATCH');
+  assert.equal(r.body.code, 'IMAGE_BINDING_IMMUTABLE'); // 81.1.1: own row, same scope: a named refusal (was SCOPE_MISMATCH)
 });
 
 test('image identity: an image of another Series → 404; SOP UID/Class mismatch → 422', () => {
@@ -237,7 +237,7 @@ test('fingerprint is stored as given and returned (the client compares it at res
   const w = world();
   const { body } = w.put(doctorA, { imageFingerprint: FP2 });
   assert.equal(w.server.list(doctorA, w.scope).body.items[0].imageFingerprint, FP2);
-  assert.equal(body.imageFingerprint, FP2);
+  assert.equal(body.current.imageFingerprint, FP2); // 81.1.1: under `current` (F2)
 });
 
 test('history is append-only (frozen entries) with actor and revisions', () => {

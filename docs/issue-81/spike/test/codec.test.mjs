@@ -38,9 +38,14 @@ test('notes may contain line breaks and tabs; other control characters are refus
   assert.equal(validateRecord(ruler(SOP, { label: { expression: '{length}\nnote\tA\r', position: null } }), image).ok, true);
 });
 
-test('bounds: within one image size outside the image is allowed (dwv allows drawing there); beyond is refused', () => {
-  assert.equal(validateRecord(ruler(SOP, { geometry: { points: [[-256, -256], [512, 512]] } }), image).ok, true);
-  assert.equal(validateRecord(ruler(SOP, { geometry: { points: [[-256.5, 0], [1, 1]] } }), image).code, 'outOfBounds');
+test('bounds (OD-12, PENDING): measurement points must lie on the image (81.1.1 proposal); the 81.1 tolerance remains an option', () => {
+  // 81.1.1: the proposal follows the reviewer's recommendation (refuse, never clamp).
+  assert.equal(validateRecord(ruler(SOP, { geometry: { points: [[0, 0], [256, 256]] } }), image).ok, true);
+  assert.equal(validateRecord(ruler(SOP, { geometry: { points: [[-0.01, 0], [1, 1]] } }), image).code, 'outOfBounds');
+  assert.equal(validateRecord(ruler(SOP, { geometry: { points: [[1, 1], [256, 256.01]] } }), image).code, 'outOfBounds');
+  // The Phase 81.1 proposal ('tolerateOutside'): up to one image size beyond the edges.
+  assert.equal(validateRecord(ruler(SOP, { geometry: { points: [[-256, -256], [512, 512]] } }), image, { geometry: 'tolerateOutside' }).ok, true);
+  assert.equal(validateRecord(ruler(SOP, { geometry: { points: [[-256.5, 0], [1, 1]] } }), image, { geometry: 'tolerateOutside' }).code, 'outOfBounds');
   assert.equal(validateRecord(ruler(SOP, { label: { expression: '', position: [9999, 0] } }), image).code, 'outOfBounds');
   assert.equal(validateRecord(ruler(SOP), { rows: 0, columns: 256 }).code, 'badImage');
 });

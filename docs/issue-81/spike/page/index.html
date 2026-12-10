@@ -84,7 +84,8 @@ window.mountViewer = (urls) => new Promise((resolve) => {
   };
   app.addEventListener('error', fail);
   app.addEventListener('abort', fail);
-  app.addEventListener('keydown', (event) => app.defaultOnKeydown(event));
+  // The viewer's undo/redo gate (issue #81 F4): asked before dwv acts on a key.
+  app.addEventListener('keydown', (event) => { if (window.keyGate?.(event) !== false) app.defaultOnKeydown(event); });
   app.addEventListener('loadend', () => {
     state.tracker?.ended();
     // Settle checks happen in the driver (dwv's loadend can be early).

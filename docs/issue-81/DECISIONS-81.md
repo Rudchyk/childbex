@@ -1,6 +1,9 @@
 # Issue #81: decisions for the owner
 
 **Status: every decision below (OD-1 … OD-18) is PENDING the owner's decision.**
+Phase 81.1.1 recorded the independent reviewer's recommendations for OD-12,
+OD-14, OD-15 and OD-18 (marked "Reviewer recommendation (81.1.1)"). They are
+recommendations, not approvals: those four decisions also remain PENDING.
 Nothing here is approved. The "recommended default" is a proposal only; the
 design and the reference model use it so that the proposal can be reviewed and
 tested, not because it has been accepted.
@@ -27,13 +30,13 @@ release gate for anything that shows restored measurements.
 | OD-9 | Retention of deleted annotations | **Keep tombstones** (id, owner, revision, timestamps) and the history for as long as the patient exists. Keep the representation of a tombstone for **N days** (owner sets N; proposal 90), then a separately authorized purge sets it to NULL. | Keep the representation forever (simplest, maximal audit). Or purge immediately (this breaks undo after reload and audit). |
 | OD-10 | History content | **Minimal:** actor, action, revisions, mutation key, request hash, status, time. No representation snapshots, so free text is not duplicated. | Full before/after snapshots: stronger audit, more sensitive text stored twice. |
 | OD-11 | Author display | **Nothing is displayed** (own-only). The owner is stored as the token `sub`, never a name. | If OD-1 changes: show a display name resolved at read time, never stored per row. |
-| OD-12 | Geometry outside the image | **Allowed up to one image size beyond the edges** (dwv allows drawing there; the #80 values remain policy-controlled). Further out is refused. | Clamp to the image (changes the user's drawing), or refuse anything outside (dwv lets users draw there, so saves would fail). |
+| OD-12 | Geometry outside the image | **Reviewer recommendation (81.1.1): refuse measurement geometry outside the image, with no silent clamping.** Every shape point must lie in [0, columns] × [0, rows] (codec `LIMITS.geometry = 'insideImage'`, now the proposal used by the model). A drawing that dwv allowed outside the image is kept on screen in the explicit **"not saved"** state (OD-14) and is never altered. Only the label position may lie up to one image size outside. | (a) The previous proposal: tolerate points up to one image size outside (`'tolerateOutside'`, still an option in the codec). (b) Clamp to the image: changes the physician's drawing silently. Not recommended by the reviewer. |
 | OD-13 | #85 blind review | **No interaction under OD-1 (own-only).** Annotations are never part of votes, aggregates, statistics, exports or snapshots, and are not copied when a project is cloned or a Series is linked into another project. | If sharing is ever enabled, colleagues' annotations must stay hidden during a blind-review window, as #85 defines. Whether a reviewer's **own** annotations from project A may be shown on the same physical Series in project B is a #85 policy question; the default (OD-3) is no. |
-| OD-14 | Drawing before restore, and on loads that cannot be persisted | **The Draw tool is disabled** until restore has finished. On loads that #80 did not verify (partial, multi-frame, inconsistent), drawing is allowed but marked **"not saved"**. | Allow drawing during loading, with a queued restore merge. This is more complex, and the spike shows boundaries before hydration are dropped. |
-| OD-15 | Calibration provenance | **Image fingerprint** (a hash of the spacing and geometry attributes) **plus a descriptive `calibrationBasis` column**, for audit only. Values are always recomputed under #80. | Fingerprint only (`calibrationBasis` omitted). |
+| OD-14 | Drawing before restore, and on loads that cannot be persisted | **The Draw tool is disabled** until restore has finished. On loads that #80 did not verify (partial, multi-frame, inconsistent), drawing is allowed but marked **"not saved"**. **Reviewer recommendation (81.1.1): an explicit temporary unsaved mode.** Anything that cannot be persisted (unverified load, unknown image or content version, geometry outside the image under OD-12) gets the per-annotation status `notSaved`, is never queued or retried, keeps the page's "unsaved changes" guard active, and is shown as such until the user discards it or the page is left. | Allow drawing during loading, with a queued restore merge. This is more complex, and the spike shows boundaries before hydration are dropped. |
+| OD-15 | Image identity and calibration provenance | **Reviewer recommendation (81.1.1): authoritative image identity.** Each annotation is bound immutably to the image's content version, `imageSha256` = the stored `patients_images."fileSha256"` (DESIGN §4). Create, update and restore require the client to send the hash of the bytes it displayed; the server refuses a mismatch (`409 IMAGE_VERSION_MISMATCH`) or a changed file under an unchanged SOP Instance UID (`409 IMAGE_CHANGED`), and images without a stored hash are not annotatable. The header **fingerprint** and the `calibrationBasis` column are **descriptive only**, for audit. Values are always recomputed under #80. | (a) Fingerprint only, as in the 81.1 proposal: does not detect changed pixel data with identical headers. (b) Omit `calibrationBasis`. |
 | OD-16 | Label notes (free text) | **Up to 1000 characters**, with line breaks allowed and other control characters refused. A UI hint: "do not enter patient identifiers". Notes are never logged. | Shorter limit, or notes disabled for MVP (only `{length}`/`{surface}`). |
 | OD-17 | Where are annotation roles read from? | **The ChildBEx client and the realm only:** `realm_access.roles` plus `resource_access[KEYCLOAK_CLIENT].roles`. A `doctor` role granted on another Keycloak client does not authorize annotation. | (a) Reuse the review rule `tokenRoles` as it is today (realm plus **every** client in the token), for consistency with voting. (b) Restrict both review and annotation to the ChildBEx client: this changes #76/#83 review authorization and needs its own issue. |
-| OD-18 | Retention of the idempotency ledger | **Kept for as long as the annotation row** (it doubles as the history, OD-10). A replay returns the recorded status and the row's **current** view, so the ledger never stores a copy of the representation or the note text. | Expire ledger rows after a window (for example 30 days): a retry after expiry is then treated as a new request and decided by OCC, which is still safe but loses the exact replay. |
+| OD-18 | Retention of the idempotency ledger | **Kept for as long as the annotation row** (it doubles as the history, OD-10). The ledger stores only owner, scope, a SHA-256 **digest** of the request, the status and the applied outcome (revision, deleted, action), never the representation or the note text. **Reviewer recommendation (81.1.1): safe replay reconciliation.** A replay returns the **originally applied** revision and outcome, plus the row's `current` view as a separate field (DESIGN §7.2). The client acknowledges only the applied revision and never treats a newer current revision as its own; if the row changed since, it reports a `CHANGED_SINCE` conflict and the user chooses. A replay outside the owner's scope is a uniform `404`. | Expire ledger rows after a window (for example 30 days): a retry after expiry is then treated as a new request and decided by OCC, which is still safe but loses the exact replay. |
 
 ## Clarifications for the architecture review
 
@@ -70,7 +73,7 @@ The earlier draft of this document named "#99/#101". That was wrong: #81 depends
 
 - **Key:** (project, Series, image). The foreign key is to `project_series` (#98). The same physical Series in two projects has two independent annotation sets (OD-3, PENDING).
 - **Direct ids:** an annotation id from project A used in a project B route
-  gives `404 NOT_FOUND`, exactly like a missing id, so nothing leaks. A PUT on that id by its owner in another scope gives `409 SCOPE_MISMATCH`. A PUT by another user gives `409 ID_UNAVAILABLE`, which reveals only that a random UUIDv4 is taken, never its project or content. No write ever moves a row between projects. Covered in `serverModel.test.mjs`.
+  gives `404 NOT_FOUND`, exactly like a missing id, so nothing leaks. Since Phase 81.1.1 (review finding F6) this is **uniform**: a PUT or DELETE on a foreign id, an id owned in another scope, and a replayed mutation key from another user or scope all give the same `404 NOT_FOUND` body. (81.1 used `409 SCOPE_MISMATCH` and `409 ID_UNAVAILABLE`, which revealed that an id exists.) No write ever moves a row between projects or images (`409 IMAGE_BINDING_IMMUTABLE` only for the owner's own row in the same scope). The scope check reuses the future #99 resolver. Covered in `serverModel.test.mjs` and `regressions.test.mjs`.
 - **No implicit project:** a request without a resolvable project is refused. There is no default project (#99).
 - **Blind Review (#85):** under own-only (OD-1, PENDING), a reviewer never sees
   another person's annotations, so annotations cannot leak one reviewer's
@@ -102,19 +105,23 @@ Annotations are never snapshot or dataset-label input, under any of these choice
 - **Representation retention:** kept for N days after deletion, then a
   separately authorized purge sets it to NULL and keeps the tombstone and
   ledger. N is **OD-9, PENDING** (proposal 90). No purge job is part of #81.
-- **Ledger retention:** **OD-18, PENDING**. The ledger never stores the representation or the note text. Note: the spike's reference model is simpler here. It stores the full response for replay, and 81.2 must replace that with the minimal record.
+  The mechanism, if later authorized separately, is specified in DESIGN §10.3
+  (dedicated database role, dry run, batches, recorded approval). The model
+  refuses a purge without an approval record.
+- **Ledger retention:** **OD-18, PENDING**. The ledger never stores the representation or the note text, only a digest of the request (fixed in 81.1.1; the 81.1 model stored the full request text).
 - **Patient trash:** routes return 404 and rows are kept. **Hard delete:**
   `ON DELETE RESTRICT`, with no CASCADE. Removal follows a future, separately
   authorized project purge procedure (OD-8, PENDING).
 - **Stale retries**, all proven in the model and the queue tests:
-  - A retry after an **unknown outcome** resends the same attempt (same key and body). The server replays the recorded result: there is no second commit and no second history row.
+  - A retry after an **unknown outcome** resends the same attempt (same key and body). The server replays the recorded result: there is no second commit and no second history row. "Unknown" includes network errors, 5xx, 401/403/404 and malformed responses; only the codes that prove nothing was committed count as refused (DESIGN §6). The unknown attempt is kept across a re-login, an account switch or a new load and is resent before anything else for that id (finding F3).
+  - A replay acknowledges the **applied** revision, never the current one; a later change by another tab is reported as `CHANGED_SINCE` (finding F2).
   - The same key with a different body gives `422 MUTATION_ID_REUSED`.
   - A **refused** or **never-sent** attempt is never resent. The queue rebuilds the next attempt from the current desired state, so a stale create can never follow a delete.
   - A create (expected revision 0) on an existing or tombstoned id gives `409`. Ids are never resurrected by a create or reused, and revisions only increase, so there is no ABA.
   - A stale edit (wrong expected revision) gives `409 REVISION_CONFLICT` with the current state, and the user chooses. Nothing is overwritten silently.
   - A replay under another user's token gives `404`.
-  - After a retention purge, restoring the purged tombstone is refused.
-    The exact code is to be fixed in 81.2; it is not modelled in the spike.
+  - A write whose image hash differs from the stored one gives `409 IMAGE_VERSION_MISMATCH`; a row whose image file changed gives `409 IMAGE_CHANGED`. Neither is retried (finding F1).
+  - After a retention purge, restoring the purged tombstone gives `410 ANNOTATION_PURGED` (modelled since 81.1.1).
 
 ## Sequencing (corrected)
 

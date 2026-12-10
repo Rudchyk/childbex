@@ -2,7 +2,7 @@
 
 **For:** independent review, then owner architecture approval.
 **Branch:** `feat/81-dicom-annotation-persistence`. Base: `origin/main` `42804ce494c757fdc45f49e1599dc9002c6fd9f9`.
-**State:** uncommitted, as the brief required. Only new files under `docs/issue-81/`. No production file is changed.
+**State:** Phase 81.1 committed as `ebb6c9d`; the Phase 81.1.1 hardening (§8) follows it on the same branch. Only files under `docs/issue-81/`. No production file is changed.
 **Companion documents:** [DESIGN-81.md](DESIGN-81.md) (the proposal), [DECISIONS-81.md](DECISIONS-81.md) (owner decisions OD-1 … OD-18, all PENDING, plus the architecture-review clarifications), [TEST-MATRIX-81.md](TEST-MATRIX-81.md) (outcomes), [spike/README.md](spike/README.md) (how to reproduce).
 
 ## 1. Outcome
@@ -146,7 +146,76 @@ Run these from the repository root; see [spike/README.md](spike/README.md).
 node --test "docs/issue-81/spike/test/*.test.mjs"
 node docs/issue-81/spike/spike81.mjs <out>/run1 1 4392 9492
 node docs/issue-81/spike/spike81.mjs <out>/run2 2 4393 9493
-node docs/issue-81/spike/summarize.mjs <out>/run1/results-dpr1.json <out>/run2/results-dpr2.json <node-tests.txt>
+node docs/issue-81/spike/regress.mjs <out>/reg
+node docs/issue-81/spike/summarize.mjs <out>/run1/results-dpr1.json <out>/run2/results-dpr2.json <node-tests.txt> <out>/reg
 ```
 
 Stop point: this phase ends here, for independent review and owner architecture approval.
+
+## 8. Phase 81.1.1: architecture hardening after independent review
+
+The independent review of `ebb6c9d` confirmed technical feasibility but
+withheld architecture approval for 81.2 pending six corrections (F1–F6).
+This section records what changed. Scope was unchanged: `docs/issue-81/` only,
+synthetic data only, no production code, migrations, Docker, deployment, PR
+or merge. Phase 81.2 is **not** started.
+
+### 8.1 Findings and corrections
+
+| Finding | Correction (design) | Model changes |
+|---|---|---|
+| **F1** Bind annotations to the DICOM content version | Each row stores `imageSha256` (= `patients_images."fileSha256"`), fixed at create and immutable. Create, update and restore must send the hash of the displayed bytes: a mismatch is `409 IMAGE_VERSION_MISMATCH`; a row whose image file changed is `409 IMAGE_CHANGED`; images without a stored hash are not annotatable. The write takes `FOR SHARE` on the image row. The header fingerprint is descriptive only. (DESIGN §4, §6) | `serverModel`, `codec` (`isSha256`), `hydration` (`imageVersionMismatch`, `imageChanged`), page hashes fetched bytes |
+| **F2** Precise replay semantics | A 2xx body is `{id, revision, deleted, action, replayed, current}`: `revision` is the one **this** mutation applied, `current` the row now. The client acknowledges only the applied revision; if `current` moved on and differs from the desired state it reports `conflict` (`CHANGED_SINCE`). (DESIGN §7.2, §7.4) | `serverModel`, `syncQueue` |
+| **F3** Unknown commits survive session changes | Outcomes are classed committed / not committed / unknown; only a listed set of refusals proves non-commit (`apiContract.mjs`). An unknown attempt is kept with its original scope, resent first, and survives "blocked", account switches and new loads. One queue per (subject, project, patient, Series) lives for the page. Hydration never overwrites a pending draft; `adopt` refuses non-clean entries. (DESIGN §7.3, §8.1–8.5) | `syncQueue` (registry), `hydration` (`mergeForHydration`), `spikeApi` |
+| **F4** Independent restore; undo after resolution | Each record is validated and rebuilt on its own (`planHydration`, per-record `try/catch`); a bad id, an unreadable record or a dwv mismatch refuses only that record. After "take server", undo/redo of a command older than the resolution is refused before dwv runs it (key gate on `defaultOnKeydown`); "keep mine" sets no barrier. Unpersistable edits get the explicit `notSaved` state (OD-14). (DESIGN §7.5, §8.2–8.4) | `dwvBridge`, `hydration`, `syncQueue` (`markUnpersistable`), page key gate |
+| **F5** PostgreSQL invariants, ledger, retention | Invariants I1–I10 (immutable identity fields, revision/history/ledger in one transaction, monotonic revisions, tombstone rules, purge rules). The ledger keeps owner, scope, a request **digest** and the applied outcome, never the representation or notes. Purge is a separately authorized procedure (dedicated role, transaction flag, dry run, batches, recorded approval, backup); restore after purge is `410 ANNOTATION_PURGED`. (DESIGN §5.1, §5.2, §10) | `serverModel` (`checkInvariants`, sealed identity fields, `purge`) |
+| **F6** Uniform 404 | A foreign id, the author's id in another scope, and a mutation key replayed from another user or scope all answer the same `404 NOT_FOUND`. The scope check is the future #99 resolver, reused, not duplicated. (DESIGN §6, §9) | `serverModel` |
+
+### 8.2 Owner decisions
+
+The reviewer's recommendations are recorded in [DECISIONS-81.md](DECISIONS-81.md)
+for **OD-12** (refuse measurement geometry outside the image, never clamp),
+**OD-14** (explicit temporary unsaved mode), **OD-15** (authoritative image
+identity) and **OD-18** (safe replay reconciliation). The model uses them as
+the proposal so that they can be tested. **All decisions OD-1 … OD-18 remain
+PENDING** until the owner approves them explicitly.
+
+### 8.3 Existing assertions changed on purpose
+
+| File | Test | Was | Now | Why |
+|---|---|---|---|---|
+| `serverModel.test.mjs` | idempotent create | `b.replayed` | `b.body.replayed` | The replay flag is part of the response body (F2) |
+| `serverModel.test.mjs` | delete → tombstone | `d.body.representation` | `d.body.current.representation` | Row state is under `current` (F2) |
+| `serverModel.test.mjs` | own-only | `ID_UNAVAILABLE` | `NOT_FOUND` | Uniform 404 (F6) |
+| `serverModel.test.mjs` | project isolation | `SCOPE_MISMATCH` | status `404` (request now carries `imageSha256`) | Uniform 404 (F6); hash required (F1) |
+| `serverModel.test.mjs` | never moves to another image | `SCOPE_MISMATCH` | `IMAGE_BINDING_IMMUTABLE` | Own row, same scope: a named refusal |
+| `serverModel.test.mjs` | fingerprint returned | `body.imageFingerprint` | `body.current.imageFingerprint` | Row state is under `current` (F2) |
+| `codec.test.mjs` | bounds | one image size outside allowed | points must lie on the image; old tolerance tested as the `'tolerateOutside'` option | OD-12 proposal now follows the reviewer |
+
+The test fixtures also send `imageSha256` with each write. No assertion was
+removed or weakened.
+
+### 8.4 Evidence
+
+- **Node:** 74/74 PASS (44 existing, 23 review regressions, 7 hardening tests): `results/node-tests.txt`.
+- **Regressions against the 81.1 baseline** (`spike/regress.mjs`, modules extracted read-only from `ebb6c9d`): every finding is demonstrated on the baseline (21 of 23 tests fail there, each for the reason the finding describes; the 2 "(guard)" tests pass on both) and all 23 pass on the corrected models: `results/regressions-*.txt`, `results/regressions.json`. Among them is the reviewer's ghost case (unknown create → account switch → local delete reported as saved).
+- **Browser:** 88/88 PASS at DPR 1 and at DPR 2 (77 earlier checks plus R1-keep, R1-refresh, R2–R10), each run twice: [results/SUMMARY.md](results/SUMMARY.md).
+- Details: [TEST-MATRIX-81.md](TEST-MATRIX-81.md) §2a.
+
+### 8.5 Remaining risks and limits
+
+| ID | Risk | Mitigation |
+|---|---|---|
+| R8 | I1–I10 are modelled in JavaScript, not yet enforced by PostgreSQL triggers and constraints. | 81.2 ports `checkInvariants` cases to real-database tests on an isolated local database (owner authorization). |
+| R9 | `patients_images."fileSha256"` is nullable: images without a stored hash are not annotatable. | Backfill question for #99/#101; refusing is the safe default. |
+| R10 | The undo barrier relies on dwv command names and undo-stack event order (0.35.1). | Part of the dwv upgrade gate (risk R2 in §5). |
+| R11 | Failure injection is in-page; real proxies may produce other ambiguous responses. | Everything not proven "not committed" is unknown and kept (§8.1 F3); 81.2/81.3b re-test with real HTTP. |
+| R12 | A kept unknown attempt for another account is only resent when that account returns. | The guard lists it; discarding it is an explicit user action (DESIGN §8.5). |
+
+### 8.6 Unchanged
+
+- Sequencing: **81.2** (backend) depends on #99; **81.3b** (viewer integration) depends on #100; #101 is not a prerequisite.
+- The #80 physician wording acceptance remains a clinical release gate.
+- Reproduce as in §7, plus `node docs/issue-81/spike/regress.mjs <out>/reg`, and pass `<out>/reg` as the fourth argument to `summarize.mjs`.
+
+Stop point: Phase 81.1.1 ends here, for independent review.

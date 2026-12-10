@@ -1,4 +1,4 @@
-# Issue #81: test matrix (Phase 81.1)
+# Issue #81: test matrix (Phase 81.1 and 81.1.1)
 
 ## Legend and sources
 
@@ -10,9 +10,10 @@
 
 **Where the results are:**
 - Browser checks (`spike/spike81.mjs`, real dwv 0.35.1 in headless Chrome 159, synthetic DICOM): [results/SUMMARY.md](results/SUMMARY.md), with raw evidence in `results/results-dpr1.json` and `results/results-dpr2.json`.
-- Node tests (`spike/test/*.test.mjs`): `results/node-tests.txt`, 44/44.
+- Node tests (`spike/test/*.test.mjs`): `results/node-tests.txt`, 74/74 (the 44 Phase 81.1 tests, 23 review regressions, 7 hardening tests).
+- Review regressions against the Phase 81.1 baseline (`spike/regress.mjs`): `results/regressions-baseline.txt`, `results/regressions-corrected.txt`, `results/regressions.json`.
 
-**Stability:** the browser suite ran four times in full (DPR 1 ×2, DPR 2 ×2): 77/77 each time. The retained results are from one DPR 1 run and one DPR 2 run.
+**Stability:** Phase 81.1: the browser suite ran four times in full (DPR 1 ×2, DPR 2 ×2), 77/77 each time. Phase 81.1.1: the extended suite (77 earlier checks plus 11 R checks) ran twice at each DPR, 88/88 each time. The retained results are from one DPR 1 run and one DPR 2 run of the 81.1.1 suite.
 
 ## 1. #81 acceptance criteria → evidence
 
@@ -23,8 +24,8 @@
 | AC3 | Exact geometry and image binding regardless of DPR, zoom, load order or partial load; no duplicates, no undo entries, no autosave echo | A7, A8, A11, A12, B1–B3, C0–C4, E1–E3, H1–H4 at DPR 1 and 2 | PASS | — |
 | AC4 | Restored values follow #80; ambiguous cases show no unverified values | A9, A10 (production `readMeasurement` and `canvasLabelText`), C4, D12 | PASS | #80 physician wording: **clinical gate, open** |
 | AC5 | Loading, saving, saved, error and conflict are distinguishable; unsaved is never shown as saved | Q1–Q4; `syncQueue.test` (states, `hasUnsaved`) | PASS (state model) | UI rendering (81.3), **NOT RUN** |
-| AC6 | No silent overwrite on network errors or concurrent tabs; explicit retry and conflict resolution with the draft kept; undo/redo uses the same checks | Q1–Q3, F6–F8; `serverModel.test` (OCC, ABA, replay); `syncQueue.test` | PASS | — |
-| AC7 | Access model: two radiologists, unauthorized requests, patient/Series/image substitution, user switch | E4, Q4; `serverModel.test` (own-only, 401/403, scope 404, SCOPE_MISMATCH, image identity) | PASS (reference model) | Real Koa/Keycloak routes (81.2), **NOT RUN** |
+| AC6 | No silent overwrite on network errors or concurrent tabs; explicit retry and conflict resolution with the draft kept; undo/redo uses the same checks | Q1–Q3, F6–F8, R3, R5, R6, R8, R9; `serverModel.test` (OCC, ABA, replay); `syncQueue.test`; `regressions.test` [F2], [F3], [F4] | PASS | — |
+| AC7 | Access model: two radiologists, unauthorized requests, patient/Series/image substitution, user switch | E4, Q4, R4; `serverModel.test` (own-only, 401/403, uniform 404, image identity and content version); `regressions.test` [F1], [F6] | PASS (reference model) | Real Koa/Keycloak routes (81.2), **NOT RUN** |
 | AC8 | Fast navigation, partial load, image change, logout, user switch and stale callbacks: no loss, duplication or wrong binding | C2–C4, E3, Q4, D1–D11 | PASS (partial) | Logout and route guard (81.3), **NOT RUN** |
 | AC9 | Public `/dwv` stays local: no clinical API, no browser storage, temporary notice | Design §11 only | **NOT RUN** | 81.3 |
 | AC10 | Real isolated PostgreSQL: migration, constraints, authorization, concurrency, history; backup and rollback documented | Schema proposal (DESIGN §5); semantics in `serverModel.test` | **NOT RUN** (no DB in 81.1, by scope) | 81.2, with owner authorization |
@@ -55,17 +56,52 @@
 | User switch | Q4; `syncQueue.test` | PASS |
 | Project / own-only isolation, freezes, archived, trashed patient | `serverModel.test` | PASS (model) |
 
+## 2a. Phase 81.1.1 review findings → evidence
+
+Each finding has Node regressions in `spike/test/regressions.test.mjs` (tagged
+[F1]–[F6]). `spike/regress.mjs` runs them against the Phase 81.1 modules,
+extracted read-only from commit `ebb6c9d`, and against the corrected modules.
+"Demonstrated" means the test fails on the 81.1 baseline for the reason the
+finding describes (each failure message was inspected). "(guard)" tests check
+behaviour that was already correct and must stay so: they pass on both.
+
+| Finding | Regressions (baseline FAIL / total) | Corrected | Browser checks (DPR 1 and 2) | Design |
+|---|---|---|---|---|
+| F1 image content version | 4 / 4 | 4/4 PASS | R1-keep, R1-refresh (changed pixel bytes, same SOP UIDs and headers), R2 (stale client) | DESIGN §4, §6, I-invariants |
+| F2 replay semantics | 2 / 3 (+1 guard: concurrent edits, linear history) | 3/3 PASS | R3 (502 after commit → replay), R5 (CHANGED_SINCE) | DESIGN §7.2, §7.4 |
+| F3 unknown attempts across sessions | 5 / 5 | 5/5 PASS | R4 (the reviewer's ghost), R6 (reload keeps the local draft) | DESIGN §7.3, §8.1–8.5 |
+| F4 per-record restore, undo after resolution | 4 / 4 (one is the OD-14 "not saved" case) | 4/4 PASS | R7 (bad id, dwv mismatch, null entry refused alone), R8 (undo across "take server" refused), R9 (later undo works), R10 (outside the image → "not saved") | DESIGN §7.5, §8.2, §8.3 |
+| F5 invariants, ledger, purge | 3 / 3 | 3/3 PASS | — (database-level; modelled only) | DESIGN §5.1, §5.2, §10 |
+| F6 uniform 404 | 3 / 4 (+1 guard: another user's replay) | 4/4 PASS | — (API-level) | DESIGN §6, §9 |
+
+Totals: 23 regressions; 21 demonstrated on the baseline, 2 guards pass on both;
+23/23 pass on the corrected models. Expected outcome confirmed by `regress.mjs`.
+
+Seven earlier assertions were changed on purpose, because the corrected
+contract differs (listed in REPORT §8.3): six in `serverModel.test.mjs` (the
+replay flag and two row fields now sit in the new body; two uniform `404`s;
+`IMAGE_BINDING_IMMUTABLE`) and the bounds test in `codec.test.mjs` (OD-12).
+No assertion was weakened to make a test pass.
+
+Still **NOT RUN** for the 81.1.1 items: PostgreSQL triggers and constraints for
+I1–I10 (modelled in JavaScript only), the purge procedure, real HTTP/Koa/Keycloak
+failure modes, and the production status and conflict UI.
+
 ## 3. Node tests (`node --test "docs/issue-81/spike/test/*.test.mjs"`)
 
 | File | Tests | Covers |
 |---|---|---|
-| `codec.test.mjs` | 7 | Strict v1 schema, bounds, notes, 2.25 tracking UID (PS3.5 §B.2 example), fingerprint, encode fails closed |
-| `serverModel.test.mjs` | 25 | Auth and roles, idempotency and replay, mutation-key reuse, OCC, tombstone and restore, no resurrection, ABA, own-only, project isolation, scope, image identity, not-annotatable images, server-side validation, archived, maintenance freeze (+ replay), project freeze option, `imageChanged`, append-only history |
+| `codec.test.mjs` | 7 | Strict v1 schema, bounds (OD-12 modes), notes, 2.25 tracking UID (PS3.5 §B.2 example), fingerprint, encode fails closed |
+| `serverModel.test.mjs` | 25 | Auth and roles, idempotency and replay, mutation-key reuse, OCC, tombstone and restore, no resurrection, ABA, own-only, project isolation, uniform 404, image identity and content version, not-annotatable images, server-side validation, archived, maintenance freeze (+ replay), project freeze option, `imageChanged`, append-only history |
 | `syncQueue.test.mjs` | 12 | Serialization and coalescing, never-sent create plus delete, network retry with the same attempt, unknown commit, change while in error, conflict (keep mine / take server), refusals (retryable vs not), user switch, adopt, deep-frozen states |
+| `regressions.test.mjs` | 23 | Review findings F1–F6 (§2a). Runs against any model directory via `SPIKE81_LIB` |
+| `hardening.test.mjs` | 7 | `planHydration` per-record refusals, unreadable records, duplicates, `mergeForHydration`, `classifyOutcome`, the queue registry, immutable identity fields with `checkInvariants` |
 
 ## 4. Limits of this evidence
 
 - The "server" is an in-memory reference model, called in-page through a JSON roundtrip. There was no HTTP, Koa, Keycloak or PostgreSQL.
-- Multi-tab conflicts are simulated by a direct model write (Q2).
+- Multi-tab conflicts are simulated by a direct model write (Q2, R5).
+- Ambiguous HTTP failures (R3, R4) are injected in the page's transport, not produced by a real proxy or server.
+- The changed-file case (R1, R2) uses a synthetic file whose pixel bytes were altered after generation; it does not exercise a real re-import (#101).
 - The label-note dialog is driven through `dwv.custom.openRoiDialog`, the hook ChildBEx's #82 dialog owns, but with a stub instead of the production dialog. #82 shortcut suspension is driven through `enableShortcuts(false)`, not through the real context menu.
 - Synthetic images only (CR-like, 256×256). The tests are not clinical validation.

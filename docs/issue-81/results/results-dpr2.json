@@ -1,6 +1,6 @@
 {
  "dpr": 2,
- "startedAt": "2026-12-10T05:29:29.044Z",
+ "startedAt": "2026-12-10T20:29:21.609Z",
  "checks": [
   {
    "id": "A0-aniso",
@@ -9,7 +9,10 @@
    "detail": {
     "status": "hydrated",
     "restored": [],
-    "refused": []
+    "refused": [],
+    "local": [],
+    "hidden": [],
+    "adopted": []
    }
   },
   {
@@ -134,7 +137,7 @@
    "name": "stored rows contain no measured value",
    "result": "PASS",
    "detail": {
-    "bytes": 13414
+    "bytes": 6778
    }
   },
   {
@@ -144,11 +147,18 @@
    "detail": {
     "status": "hydrated",
     "restored": [
-     "faa61c1b-9f77-4226-8c0e-79d468b7d9a2",
-     "f1999721-af0e-49d3-becb-4267ded94923",
-     "0d116c36-5356-4658-b0b7-9cac6e219709"
+     "78182fcc-0548-4b6a-855f-8af60ed27a37",
+     "87b74ceb-72b0-4d88-a07f-ce3e429fa749",
+     "20d11e97-1902-4fe9-a6f3-4135516d2d4c"
     ],
-    "refused": []
+    "refused": [],
+    "local": [],
+    "hidden": [],
+    "adopted": [
+     "78182fcc-0548-4b6a-855f-8af60ed27a37",
+     "87b74ceb-72b0-4d88-a07f-ce3e429fa749",
+     "20d11e97-1902-4fe9-a6f3-4135516d2d4c"
+    ]
    }
   },
   {
@@ -157,9 +167,9 @@
    "result": "PASS",
    "detail": {
     "ids": [
-     "faa61c1b-9f77-4226-8c0e-79d468b7d9a2",
-     "f1999721-af0e-49d3-becb-4267ded94923",
-     "0d116c36-5356-4658-b0b7-9cac6e219709"
+     "78182fcc-0548-4b6a-855f-8af60ed27a37",
+     "87b74ceb-72b0-4d88-a07f-ce3e429fa749",
+     "20d11e97-1902-4fe9-a6f3-4135516d2d4c"
     ]
    }
   },
@@ -169,16 +179,16 @@
    "result": "PASS",
    "detail": [
     [
-     "faa61c1b-9f77-4226-8c0e-79d468b7d9a2",
-     "2.25.333169490320727330865581101774217402786"
+     "78182fcc-0548-4b6a-855f-8af60ed27a37",
+     "2.25.159632944056226089000546992349372381751"
     ],
     [
-     "f1999721-af0e-49d3-becb-4267ded94923",
-     "2.25.321141433716077218688914220261293246755"
+     "87b74ceb-72b0-4d88-a07f-ce3e429fa749",
+     "2.25.180397529873318012883533665131485439817"
     ],
     [
-     "0d116c36-5356-4658-b0b7-9cac6e219709",
-     "2.25.17370427796148524205474123486349858569"
+     "20d11e97-1902-4fe9-a6f3-4135516d2d4c",
+     "2.25.43621106352031656585558797284111363404"
     ]
    ]
   },
@@ -188,7 +198,7 @@
    "result": "PASS",
    "detail": [
     {
-     "id": "faa61c1b-9f77-4226-8c0e-79d468b7d9a2",
+     "id": "78182fcc-0548-4b6a-855f-8af60ed27a37",
      "kind": "ruler",
      "expected": 73.08360368175006,
      "dwv": 73.08360368175006,
@@ -208,7 +218,7 @@
      "session1": 73.08360368175006
     },
     {
-     "id": "f1999721-af0e-49d3-becb-4267ded94923",
+     "id": "87b74ceb-72b0-4d88-a07f-ce3e429fa749",
      "kind": "rectangle",
      "expected": 11.995709439999995,
      "dwv": 11.995709439999995,
@@ -252,7 +262,7 @@
      "session1": 11.995709439999995
     },
     {
-     "id": "0d116c36-5356-4658-b0b7-9cac6e219709",
+     "id": "20d11e97-1902-4fe9-a6f3-4135516d2d4c",
      "kind": "ruler",
      "expected": 25.605079699509,
      "dwv": 25.605079699509,
@@ -378,22 +388,25 @@
    "name": "restored annotations are saved state (no autosave echo)",
    "result": "PASS",
    "detail": {
-    "faa61c1b-9f77-4226-8c0e-79d468b7d9a2": {
+    "78182fcc-0548-4b6a-855f-8af60ed27a37": {
      "status": "saved",
      "code": null,
      "revision": 3,
+     "unknown": false,
      "retryable": false
     },
-    "f1999721-af0e-49d3-becb-4267ded94923": {
+    "87b74ceb-72b0-4d88-a07f-ce3e429fa749": {
      "status": "saved",
      "code": null,
      "revision": 1,
+     "unknown": false,
      "retryable": false
     },
-    "0d116c36-5356-4658-b0b7-9cac6e219709": {
+    "20d11e97-1902-4fe9-a6f3-4135516d2d4c": {
      "status": "saved",
      "code": null,
      "revision": 1,
+     "unknown": false,
      "retryable": false
     }
    }
@@ -423,7 +436,10 @@
    "detail": {
     "status": "hydrated",
     "restored": [],
-    "refused": []
+    "refused": [],
+    "local": [],
+    "hidden": [],
+    "adopted": []
    }
   },
   {
@@ -548,7 +564,7 @@
    "name": "stored rows contain no measured value",
    "result": "PASS",
    "detail": {
-    "bytes": 13375
+    "bytes": 6765
    }
   },
   {
@@ -558,11 +574,18 @@
    "detail": {
     "status": "hydrated",
     "restored": [
-     "2da3b2a2-f29e-40c7-84fb-8a8db017d763",
-     "dead41d9-b803-4382-bd5c-e28a94910d06",
-     "98700a7c-cfe7-47d4-8a8e-23b1f27285d2"
+     "2c5cb10b-477d-41aa-8e0e-2f2c1a005e24",
+     "a12ca87e-e8aa-4f35-9175-37183e66c609",
+     "9434f744-45c7-4c95-98fe-de0063d2b114"
     ],
-    "refused": []
+    "refused": [],
+    "local": [],
+    "hidden": [],
+    "adopted": [
+     "2c5cb10b-477d-41aa-8e0e-2f2c1a005e24",
+     "a12ca87e-e8aa-4f35-9175-37183e66c609",
+     "9434f744-45c7-4c95-98fe-de0063d2b114"
+    ]
    }
   },
   {
@@ -571,9 +594,9 @@
    "result": "PASS",
    "detail": {
     "ids": [
-     "2da3b2a2-f29e-40c7-84fb-8a8db017d763",
-     "dead41d9-b803-4382-bd5c-e28a94910d06",
-     "98700a7c-cfe7-47d4-8a8e-23b1f27285d2"
+     "2c5cb10b-477d-41aa-8e0e-2f2c1a005e24",
+     "a12ca87e-e8aa-4f35-9175-37183e66c609",
+     "9434f744-45c7-4c95-98fe-de0063d2b114"
     ]
    }
   },
@@ -583,16 +606,16 @@
    "result": "PASS",
    "detail": [
     [
-     "2da3b2a2-f29e-40c7-84fb-8a8db017d763",
-     "2.25.60665227377220857060483938718932522851"
+     "2c5cb10b-477d-41aa-8e0e-2f2c1a005e24",
+     "2.25.58967314005655998076936446960465894948"
     ],
     [
-     "dead41d9-b803-4382-bd5c-e28a94910d06",
-     "2.25.295988218026862539313182206054768905478"
+     "a12ca87e-e8aa-4f35-9175-37183e66c609",
+     "2.25.214237585882715291954103508265842689545"
     ],
     [
-     "98700a7c-cfe7-47d4-8a8e-23b1f27285d2",
-     "2.25.202624405320194299767319582431180391890"
+     "9434f744-45c7-4c95-98fe-de0063d2b114",
+     "2.25.197000757977093916734234881117308236052"
     ]
    ]
   },
@@ -602,7 +625,7 @@
    "result": "PASS",
    "detail": [
     {
-     "id": "2da3b2a2-f29e-40c7-84fb-8a8db017d763",
+     "id": "2c5cb10b-477d-41aa-8e0e-2f2c1a005e24",
      "kind": "ruler",
      "expected": 87.93235638577846,
      "dwv": 87.93235638577848,
@@ -622,7 +645,7 @@
      "session1": 87.93235638577848
     },
     {
-     "id": "dead41d9-b803-4382-bd5c-e28a94910d06",
+     "id": "a12ca87e-e8aa-4f35-9175-37183e66c609",
      "kind": "rectangle",
      "expected": 14.611251199999995,
      "dwv": 14.611251199999995,
@@ -666,7 +689,7 @@
      "session1": 14.611251199999995
     },
     {
-     "id": "98700a7c-cfe7-47d4-8a8e-23b1f27285d2",
+     "id": "9434f744-45c7-4c95-98fe-de0063d2b114",
      "kind": "ruler",
      "expected": 29.732299480610582,
      "dwv": 29.732299480610582,
@@ -792,22 +815,25 @@
    "name": "restored annotations are saved state (no autosave echo)",
    "result": "PASS",
    "detail": {
-    "2da3b2a2-f29e-40c7-84fb-8a8db017d763": {
+    "2c5cb10b-477d-41aa-8e0e-2f2c1a005e24": {
      "status": "saved",
      "code": null,
      "revision": 3,
+     "unknown": false,
      "retryable": false
     },
-    "dead41d9-b803-4382-bd5c-e28a94910d06": {
+    "a12ca87e-e8aa-4f35-9175-37183e66c609": {
      "status": "saved",
      "code": null,
      "revision": 1,
+     "unknown": false,
      "retryable": false
     },
-    "98700a7c-cfe7-47d4-8a8e-23b1f27285d2": {
+    "9434f744-45c7-4c95-98fe-de0063d2b114": {
      "status": "saved",
      "code": null,
      "revision": 1,
+     "unknown": false,
      "retryable": false
     }
    }
@@ -846,13 +872,16 @@
    "detail": {
     "submits": 1,
     "row": {
-     "id": "f58ab673-da0f-4d4d-a6d2-12ef5f36d2f3",
+     "id": "43046466-0374-4671-890e-ab688364f54f",
      "ownerId": "synthetic-doctor-a",
-     "projectId": "d619957d-3b3d-42a4-87e9-d06e673d7d8e",
-     "seriesId": "e8f5f93b-e928-491a-9427-12b05b58a90f",
-     "patientImageId": "7b886729-2867-41a6-bfa6-32997fa4af62",
+     "projectId": "1eefd757-747a-4f24-9ec4-ab88cc0b226a",
+     "seriesId": "8857dabb-36f5-4294-9391-618cf5f93b6c",
+     "patientImageId": "5571fcf2-c90b-409d-96f3-6435463f52b7",
+     "imageSha256": "0b5a9383652871a7371181452df40bf0d772ed0ac9a9e987e29b184110552ec1",
+     "createdAt": "2026-01-01T00:00:01.000Z",
      "revision": 1,
      "deleted": false,
+     "purged": false,
      "rep": {
       "schemaVersion": 1,
       "kind": "ruler",
@@ -882,9 +911,9 @@
       }
      },
      "imageFingerprint": "v1:00b78abf3392db51eb2b42355ee923a05c4678f89dd61c5263841fa6035f60da",
-     "imageFileSha256": "bee952db46761aeb473b746b5aac73cdd97a328faffa3830eb20f1d25e74205d",
-     "createdAt": "2026-01-01T00:00:01.000Z",
-     "updatedAt": "2026-01-01T00:00:01.000Z"
+     "updatedAt": "2026-01-01T00:00:01.000Z",
+     "deletedAt": null,
+     "purgedAt": null
     }
    }
   },
@@ -920,7 +949,7 @@
    "name": "Ctrl+Z of the delete restores the SAME annotation (same id, revision 5)",
    "result": "PASS",
    "detail": {
-    "id": "f58ab673-da0f-4d4d-a6d2-12ef5f36d2f3",
+    "id": "43046466-0374-4671-890e-ab688364f54f",
     "rev": 5
    }
   },
@@ -948,17 +977,17 @@
    "result": "PASS",
    "detail": {
     "live": [
-     "f58ab673-da0f-4d4d-a6d2-12ef5f36d2f3",
-     "ad001496-1dc2-4874-8098-2427d65dcc84"
+     "43046466-0374-4671-890e-ab688364f54f",
+     "e6ac72da-1836-4dd4-923c-ee2fb675a134"
     ],
     "rows": [
      [
-      "f58ab673-da0f-4d4d-a6d2-12ef5f36d2f3",
+      "43046466-0374-4671-890e-ab688364f54f",
       7,
       false
      ],
      [
-      "ad001496-1dc2-4874-8098-2427d65dcc84",
+      "e6ac72da-1836-4dd4-923c-ee2fb675a134",
       3,
       false
      ]
@@ -971,61 +1000,61 @@
    "result": "PASS",
    "detail": [
     [
-     "f58ab673",
+     "43046466",
      "created",
      0,
      1
     ],
     [
-     "f58ab673",
+     "43046466",
      "updated",
      1,
      2
     ],
     [
-     "f58ab673",
+     "43046466",
      "updated",
      2,
      3
     ],
     [
-     "f58ab673",
+     "43046466",
      "deleted",
      3,
      4
     ],
     [
-     "f58ab673",
+     "43046466",
      "restored",
      4,
      5
     ],
     [
-     "f58ab673",
+     "43046466",
      "deleted",
      5,
      6
     ],
     [
-     "f58ab673",
+     "43046466",
      "restored",
      6,
      7
     ],
     [
-     "ad001496",
+     "e6ac72da",
      "created",
      0,
      1
     ],
     [
-     "ad001496",
+     "e6ac72da",
      "deleted",
      1,
      2
     ],
     [
-     "ad001496",
+     "e6ac72da",
      "restored",
      2,
      3
@@ -1145,9 +1174,14 @@
     "h": {
      "status": "hydrated",
      "restored": [
-      "3862562e-e180-4ec1-b7bb-70922652d22e"
+      "2f7aa93c-9251-46c2-9a0b-abb4be50bd44"
      ],
-     "refused": []
+     "refused": [],
+     "local": [],
+     "hidden": [],
+     "adopted": [
+      "2f7aa93c-9251-46c2-9a0b-abb4be50bd44"
+     ]
     }
    }
   },
@@ -1164,7 +1198,10 @@
      "status": "volumeNotVerified",
      "code": "incompleteLoad",
      "restored": [],
-     "refused": []
+     "refused": [],
+     "local": [],
+     "hidden": [],
+     "adopted": []
     }
    }
   },
@@ -1177,14 +1214,17 @@
     "restored": [],
     "refused": [
      {
-      "id": "e413beb0-2255-46c8-8779-120a3232621c",
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
       "code": "fingerprintMismatch"
      },
      {
-      "id": "fde2e994-0455-4719-ba55-b2794d2147ea",
+      "id": "f70573c0-0a1d-483e-9d88-dc827f24bd67",
       "code": "fingerprintMismatch"
      }
-    ]
+    ],
+    "local": [],
+    "hidden": [],
+    "adopted": []
    }
   },
   {
@@ -1195,13 +1235,18 @@
     "label": "SOP Instance UID not in this Series",
     "status": "hydrated",
     "restored": [
-     "fde2e994-0455-4719-ba55-b2794d2147ea"
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "refused": [
      {
-      "id": "e413beb0-2255-46c8-8779-120a3232621c",
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
       "code": "imageNotLoaded"
      }
+    ],
+    "local": [],
+    "hidden": [],
+    "adopted": [
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "live": 1
    }
@@ -1214,13 +1259,18 @@
     "label": "record names another image id than the one this SOP was loaded from",
     "status": "hydrated",
     "restored": [
-     "fde2e994-0455-4719-ba55-b2794d2147ea"
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "refused": [
      {
-      "id": "e413beb0-2255-46c8-8779-120a3232621c",
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
       "code": "imageIdMismatch"
      }
+    ],
+    "local": [],
+    "hidden": [],
+    "adopted": [
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "live": 1
    }
@@ -1233,13 +1283,18 @@
     "label": "SOP Class UID differs",
     "status": "hydrated",
     "restored": [
-     "fde2e994-0455-4719-ba55-b2794d2147ea"
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "refused": [
      {
-      "id": "e413beb0-2255-46c8-8779-120a3232621c",
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
       "code": "imageIdentityMismatch"
      }
+    ],
+    "local": [],
+    "hidden": [],
+    "adopted": [
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "live": 1
    }
@@ -1252,13 +1307,18 @@
     "label": "frame reference (multi-frame) is unsupported",
     "status": "hydrated",
     "restored": [
-     "fde2e994-0455-4719-ba55-b2794d2147ea"
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "refused": [
      {
-      "id": "e413beb0-2255-46c8-8779-120a3232621c",
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
       "code": "unsupportedFrame"
      }
+    ],
+    "local": [],
+    "hidden": [],
+    "adopted": [
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "live": 1
    }
@@ -1271,13 +1331,18 @@
     "label": "unknown schema version",
     "status": "hydrated",
     "restored": [
-     "fde2e994-0455-4719-ba55-b2794d2147ea"
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "refused": [
      {
-      "id": "e413beb0-2255-46c8-8779-120a3232621c",
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
       "code": "unsupportedVersion"
      }
+    ],
+    "local": [],
+    "hidden": [],
+    "adopted": [
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "live": 1
    }
@@ -1290,13 +1355,18 @@
     "label": "extra field (e.g. a stored measurement) is refused",
     "status": "hydrated",
     "restored": [
-     "fde2e994-0455-4719-ba55-b2794d2147ea"
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "refused": [
      {
-      "id": "e413beb0-2255-46c8-8779-120a3232621c",
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
       "code": "shape"
      }
+    ],
+    "local": [],
+    "hidden": [],
+    "adopted": [
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "live": 1
    }
@@ -1309,13 +1379,18 @@
     "label": "non-finite / missing coordinate",
     "status": "hydrated",
     "restored": [
-     "fde2e994-0455-4719-ba55-b2794d2147ea"
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "refused": [
      {
-      "id": "e413beb0-2255-46c8-8779-120a3232621c",
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
       "code": "badGeometry"
      }
+    ],
+    "local": [],
+    "hidden": [],
+    "adopted": [
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "live": 1
    }
@@ -1328,13 +1403,18 @@
     "label": "coordinates far outside the image",
     "status": "hydrated",
     "restored": [
-     "fde2e994-0455-4719-ba55-b2794d2147ea"
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "refused": [
      {
-      "id": "e413beb0-2255-46c8-8779-120a3232621c",
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
       "code": "outOfBounds"
      }
+    ],
+    "local": [],
+    "hidden": [],
+    "adopted": [
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "live": 1
    }
@@ -1347,13 +1427,18 @@
     "label": "control characters in the label",
     "status": "hydrated",
     "restored": [
-     "fde2e994-0455-4719-ba55-b2794d2147ea"
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "refused": [
      {
-      "id": "e413beb0-2255-46c8-8779-120a3232621c",
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
       "code": "badLabel"
      }
+    ],
+    "local": [],
+    "hidden": [],
+    "adopted": [
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "live": 1
    }
@@ -1366,13 +1451,18 @@
     "label": "image file changed in storage since it was annotated",
     "status": "hydrated",
     "restored": [
-     "fde2e994-0455-4719-ba55-b2794d2147ea"
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "refused": [
      {
-      "id": "e413beb0-2255-46c8-8779-120a3232621c",
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
       "code": "imageChanged"
      }
+    ],
+    "local": [],
+    "hidden": [],
+    "adopted": [
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "live": 1
    }
@@ -1390,14 +1480,19 @@
      "status": "volumeNotVerified",
      "code": "multiframe",
      "restored": [],
-     "refused": []
+     "refused": [],
+     "local": [],
+     "hidden": [],
+     "adopted": []
     },
     "submits": 0,
     "ignored": {
      "boundaries": 1,
      "ignoredBeforeHydration": 1,
      "staleIgnored": 0,
-     "unpersistable": []
+     "unpersistable": [],
+     "refusedUndo": 0,
+     "barrierBypassed": 0
     }
    }
   },
@@ -1417,15 +1512,15 @@
    "result": "PASS",
    "detail": {
     "restored": [
-     "fde2e994-0455-4719-ba55-b2794d2147ea"
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
     ],
     "refused": [
      {
-      "id": "e413beb0-2255-46c8-8779-120a3232621c",
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
       "code": "duplicate"
      },
      {
-      "id": "e413beb0-2255-46c8-8779-120a3232621c",
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
       "code": "duplicate"
      }
     ],
@@ -1449,14 +1544,253 @@
    "detail": {
     "status": "hydrated",
     "restored": [],
-    "refused": []
+    "refused": [],
+    "local": [],
+    "hidden": [],
+    "adopted": []
+   }
+  },
+  {
+   "id": "R1-keep",
+   "name": "same SOP UIDs and geometry headers, different pixel bytes (server catalog still names the old file) → every record refused as imageVersionMismatch (the header fingerprint matched)",
+   "result": "PASS",
+   "detail": {
+    "status": "hydrated",
+    "restored": [],
+    "refused": [
+     {
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
+      "code": "imageVersionMismatch"
+     },
+     {
+      "id": "f70573c0-0a1d-483e-9d88-dc827f24bd67",
+      "code": "imageVersionMismatch"
+     }
+    ],
+    "local": [],
+    "hidden": [],
+    "adopted": []
+   }
+  },
+  {
+   "id": "R1-refresh",
+   "name": "same SOP UIDs and geometry headers, different pixel bytes (server catalog replaced by the new file) → every record refused as imageVersionMismatch (the header fingerprint matched)",
+   "result": "PASS",
+   "detail": {
+    "status": "hydrated",
+    "restored": [],
+    "refused": [
+     {
+      "id": "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
+      "code": "imageVersionMismatch"
+     },
+     {
+      "id": "f70573c0-0a1d-483e-9d88-dc827f24bd67",
+      "code": "imageVersionMismatch"
+     }
+    ],
+    "local": [],
+    "hidden": [],
+    "adopted": []
+   }
+  },
+  {
+   "id": "R2",
+   "name": "stale client: the stored file was replaced while this page shows the old bytes → the edit is refused (IMAGE_VERSION_MISMATCH), not retryable, never \"saved\", nothing written",
+   "result": "PASS",
+   "detail": {
+    "s2": {
+     "status": "error",
+     "code": "IMAGE_VERSION_MISMATCH",
+     "revision": 1,
+     "unknown": false,
+     "retryable": false
+    }
+   }
+  },
+  {
+   "id": "R3",
+   "name": "ambiguous HTTP failure (502 after the commit): outcome unknown, never \"saved\"; the retry re-sends the same mutation id and is answered by replay; one history entry",
+   "result": "PASS",
+   "detail": {
+    "s3a": {
+     "status": "error",
+     "code": "UNKNOWN_502",
+     "revision": 1,
+     "unknown": true,
+     "retryable": true
+    },
+    "s3b": {
+     "status": "saved",
+     "code": null,
+     "revision": 2,
+     "unknown": false,
+     "retryable": false
+    },
+    "added": 1
+   }
+  },
+  {
+   "id": "R4",
+   "name": "unknown create → account switch → local delete: never \"saved\" while unresolved (blocked, the attempt kept, guard warns); back as the author the create is reconciled, then tombstoned: no ghost",
+   "result": "PASS",
+   "detail": {
+    "g1": {
+     "status": "error",
+     "code": "NETWORK",
+     "revision": 0,
+     "unknown": true,
+     "retryable": true
+    },
+    "g2": {
+     "status": "blocked",
+     "code": "SESSION_CHANGED",
+     "revision": 0,
+     "unknown": true,
+     "retryable": false
+    },
+    "g3": {
+     "status": "saved",
+     "code": null,
+     "revision": 2,
+     "unknown": false,
+     "retryable": false
+    },
+    "gHist": [
+     "created",
+     "deleted"
+    ]
+   }
+  },
+  {
+   "id": "R5",
+   "name": "replay after a later change elsewhere: acknowledged at the revision it applied, then \"conflict\" (CHANGED_SINCE) with the server state, never \"saved\" at the newer revision",
+   "result": "PASS",
+   "detail": {
+    "s5": {
+     "status": "conflict",
+     "code": "CHANGED_SINCE",
+     "revision": 2,
+     "unknown": false,
+     "retryable": false
+    },
+    "serverRevision": 3
+   }
+  },
+  {
+   "id": "R6",
+   "name": "reload of the Series with an unresolved change: the local draft is drawn (not the server copy), not adopted, still unsaved; the kept attempt then saves it",
+   "result": "PASS",
+   "detail": {
+    "h6": {
+     "restored": [
+      "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
+      "f70573c0-0a1d-483e-9d88-dc827f24bd67"
+     ],
+     "local": [
+      "f70573c0-0a1d-483e-9d88-dc827f24bd67"
+     ],
+     "adopted": [
+      "9c98bda1-78e4-454d-9b22-224b4dc8e61b"
+     ]
+    },
+    "s6": {
+     "status": "error",
+     "code": "UNKNOWN_503",
+     "revision": 1,
+     "unknown": true,
+     "retryable": true
+    },
+    "s6b": {
+     "status": "saved",
+     "code": null,
+     "revision": 2,
+     "unknown": false,
+     "retryable": false
+    }
+   }
+  },
+  {
+   "id": "R7",
+   "name": "a malformed id, a record dwv cannot rebuild exactly and a null entry are each refused on their own; the valid records are restored",
+   "result": "PASS",
+   "detail": {
+    "restored": [
+     "9c98bda1-78e4-454d-9b22-224b4dc8e61b",
+     "f70573c0-0a1d-483e-9d88-dc827f24bd67"
+    ],
+    "refused": [
+     {
+      "id": null,
+      "code": "badId"
+     },
+     {
+      "id": null,
+      "code": "badRecord"
+     },
+     {
+      "id": "fd9b2b5a-b101-42a2-949b-10403a773659",
+      "code": "dwvMismatch"
+     }
+    ],
+    "oddId": "fd9b2b5a-b101-42a2-949b-10403a773659"
+   }
+  },
+  {
+   "id": "R8",
+   "name": "after \"take server\", Ctrl+Z of an edit made before the resolution is refused before dwv runs it: the server state stays on screen, nothing is written",
+   "result": "PASS",
+   "detail": {
+    "c8": {
+     "status": "conflict",
+     "code": "REVISION_CONFLICT",
+     "revision": 2,
+     "unknown": false,
+     "retryable": false
+    },
+    "took": {
+     "ok": true,
+     "code": null
+    },
+    "undo": {
+     "size": 2,
+     "index": 2
+    },
+    "refusedUndo": 1
+   }
+  },
+  {
+   "id": "R9",
+   "name": "an edit made after the resolution is undone normally: one OCC write back to the server state",
+   "result": "PASS",
+   "detail": {
+    "rev": 5
+   }
+  },
+  {
+   "id": "R10",
+   "name": "a ruler ending outside the image: refused (outOfBounds), never clamped, shown as \"not saved\"; nothing sent; the guard counts it",
+   "result": "PASS",
+   "detail": {
+    "outsideImagePoint": [
+     -206.50666666666666,
+     128
+    ],
+    "s10": {
+     "status": "notSaved",
+     "code": "outOfBounds",
+     "revision": 0,
+     "unknown": false,
+     "retryable": false
+    },
+    "encodeError": "outOfBounds"
    }
   }
  ],
  "evidence": {
   "server-aniso-dpr2": [
    {
-    "id": "faa61c1b-9f77-4226-8c0e-79d468b7d9a2",
+    "id": "78182fcc-0548-4b6a-855f-8af60ed27a37",
     "revision": 3,
     "deleted": false,
     "kind": "ruler",
@@ -1466,17 +1800,20 @@
      "projectId",
      "seriesId",
      "patientImageId",
+     "imageSha256",
+     "createdAt",
      "revision",
      "deleted",
+     "purged",
      "rep",
      "imageFingerprint",
-     "imageFileSha256",
-     "createdAt",
-     "updatedAt"
+     "updatedAt",
+     "deletedAt",
+     "purgedAt"
     ]
    },
    {
-    "id": "f1999721-af0e-49d3-becb-4267ded94923",
+    "id": "87b74ceb-72b0-4d88-a07f-ce3e429fa749",
     "revision": 1,
     "deleted": false,
     "kind": "rectangle",
@@ -1486,17 +1823,20 @@
      "projectId",
      "seriesId",
      "patientImageId",
+     "imageSha256",
+     "createdAt",
      "revision",
      "deleted",
+     "purged",
      "rep",
      "imageFingerprint",
-     "imageFileSha256",
-     "createdAt",
-     "updatedAt"
+     "updatedAt",
+     "deletedAt",
+     "purgedAt"
     ]
    },
    {
-    "id": "0d116c36-5356-4658-b0b7-9cac6e219709",
+    "id": "20d11e97-1902-4fe9-a6f3-4135516d2d4c",
     "revision": 1,
     "deleted": false,
     "kind": "ruler",
@@ -1506,19 +1846,22 @@
      "projectId",
      "seriesId",
      "patientImageId",
+     "imageSha256",
+     "createdAt",
      "revision",
      "deleted",
+     "purged",
      "rep",
      "imageFingerprint",
-     "imageFileSha256",
-     "createdAt",
-     "updatedAt"
+     "updatedAt",
+     "deletedAt",
+     "purgedAt"
     ]
    }
   ],
   "restored-aniso-dpr2": [
    {
-    "id": "faa61c1b-9f77-4226-8c0e-79d468b7d9a2",
+    "id": "78182fcc-0548-4b6a-855f-8af60ed27a37",
     "kind": "ruler",
     "expected": 73.08360368175006,
     "dwv": 73.08360368175006,
@@ -1538,7 +1881,7 @@
     "session1": 73.08360368175006
    },
    {
-    "id": "f1999721-af0e-49d3-becb-4267ded94923",
+    "id": "87b74ceb-72b0-4d88-a07f-ce3e429fa749",
     "kind": "rectangle",
     "expected": 11.995709439999995,
     "dwv": 11.995709439999995,
@@ -1582,7 +1925,7 @@
     "session1": 11.995709439999995
    },
    {
-    "id": "0d116c36-5356-4658-b0b7-9cac6e219709",
+    "id": "20d11e97-1902-4fe9-a6f3-4135516d2d4c",
     "kind": "ruler",
     "expected": 25.605079699509,
     "dwv": 25.605079699509,
@@ -1604,7 +1947,7 @@
   ],
   "server-iso-dpr2": [
    {
-    "id": "2da3b2a2-f29e-40c7-84fb-8a8db017d763",
+    "id": "2c5cb10b-477d-41aa-8e0e-2f2c1a005e24",
     "revision": 3,
     "deleted": false,
     "kind": "ruler",
@@ -1614,17 +1957,20 @@
      "projectId",
      "seriesId",
      "patientImageId",
+     "imageSha256",
+     "createdAt",
      "revision",
      "deleted",
+     "purged",
      "rep",
      "imageFingerprint",
-     "imageFileSha256",
-     "createdAt",
-     "updatedAt"
+     "updatedAt",
+     "deletedAt",
+     "purgedAt"
     ]
    },
    {
-    "id": "dead41d9-b803-4382-bd5c-e28a94910d06",
+    "id": "a12ca87e-e8aa-4f35-9175-37183e66c609",
     "revision": 1,
     "deleted": false,
     "kind": "rectangle",
@@ -1634,17 +1980,20 @@
      "projectId",
      "seriesId",
      "patientImageId",
+     "imageSha256",
+     "createdAt",
      "revision",
      "deleted",
+     "purged",
      "rep",
      "imageFingerprint",
-     "imageFileSha256",
-     "createdAt",
-     "updatedAt"
+     "updatedAt",
+     "deletedAt",
+     "purgedAt"
     ]
    },
    {
-    "id": "98700a7c-cfe7-47d4-8a8e-23b1f27285d2",
+    "id": "9434f744-45c7-4c95-98fe-de0063d2b114",
     "revision": 1,
     "deleted": false,
     "kind": "ruler",
@@ -1654,19 +2003,22 @@
      "projectId",
      "seriesId",
      "patientImageId",
+     "imageSha256",
+     "createdAt",
      "revision",
      "deleted",
+     "purged",
      "rep",
      "imageFingerprint",
-     "imageFileSha256",
-     "createdAt",
-     "updatedAt"
+     "updatedAt",
+     "deletedAt",
+     "purgedAt"
     ]
    }
   ],
   "restored-iso-dpr2": [
    {
-    "id": "2da3b2a2-f29e-40c7-84fb-8a8db017d763",
+    "id": "2c5cb10b-477d-41aa-8e0e-2f2c1a005e24",
     "kind": "ruler",
     "expected": 87.93235638577846,
     "dwv": 87.93235638577848,
@@ -1686,7 +2038,7 @@
     "session1": 87.93235638577848
    },
    {
-    "id": "dead41d9-b803-4382-bd5c-e28a94910d06",
+    "id": "a12ca87e-e8aa-4f35-9175-37183e66c609",
     "kind": "rectangle",
     "expected": 14.611251199999995,
     "dwv": 14.611251199999995,
@@ -1730,7 +2082,7 @@
     "session1": 14.611251199999995
    },
    {
-    "id": "98700a7c-cfe7-47d4-8a8e-23b1f27285d2",
+    "id": "9434f744-45c7-4c95-98fe-de0063d2b114",
     "kind": "ruler",
     "expected": 29.732299480610582,
     "dwv": 29.732299480610582,
@@ -1752,61 +2104,61 @@
   ],
   "history": [
    [
-    "f58ab673",
+    "43046466",
     "created",
     0,
     1
    ],
    [
-    "f58ab673",
+    "43046466",
     "updated",
     1,
     2
    ],
    [
-    "f58ab673",
+    "43046466",
     "updated",
     2,
     3
    ],
    [
-    "f58ab673",
+    "43046466",
     "deleted",
     3,
     4
    ],
    [
-    "f58ab673",
+    "43046466",
     "restored",
     4,
     5
    ],
    [
-    "f58ab673",
+    "43046466",
     "deleted",
     5,
     6
    ],
    [
-    "f58ab673",
+    "43046466",
     "restored",
     6,
     7
    ],
    [
-    "ad001496",
+    "e6ac72da",
     "created",
     0,
     1
    ],
    [
-    "ad001496",
+    "e6ac72da",
     "deleted",
     1,
     2
    ],
    [
-    "ad001496",
+    "e6ac72da",
     "restored",
     2,
     3
@@ -1839,9 +2191,9 @@
  "browser": "Chrome/159.0.8154.59",
  "devicePixelRatio": 2,
  "console": [],
- "finishedAt": "2026-12-10T05:30:10.799Z",
+ "finishedAt": "2026-12-10T20:30:24.805Z",
  "summary": {
-  "pass": 77,
+  "pass": 88,
   "fail": 0
  }
 }

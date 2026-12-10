@@ -17,10 +17,25 @@ export const SCHEMA_VERSION = 1;
 export const LIMITS = Object.freeze({
   /** Label expression length (UTF-16 code units). */
   labelMax: 1000,
-  /** Coordinates may lie outside the image (dwv allows it, #80 §3) but only
-   *  within this many image widths/heights of it. */
+  /**
+   * Measurement geometry (OD-12, PENDING). 'insideImage' (proposal since
+   * Phase 81.1.1, the independent reviewer's recommendation): every
+   * measurement point lies on the image, [0, columns] x [0, rows] in dwv's
+   * plane coordinates; anything else is refused, never clamped (the drawing
+   * stays on screen in the explicit "not saved" mode, OD-14).
+   * 'tolerateOutside' (the Phase 81.1 proposal): up to one image size beyond
+   * the edges.
+   */
+  geometry: 'insideImage',
+  /** The label position is not a measurement: it may lie this many image
+   *  widths/heights outside the image (dwv places labels there). */
   outsideFactor: 1,
 });
+
+export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const SHA256_HEX = /^[0-9a-f]{64}$/;
+export const isUuid = (v) => typeof v === 'string' && UUID_V4.test(v);
+export const isSha256 = (v) => typeof v === 'string' && SHA256_HEX.test(v);
 
 const KINDS = ['ruler', 'rectangle'];
 const UID = /^(0|[1-9]\d*)(\.(0|[1-9]\d*))*$/;
@@ -41,7 +56,7 @@ const exactKeys = (o, keys) =>
  * the coordinate bounds; without it only finiteness is checked (server side
  * the bounds come from PatientImage rows / columns).
  */
-export function validateRecord(rep, image) {
+export function validateRecord(rep, image, { geometry = LIMITS.geometry } = {}) {
   if (!exactKeys(rep, ['schemaVersion', 'kind', 'image', 'geometry', 'label', 'style'])) return fail('shape');
   if (rep.schemaVersion !== SCHEMA_VERSION) return fail('unsupportedVersion');
   if (!KINDS.includes(rep.kind)) return fail('unsupportedKind');
@@ -65,9 +80,10 @@ export function validateRecord(rep, image) {
   if (image) {
     const { rows, columns } = image;
     if (!(Number.isInteger(rows) && rows > 0 && Number.isInteger(columns) && columns > 0)) return fail('badImage');
-    const f = LIMITS.outsideFactor;
-    const inBounds = ([x, y]) => x >= -f * columns && x <= (1 + f) * columns && y >= -f * rows && y <= (1 + f) * rows;
-    if (!points.every(inBounds) || (position && !inBounds(position))) return fail('outOfBounds');
+    const within = (f) => ([x, y]) => x >= -f * columns && x <= (1 + f) * columns && y >= -f * rows && y <= (1 + f) * rows;
+    const pointOk = geometry === 'tolerateOutside' ? within(LIMITS.outsideFactor) : within(0);
+    if (!points.every(pointOk)) return fail('outOfBounds');
+    if (position && !within(LIMITS.outsideFactor)(position)) return fail('outOfBounds', 'label');
   }
   return { ok: true };
 }
