@@ -102,6 +102,16 @@ Votes, append-only events, completion and the internal project projection are
 saved in one transaction. Projection recomputation reads only that project's
 votes, latest per-reviewer completions, legacy image completions and active
 resolution; it does not write legacy global clinical caches or another project.
+On a repeated completion, projection recomputation includes both the new
+image set and the reviewer's previously latest set. An image excluded by the
+new pass loses that reviewer's implicit Normal, while explicit votes and other
+reviewers' evidence remain. A database-generated `clinicalOrder` makes each
+new clinical completion authoritative even when `completedAt` ties or the
+application clock regresses. Historical completions retain their original
+timestamps and IDs, have no `clinicalOrder`, and remain ordered by
+`completedAt DESC, id DESC` among themselves. Scoped reads and projection use
+this same ordering; historical backfill explicitly leaves `clinicalOrder`
+empty and never changes immutable completion rows.
 
 These routes implement scoped writes, not full Blind Review. The future #85
 exposure key remains authenticated reviewer ID plus physical Series ID across

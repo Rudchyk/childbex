@@ -91,6 +91,10 @@ items, exclusions, and files stay unchanged. Migration
 `202612040100-project-snapshot-attribution` adds this sidecar after the Phase
 98.1 foundation and completion-reference migrations. It has no down migration
 because it records historical provenance.
+Migration `202612110000-project-completion-order` is required before this
+backfill command runs. Historical Series completions are copied with
+`clinicalOrder = NULL`, retaining their original `completedAt` and ID
+ordering. No source or immutable project completion is rewritten.
 
 ## Local synthetic rehearsal
 

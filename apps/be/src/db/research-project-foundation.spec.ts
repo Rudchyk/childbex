@@ -61,18 +61,23 @@ describe('research project foundation (DB-free)', () => {
     const previous = '202611300000-review-vote-revision';
     const foundation = '202612030000-research-project-foundation';
     const references = '202612040000-project-completion-references';
+    const ordering = '202612110000-project-completion-order';
     expect(names).toEqual(
-      expect.arrayContaining([previous, foundation, references])
+      expect.arrayContaining([previous, foundation, references, ordering])
     );
     expect(names.indexOf(foundation)).toBeGreaterThan(names.indexOf(previous));
     expect(names.indexOf(references)).toBeGreaterThan(
       names.indexOf(foundation)
     );
+    expect(names.indexOf(ordering)).toBeGreaterThan(names.indexOf(references));
     expect(
       migrations.find(({ name }) => name === foundation)?.down
     ).toBeUndefined();
     expect(
       migrations.find(({ name }) => name === references)?.down
+    ).toBeUndefined();
+    expect(
+      migrations.find(({ name }) => name === ordering)?.down
     ).toBeUndefined();
   });
 

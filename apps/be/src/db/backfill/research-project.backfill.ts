@@ -19,8 +19,7 @@ import {
   diffReviewCaches,
 } from '../../services/review-state';
 
-export const PROJECT_BACKFILL_SCHEMA =
-  '202612040100-project-snapshot-attribution';
+export const PROJECT_BACKFILL_SCHEMA = '202612110000-project-completion-order';
 export const PEDIATRIC_BRONCHIECTASIS_ID =
   'b5fe265d-f5c2-5f20-b59d-46ec9cb325fd';
 export const PEDIATRIC_BRONCHIECTASIS_SLUG = 'pediatric-bronchiectasis';
@@ -1005,9 +1004,17 @@ export const applyProjectBackfill = async (
     );
     for (const projection of clinicalProjections) {
       const columns = projection.columns.map(quoted).join(', ');
+      // Historical completions keep their original completedAt/id chronology.
+      // A clinicalOrder is reserved for new application attestations.
+      const completionOrderColumn =
+        projection.target === 'project_series_review_completions'
+          ? ', "clinicalOrder"'
+          : '';
+      const completionOrderValue = completionOrderColumn ? ', NULL' : '';
       await sequelize.query(
-        `INSERT INTO ${projection.target} ("projectId", ${columns})
-         SELECT $projectId::uuid, src.* FROM (${projection.source}) src
+        `INSERT INTO ${projection.target} ("projectId", ${columns}${completionOrderColumn})
+         SELECT $projectId::uuid, src.*${completionOrderValue}
+         FROM (${projection.source}) src
          ORDER BY src.id`,
         { bind, transaction }
       );

@@ -65,6 +65,12 @@ erDiagram
   or dropping history.
   Implicit Normal is derived from each reviewer's latest completion; no
   synthetic vote row is inserted.
+  Migration `202612110000-project-completion-order` adds nullable
+  `clinicalOrder` with a database sequence and a new authoritative-latest
+  index. Existing completion rows stay unchanged and sort by their original
+  `completedAt DESC, id DESC`. New clinical completions sort first by their
+  sequence value, so a timestamp tie or clock regression cannot revive an
+  older pass. The prior index remains for compatibility.
 - Legacy Finish Review completion is unique per project/image. Its run ID,
   actor, time, and exactly one Series or historical cluster scope are stored.
 - Resolution history has at most one active row per project/image. An old row

@@ -179,7 +179,8 @@ const recomputeProjectStates = async (
     `SELECT DISTINCT ON ("reviewerId") "reviewerId", "imageIds"
      FROM project_series_review_completions
      WHERE "projectId" = :projectId AND "seriesId" = :seriesId
-     ORDER BY "reviewerId", "completedAt" DESC, id DESC`,
+     ORDER BY "reviewerId", "clinicalOrder" DESC NULLS LAST,
+              "completedAt" DESC, id DESC`,
     {
       replacements: { projectId, seriesId },
       type: QueryTypes.SELECT,
@@ -525,6 +526,19 @@ export const completeProjectSeries = (
         'SERIES_CHANGED',
         'The presented image set changed; reload the Series.'
       );
+    const previous = await ProjectSeriesReviewCompletion.findOne({
+      where: {
+        projectId: context.projectId,
+        seriesId: context.seriesId,
+        reviewerId: reviewer.id,
+      },
+      order: [
+        sequelize.literal('"clinicalOrder" DESC NULLS LAST'),
+        ['completedAt', 'DESC'],
+        ['id', 'DESC'],
+      ],
+      transaction,
+    });
     const completion = await ProjectSeriesReviewCompletion.create(
       {
         projectId: context.projectId,
@@ -547,7 +561,13 @@ export const completeProjectSeries = (
       },
       transaction,
     });
-    await recomputeProjectStates(context, ids, transaction);
+    // A previous pass may have covered images now broken or otherwise absent
+    // from the new set. Their implicit opinion must also be recalculated.
+    await recomputeProjectStates(
+      context,
+      [...ids, ...(previous?.imageIds ?? [])],
+      transaction
+    );
     const count = (vote: PatientImageReviewVoteTypes) =>
       ownVotes.filter((row) => row.vote === vote).length;
     return {

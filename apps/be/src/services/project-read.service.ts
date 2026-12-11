@@ -156,6 +156,7 @@ const summaries = async (
     where: { projectId, seriesId: ids, reviewerId },
     transaction,
     order: [
+      sequelize.literal('"clinicalOrder" DESC NULLS LAST'),
       ['completedAt', 'DESC'],
       ['id', 'DESC'],
     ],
@@ -230,6 +231,7 @@ export const projectSeriesDetail = async (
     where: { projectId, seriesId, reviewerId },
     transaction,
     order: [
+      sequelize.literal('"clinicalOrder" DESC NULLS LAST'),
       ['completedAt', 'DESC'],
       ['id', 'DESC'],
     ],

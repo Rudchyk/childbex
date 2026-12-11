@@ -95,6 +95,7 @@ export class ProjectSeriesReviewCompletion extends Model {
   declare imageCount: number;
   declare imageSetHash: string;
   declare completedAt: Date;
+  declare clinicalOrder: string | null;
 }
 ProjectSeriesReviewCompletion.init(
   {
@@ -106,6 +107,13 @@ ProjectSeriesReviewCompletion.init(
     imageCount: { type: DataTypes.INTEGER, allowNull: false },
     imageSetHash: { type: DataTypes.CHAR(64), allowNull: false },
     completedAt: { type: DataTypes.DATE, allowNull: false },
+    clinicalOrder: {
+      type: DataTypes.BIGINT,
+      allowNull: true,
+      defaultValue: sequelize.literal(
+        "nextval('project_series_review_completion_order_seq')"
+      ),
+    },
   },
   {
     sequelize,

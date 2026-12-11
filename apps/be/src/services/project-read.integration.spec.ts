@@ -272,8 +272,9 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
       .digest('hex');
     await query(
       `INSERT INTO project_series_review_completions (id, "projectId", "seriesId", "reviewerId",
-      "reviewerName", "imageIds", "imageCount", "imageSetHash", "completedAt")
-      VALUES ($1, $2, $3, 'sub-r1', 'R1', ARRAY[$4,$5]::uuid[], 2, $6, now())`,
+      "reviewerName", "imageIds", "imageCount", "imageSetHash", "completedAt",
+      "clinicalOrder")
+      VALUES ($1, $2, $3, 'sub-r1', 'R1', ARRAY[$4,$5]::uuid[], 2, $6, now(), NULL)`,
       ['99999999-9999-4999-8999-000000000061', A, SHARED, I1, I2, hash]
     );
 
@@ -1529,5 +1530,295 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
       { replacements: { project: B, image: IB_MORE }, type: QueryTypes.SELECT }
     );
     expect(row).toEqual({ votes: 0, events: 0, states: 0 });
+  });
+
+  it('replaces a smaller latest completion without stale implicit opinions, even on timestamp ties and clock regression', async () => {
+    const series = '99999999-9999-4999-8999-000000000091';
+    const images = [
+      '99999999-9999-4999-8999-000000000092',
+      '99999999-9999-4999-8999-000000000093',
+      '99999999-9999-4999-8999-000000000094',
+    ];
+    const [excluded, voted, retained] = images;
+    await db.transaction(async (transaction) => {
+      await db.query(
+        `INSERT INTO series (id, "studyId", "seriesInstanceUid", modality,
+         "createdAt", "updatedAt")
+         VALUES (:series, :study, '2.25.99801', 'CT', now(), now())`,
+        { replacements: { series, study: ST1 }, transaction }
+      );
+      for (const project of [A, B])
+        await db.query(
+          `INSERT INTO project_series ("projectId", "seriesId", "addedById",
+           "addedByName", "addedAt", provenance)
+           VALUES (:project, :series, 'synthetic', 'Synthetic', now(), 'initial')`,
+          { replacements: { project, series }, transaction }
+        );
+      for (const [index, id] of images.entries())
+        await db.query(
+          `INSERT INTO patients_images (id, source, "seriesId", "isBrocken",
+           status, "instanceNumber", "imageOrientationPatient",
+           "imagePositionPatient", "numberOfFrames", "sopInstanceUid",
+           "studyInstanceUid", "fileSha256", rows, columns, "pixelSpacing",
+           "createdAt", "updatedAt")
+           VALUES (:id, :source, :series, false, 'not_reviewed', :number,
+           ARRAY[1,0,0,0,1,0]::double precision[],
+           ARRAY[0,0,:position]::double precision[], 1, :sop,
+           '2.25.991', :hash, 512, 512,
+           ARRAY[0.7,0.7]::double precision[], now(), now())`,
+          {
+            replacements: {
+              id,
+              source: `/uploads/${P1}/${series}/${id}.dcm`,
+              series,
+              number: index + 10,
+              position: index,
+              sop: `2.25.9981${index}`,
+              hash: String(index + 1).repeat(64),
+            },
+            transaction,
+          }
+        );
+    });
+    const route = `${writeBase(A, P1, ST1, series)}/review/complete`;
+    const otherRoute = `${writeBase(B, P1, ST1, series)}/review/complete`;
+    const detail = (project: string, reviewer = 'r1') =>
+      call(
+        'GET',
+        `/projects/${project}/patients/${P1}/series/${series}`,
+        reviewer
+      ).then((response) => response.json());
+    const complete = (path: string, presentedImageIds: string[]) =>
+      call('POST', path, 'r1', 'doctor', {
+        presentedImageIds,
+        expectedImageSetRevision: imageSetRevisionFor(presentedImageIds),
+      });
+    const first = await complete(route, images);
+    expect(first.status).toBe(200);
+    const firstCompletion = await first.json();
+    expect(firstCompletion).toMatchObject({
+      imageCount: 3,
+      implicitNormal: 3,
+    });
+    const other = await complete(otherRoute, images);
+    expect(other.status).toBe(200);
+    const otherCompletion = await other.json();
+    const historical = await db.query<{ clinicalOrder: string | null }>(
+      `SELECT "clinicalOrder" FROM project_series_review_completions
+       WHERE id = '99999999-9999-4999-8999-000000000061'`,
+      { type: QueryTypes.SELECT }
+    );
+    expect(historical).toEqual([{ clinicalOrder: null }]);
+    const ownAbnormal = await call(
+      'POST',
+      `${writeBase(A, P1, ST1, series)}/images/${voted}/review/votes`,
+      'r1',
+      'doctor',
+      { vote: 'abnormal', expected: none }
+    );
+    expect(ownAbnormal.status).toBe(201);
+    const peerNormal = await call(
+      'POST',
+      `${writeBase(A, P1, ST1, series)}/images/${voted}/review/votes`,
+      'r2',
+      'doctor',
+      { vote: 'normal', expected: none }
+    );
+    expect(peerNormal.status).toBe(201);
+    const ownAndPeerVotes = () =>
+      db.query<{ reviewerId: string; vote: string }>(
+        `SELECT "reviewerId", vote FROM project_image_review_votes
+         WHERE "projectId" = :project AND "patientImageId" = :image
+         ORDER BY "reviewerId"`,
+        {
+          replacements: { project: A, image: voted },
+          type: QueryTypes.SELECT,
+        }
+      );
+    const votesBefore = await ownAndPeerVotes();
+    expect(votesBefore).toEqual([
+      { reviewerId: 'sub-r1', vote: 'abnormal' },
+      { reviewerId: 'sub-r2', vote: 'normal' },
+    ]);
+    await db.query(
+      `INSERT INTO project_image_review_completions
+       (id, "projectId", "seriesId", "patientImageId", "runId",
+        "scopeSeriesId", "completedById", "completedByName", "createdAt")
+       VALUES ('99999999-9999-4999-8999-000000000095', :project, :series,
+        :image, '99999999-9999-4999-8999-000000000096', :series,
+        'historical', 'Synthetic historical', now())`,
+      { replacements: { project: A, series, image: voted } }
+    );
+    await db.query(
+      `INSERT INTO project_image_review_resolutions
+       (id, "projectId", "seriesId", "patientImageId", label, origin,
+        "confirmedByName", "createdAt")
+       VALUES ('99999999-9999-4999-8999-000000000097', :project, :series,
+        :image, 'ABNORMAL', 'legacy_confirmed', 'Synthetic historical', now())`,
+      { replacements: { project: A, series, image: voted } }
+    );
+    await db.query(
+      'UPDATE patients_images SET "isBrocken" = true WHERE id IN (:ids)',
+      { replacements: { ids: [excluded, voted] } }
+    );
+    const {
+      ProjectSeriesReviewCompletion,
+      ProjectImageReviewState,
+    } = require('../db/models/ProjectReview.model');
+    const completionRows = () =>
+      db.query<{
+        id: string;
+        projectId: string;
+        imageIds: string[];
+        completedAt: Date;
+        clinicalOrder: string;
+      }>(
+        `SELECT id, "projectId", "imageIds", "completedAt", "clinicalOrder"
+         FROM project_series_review_completions WHERE "seriesId" = :series
+         ORDER BY "clinicalOrder" ASC`,
+        { replacements: { series }, type: QueryTypes.SELECT }
+      );
+    const before = await completionRows();
+    expect(before).toHaveLength(2);
+    const forceCompletion = async (id: string, completedAt: Date) => {
+      const hookName = `issue99_${randomBytes(8).toString('hex')}`;
+      let overridden = false;
+      ProjectSeriesReviewCompletion.addHook(
+        'beforeCreate',
+        hookName,
+        (row: {
+          setDataValue: (field: string, value: string | Date) => void;
+        }) => {
+          ProjectSeriesReviewCompletion.removeHook('beforeCreate', hookName);
+          row.setDataValue('id', id);
+          row.setDataValue('completedAt', completedAt);
+          overridden = true;
+        }
+      );
+      try {
+        const response = await complete(route, [retained]);
+        expect(overridden).toBe(true);
+        return response;
+      } finally {
+        ProjectSeriesReviewCompletion.removeHook('beforeCreate', hookName);
+      }
+    };
+    const tiedId = '00000000-0000-4000-8000-000000000001';
+    const tied = await forceCompletion(tiedId, before[0].completedAt);
+    expect(tied.status).toBe(200);
+    expect((await tied.json()).completionId).toBe(tiedId);
+    expect((await detail(A)).ownCompletion.id).toBe(tiedId);
+    const regressedId = '00000000-0000-4000-8000-000000000000';
+    const regressed = await forceCompletion(
+      regressedId,
+      new Date(before[0].completedAt.getTime() - 86_400_000)
+    );
+    expect(regressed.status).toBe(200);
+    expect((await regressed.json()).completionId).toBe(regressedId);
+    const latest = await detail(A);
+    expect(latest.ownCompletion.id).toBe(regressedId);
+    expect(latest.ownCompletion.current).toBe(true);
+    expect(
+      latest.images.find((image: { id: string }) => image.id === retained)
+    ).toMatchObject({ ownImplicitNormal: true });
+    expect(
+      latest.images.find((image: { id: string }) => image.id === excluded)
+    ).toMatchObject({ ownImplicitNormal: false });
+    const summary = await (
+      await call('GET', `/projects/${A}/patients/${P1}/studies/${ST1}/series`)
+    ).json();
+    expect(
+      summary.find((entry: { id: string }) => entry.id === series)
+    ).toMatchObject({ ownCompletionCurrent: true });
+    const states = await db.query<{
+      projectId: string;
+      patientImageId: string;
+      reviewState: string;
+      votesCount: number;
+      implicitNormals: number;
+    }>(
+      `SELECT "projectId", "patientImageId", "reviewState", "votesCount",
+       "implicitNormals" FROM project_image_review_states
+       WHERE "seriesId" = :series ORDER BY "projectId", "patientImageId"`,
+      { replacements: { series }, type: QueryTypes.SELECT }
+    );
+    const state = (project: string, image: string) =>
+      states.find(
+        (row) => row.projectId === project && row.patientImageId === image
+      );
+    expect(state(A, excluded)).toMatchObject({
+      reviewState: 'NOT_REVIEWED',
+      votesCount: 0,
+      implicitNormals: 0,
+    });
+    expect(state(A, voted)).toMatchObject({
+      reviewState: 'ABNORMAL',
+      votesCount: 2,
+      implicitNormals: 0,
+    });
+    expect(await ownAndPeerVotes()).toEqual(votesBefore);
+    const [resolved] = await db.query<{ source: string; completions: number }>(
+      `SELECT s."reviewStateSource" AS source,
+       (SELECT count(*)::int FROM project_image_review_completions
+        WHERE "projectId" = :project AND "patientImageId" = :image) AS completions
+       FROM project_image_review_states s
+       WHERE s."projectId" = :project AND s."patientImageId" = :image`,
+      {
+        replacements: { project: A, image: voted },
+        type: QueryTypes.SELECT,
+      }
+    );
+    expect(resolved).toEqual({ source: 'RESOLUTION', completions: 1 });
+    expect(state(A, retained)).toMatchObject({
+      reviewState: 'NORMAL',
+      votesCount: 0,
+      implicitNormals: 1,
+    });
+    expect(state(B, excluded)).toMatchObject({
+      reviewState: 'NORMAL',
+      implicitNormals: 1,
+    });
+    expect(state(B, voted)).toMatchObject({
+      reviewState: 'NORMAL',
+      implicitNormals: 1,
+    });
+    expect((await detail(B)).ownCompletion.id).toBe(
+      otherCompletion.completionId
+    );
+    const after = await completionRows();
+    expect(after).toHaveLength(4);
+    for (const original of before)
+      expect(after.find((row) => row.id === original.id)).toEqual(original);
+    const clinicalOrders = after.map((row) => BigInt(row.clinicalOrder));
+    expect(new Set(clinicalOrders).size).toBe(4);
+    expect(clinicalOrders[2]).toBeGreaterThan(clinicalOrders[0]);
+    expect(clinicalOrders[3]).toBeGreaterThan(clinicalOrders[2]);
+
+    const hookName = `issue99_${randomBytes(8).toString('hex')}`;
+    ProjectImageReviewState.addHook('beforeBulkCreate', hookName, () => {
+      throw new Error('Synthetic completion projection failure');
+    });
+    let failed: globalThis.Response | undefined;
+    try {
+      failed = await complete(route, [retained]);
+    } finally {
+      ProjectImageReviewState.removeHook('beforeBulkCreate', hookName);
+    }
+    expect(failed?.status).toBe(500);
+    expect(await completionRows()).toEqual(after);
+    expect((await detail(A)).ownCompletion.id).toBe(regressedId);
+    const finalStates = await db.query<{
+      projectId: string;
+      patientImageId: string;
+      reviewState: string;
+      votesCount: number;
+      implicitNormals: number;
+    }>(
+      `SELECT "projectId", "patientImageId", "reviewState", "votesCount",
+       "implicitNormals" FROM project_image_review_states
+       WHERE "seriesId" = :series ORDER BY "projectId", "patientImageId"`,
+      { replacements: { series }, type: QueryTypes.SELECT }
+    );
+    expect(finalStates).toEqual(states);
   });
 });

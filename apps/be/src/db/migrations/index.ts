@@ -14,6 +14,7 @@ import { reviewVoteRevisionMigration } from './202611300000-review-vote-revision
 import { researchProjectFoundationMigration } from './202612030000-research-project-foundation';
 import { projectCompletionReferencesMigration } from './202612040000-project-completion-references';
 import { projectSnapshotAttributionMigration } from './202612040100-project-snapshot-attribution';
+import { projectCompletionOrderMigration } from './202612110000-project-completion-order';
 import type { Migration } from './types';
 
 export type { Migration, MigrationContext } from './types';
@@ -40,4 +41,5 @@ export const migrations: Migration[] = [
   researchProjectFoundationMigration,
   projectCompletionReferencesMigration,
   projectSnapshotAttributionMigration,
+  projectCompletionOrderMigration,
 ];
