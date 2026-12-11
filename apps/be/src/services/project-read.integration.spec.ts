@@ -315,7 +315,7 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
     const { setupAPIRoutes } = require('../api/v1/api');
     const app = express();
     app.use(express.json());
-    setupAPIRoutes(app, fakeKeycloak as never);
+    setupAPIRoutes(app, fakeKeycloak as never, 'PROJECT_SCOPED');
     server = app.listen(0);
     await new Promise((resolve) => server.once('listening', resolve));
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -326,6 +326,11 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
     await db?.close();
     if (admin && scratch && /^issue99_[0-9a-f]{16}$/.test(scratch)) {
       await admin.query(`DROP SCHEMA "${scratch}" CASCADE`);
+      const [cleanup] = await admin.query<{ exists: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = :schema) AS "exists"`,
+        { replacements: { schema: scratch }, type: QueryTypes.SELECT }
+      );
+      expect(cleanup.exists).toBe(false);
     }
     await admin?.close();
     if (root) await rm(root, { recursive: true, force: true });
@@ -1820,5 +1825,187 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
       { replacements: { series }, type: QueryTypes.SELECT }
     );
     expect(finalStates).toEqual(states);
+  });
+
+  it('keeps retired legacy HTTP routes out of PROJECT_SCOPED mode without side effects', async () => {
+    const file = path.join(root, P1, SHARED, `${I1}.dcm`);
+    const before = await readFile(file);
+    const [patientBefore] = await db.query<{ deletedAt: Date | null }>(
+      'SELECT "deletedAt" FROM patients WHERE id = :id',
+      { replacements: { id: P1 }, type: QueryTypes.SELECT }
+    );
+    for (const [method, route, body] of [
+      ['GET', '/patients'],
+      ['GET', `/patients/${P1}`],
+      ['GET', `/patients/slug/synthetic-one`],
+      ['GET', `/patients/${P1}/studies`],
+      ['GET', `/patients/${P1}/series/${SHARED}`],
+      ['GET', `/patients/${P1}/images/${I1}/file`],
+      ['DELETE', `/patients/${P1}`],
+      ['POST', `/patients/${P1}/upload-sessions`, {}],
+      ['GET', '/upload-sessions/synthetic'],
+      ['PUT', '/upload-sessions/synthetic/chunks/0'],
+      ['POST', '/upload-sessions/synthetic/complete'],
+      ['GET', '/dataset-snapshots'],
+      ['POST', '/llm/check-items', {}],
+      ['POST', '/llm/inference', {}],
+    ] as const) {
+      const response = await call(method, route, 'r1', 'doctor', body);
+      expect({ method, route, status: response.status }).toMatchObject({
+        method,
+        route,
+        status: 410,
+      });
+      const text = await response.text();
+      expect(text).not.toContain('synthetic-dicom');
+      expect(text).not.toContain('own A');
+    }
+    expect(await readFile(file)).toEqual(before);
+    const [patientAfter] = await db.query<{ deletedAt: Date | null }>(
+      'SELECT "deletedAt" FROM patients WHERE id = :id',
+      { replacements: { id: P1 }, type: QueryTypes.SELECT }
+    );
+    expect(patientAfter).toEqual(patientBefore);
+  });
+
+  it('protects member patients from legacy trash and permanent deletion, including archived projects', async () => {
+    const legacyKeycloak = {
+      protect:
+        () =>
+        (
+          req: express.Request,
+          res: express.Response,
+          next: express.NextFunction
+        ) => {
+          if (!req.header('x-test-user')) return void res.status(401).end();
+          next();
+        },
+    };
+    const { setupAPIRoutes } = require('../api/v1/api');
+    const app = express();
+    app.use(express.json());
+    setupAPIRoutes(app, legacyKeycloak as never, 'LEGACY');
+    const legacy = app.listen(0);
+    await new Promise((resolve) => legacy.once('listening', resolve));
+    const url = `http://127.0.0.1:${
+      (legacy.address() as AddressInfo).port
+    }/api/v1`;
+    const file = path.join(root, P2, ONLY_B, `${IB}.dcm`);
+    const original = await readFile(file);
+    try {
+      await db.query(
+        `UPDATE research_projects SET status = 'ARCHIVED' WHERE id = :id`,
+        {
+          replacements: { id: B },
+        }
+      );
+      for (const [method, route] of [
+        ['DELETE', `/patients/${P2}`],
+        ['POST', `/patients/${P2}/trash?type=delete`],
+      ]) {
+        const response = await fetch(`${url}${route}`, {
+          method,
+          headers: { 'x-test-user': 'admin' },
+        });
+        expect(response.status).toBe(409);
+        expect(await response.json()).toMatchObject({
+          code: 'PATIENT_IN_RESEARCH_PROJECT',
+        });
+      }
+      expect(await readFile(file)).toEqual(original);
+      const [patient] = await db.query<{ deletedAt: Date | null }>(
+        'SELECT "deletedAt" FROM patients WHERE id = :id',
+        { replacements: { id: P2 }, type: QueryTypes.SELECT }
+      );
+      expect(patient.deletedAt).toBeNull();
+    } finally {
+      await db.query(
+        `UPDATE research_projects SET status = 'ACTIVE' WHERE id = :id`,
+        {
+          replacements: { id: B },
+        }
+      );
+      await new Promise<void>((resolve) => legacy.close(() => resolve()));
+    }
+  });
+
+  it('serializes a membership insert with patient trash in either order', async () => {
+    for (const [n, membershipFirst] of [
+      [7, true],
+      [8, false],
+    ] as const) {
+      const patient = `99999999-9999-4999-8999-0000000000${n}1`;
+      const study = `99999999-9999-4999-8999-0000000000${n}2`;
+      const series = `99999999-9999-4999-8999-0000000000${n}3`;
+      await db.query(
+        `INSERT INTO patients (id, name, slug, "creatorId", "creatorName", "createdAt", "updatedAt")
+         VALUES (:patient, 'Synthetic', :slug, 'synthetic', 'Synthetic', now(), now())`,
+        { replacements: { patient, slug: `concurrency-${n}` } }
+      );
+      await db.query(
+        `INSERT INTO studies (id, "patientId", "studyInstanceUid", "createdAt", "updatedAt")
+         VALUES (:study, :patient, :uid, now(), now())`,
+        { replacements: { study, patient, uid: `2.25.99${n}1` } }
+      );
+      await db.query(
+        `INSERT INTO series (id, "studyId", "seriesInstanceUid", "createdAt", "updatedAt")
+         VALUES (:series, :study, :uid, now(), now())`,
+        { replacements: { series, study, uid: `2.25.99${n}2` } }
+      );
+      const first = await db.transaction();
+      const second = await db.transaction();
+      let firstCommitted = false;
+      try {
+        const insert = (transaction: typeof first) =>
+          db.query(
+            `INSERT INTO project_series ("projectId", "seriesId", "addedById", "addedByName", "addedAt", provenance)
+           VALUES (:project, :series, 'synthetic', 'Synthetic', now(), 'archive_add')`,
+            { replacements: { project: A, series }, transaction }
+          );
+        const trash = (transaction: typeof first) =>
+          db.query(
+            `UPDATE patients SET "deletedAt" = now() WHERE id = :patient`,
+            { replacements: { patient }, transaction }
+          );
+        await (membershipFirst ? insert(first) : trash(first));
+        let settled = false;
+        const pending = (membershipFirst ? trash(second) : insert(second))
+          .then(() => {
+            settled = true;
+            return null;
+          })
+          .catch((error: unknown) => {
+            settled = true;
+            return error;
+          });
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        expect(settled).toBe(false);
+        await first.commit();
+        firstCommitted = true;
+        const error = (await pending) as {
+          parent?: { code?: string; constraint?: string };
+        };
+        expect(error?.parent).toMatchObject({
+          code: '23514',
+          constraint: membershipFirst
+            ? 'patients_project_membership_protect'
+            : 'project_series_patient_active',
+        });
+      } finally {
+        if (!firstCommitted) await first.rollback();
+        await second.rollback();
+      }
+    }
+  });
+
+  it('keeps the global freeze endpoint operational in PROJECT_SCOPED mode', async () => {
+    const state = await call('GET', '/review/freeze');
+    expect(state.status).toBe(200);
+    const frozen = await adminCall('POST', '/review/freeze', {
+      reason: 'Synthetic maintenance',
+    });
+    expect(frozen.status).toBe(200);
+    const thawed = await adminCall('POST', '/review/unfreeze');
+    expect(thawed.status).toBe(200);
   });
 });

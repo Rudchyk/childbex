@@ -11,6 +11,7 @@ import {
 import { isProd, JSON_BODY_LIMIT } from './constants/defaults';
 import { serverRoutes, setupRoutes } from './routes/routes';
 import { setupAPIRoutes } from './api/v1/api';
+import { readApiMode } from './api/v1/api-mode';
 import { logger } from './services/logger.service';
 import { setupSecurity } from './services/security.service';
 import { apiDocFullRoute, apiDocRoute, apiRoute } from '@libs/constants';
@@ -23,6 +24,7 @@ import {
 
 const setupServer = async () => {
   try {
+    const apiMode = readApiMode();
     const app = express();
 
     // Optional (EVENT_LOOP_DIAGNOSTICS=1): logs event-loop blocking per
@@ -33,8 +35,10 @@ const setupServer = async () => {
 
     await dbSetup();
     // Recovers uploads interrupted by a restart, then cleans up periodically.
-    await uploadSessionService.init();
-    uploadSessionService.startCleanupTimer();
+    if (apiMode === 'LEGACY') {
+      await uploadSessionService.init();
+      uploadSessionService.startCleanupTimer();
+    }
 
     app.set('port', port);
 
@@ -44,7 +48,7 @@ const setupServer = async () => {
 
     const security = setupSecurity(app);
     setupRoutes(app);
-    setupAPIRoutes(app, security.keycloak);
+    setupAPIRoutes(app, security.keycloak, apiMode);
 
     app.use(errorHandler);
 

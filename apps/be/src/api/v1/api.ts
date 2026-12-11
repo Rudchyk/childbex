@@ -4,6 +4,12 @@ import { basicAuthValidator } from '../../validators';
 import { router } from './apiRouter';
 import type { KeycloakType } from '../../services/security.service';
 import { SecuritiesKeysEnum } from './lib/SecuritiesKeysEnum';
+import {
+  apiModeGate,
+  apiRouteScope,
+  readApiMode,
+  type ApiMode,
+} from './api-mode';
 
 import './routes/config.api.routes';
 import './routes/llm.api.routes';
@@ -23,11 +29,33 @@ import './routes/upload-sessions.api.routes';
 export const toExpressPath = (openApiPath: string) =>
   openApiPath.replace(/\{([^/{}]+)\}/g, ':$1');
 
-export const setupAPIRoutes = (app: Express, keycloak: KeycloakType) => {
+export const setupAPIRoutes = (
+  app: Express,
+  keycloak: KeycloakType,
+  mode: ApiMode = readApiMode()
+) => {
   Object.entries(router.openAPIDocument.paths || {}).forEach(
     ([path, methods]) => {
       if (path && methods) {
         Object.entries(methods).forEach(([key, props]) => {
+          const hasBearerGuard =
+            !Array.isArray(props) &&
+            'security' in props &&
+            Array.isArray(props.security) &&
+            props.security.some(
+              (item) =>
+                Array.isArray(item[SecuritiesKeysEnum.KEYCLOAK]) ||
+                Array.isArray(item[SecuritiesKeysEnum.KEYCLOAK_BEARER])
+            );
+          if (
+            ['get', 'post', 'put', 'patch', 'delete'].includes(key) &&
+            apiRouteScope(path) !== 'shared' &&
+            !hasBearerGuard
+          ) {
+            throw new Error(
+              `Clinical API operation requires authentication: ${key} ${path}`
+            );
+          }
           if (!Array.isArray(props) && 'security' in props && props.security) {
             const route = apiRoute + toExpressPath(path);
             const method = key.toLowerCase() as
@@ -36,12 +64,16 @@ export const setupAPIRoutes = (app: Express, keycloak: KeycloakType) => {
               | 'put'
               | 'delete'
               | 'patch';
+            const gate = apiModeGate(mode, apiRouteScope(path));
 
             props.security?.forEach((securityItem) => {
               if (Array.isArray(securityItem[SecuritiesKeysEnum.KEYCLOAK])) {
                 app[method](
                   route,
-                  keycloak.protect(...securityItem[SecuritiesKeysEnum.KEYCLOAK])
+                  keycloak.protect(
+                    ...securityItem[SecuritiesKeysEnum.KEYCLOAK]
+                  ),
+                  gate
                 );
               } else if (
                 Array.isArray(securityItem[SecuritiesKeysEnum.KEYCLOAK_BEARER])
@@ -50,7 +82,8 @@ export const setupAPIRoutes = (app: Express, keycloak: KeycloakType) => {
                   route,
                   keycloak.protect(
                     ...securityItem[SecuritiesKeysEnum.KEYCLOAK_BEARER]
-                  )
+                  ),
+                  gate
                 );
               }
             });
@@ -62,4 +95,7 @@ export const setupAPIRoutes = (app: Express, keycloak: KeycloakType) => {
 
   app.use(apiRoute + apiDocRoute, basicAuthValidator);
   app.use(router);
+  app.use(apiRoute, (_request, response) => {
+    response.status(404).json({ code: 'NOT_FOUND', message: 'Not found.' });
+  });
 };

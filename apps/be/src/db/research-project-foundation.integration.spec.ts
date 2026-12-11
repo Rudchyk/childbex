@@ -1,42 +1,14 @@
 /**
- * Phase 98.1 PostgreSQL constraints. Opt in only with a newly created, empty,
- * isolated local database named childbex_98_disposable_<suffix> and both
- * TEST_PROJECT_SCHEMA_DISPOSABLE_URL and CHILDBEX_98_DISPOSABLE=1. Never point
- * this at a working or persistent test database. This spec does not drop a
- * schema or database. Concurrency fixtures remain in this disposable DB.
+ * Phase 98.1 PostgreSQL constraints in a fresh scratch schema of the approved
+ * Windows disposable database. Existing schemas are never migrated or reset.
  */
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { release } from 'node:os';
+import { createHash, randomBytes } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { QueryTypes, Sequelize, type Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
 
-const databaseUrl = process.env.TEST_PROJECT_SCHEMA_DISPOSABLE_URL;
-const enabled = databaseUrl && process.env.CHILDBEX_98_DISPOSABLE === '1';
+const enabled = process.env.CHILDBEX_98_DISPOSABLE === '1';
 const describeWithDatabase = enabled ? describe : describe.skip;
-
-/** WSL2's default gateway is the Windows host in the established NAT setup.
- * Accept only that exact address; never accept an arbitrary private-network
- * address as a disposable local PostgreSQL server. */
-const wslWindowsGateway = (): string | undefined => {
-  if (!/microsoft/i.test(release())) return undefined;
-  try {
-    const routes = readFileSync('/proc/net/route', 'utf8').trim().split('\n');
-    const defaultRoute = routes.slice(1).find((line) => {
-      const fields = line.trim().split(/\s+/);
-      return (
-        fields[1] === '00000000' && (Number.parseInt(fields[3], 16) & 0x2) !== 0
-      );
-    });
-    const gateway = defaultRoute?.trim().split(/\s+/)[2];
-    if (!gateway || !/^[0-9a-f]{8}$/i.test(gateway)) return undefined;
-    return [6, 4, 2, 0]
-      .map((offset) => Number.parseInt(gateway.slice(offset, offset + 2), 16))
-      .join('.');
-  } catch {
-    return undefined;
-  }
-};
 
 const ids = {
   patient: '10000000-0000-4000-8000-000000000001',
@@ -92,55 +64,71 @@ jest.setTimeout(120_000);
 describeWithDatabase(
   'research project foundation (isolated PostgreSQL)',
   () => {
+    let admin: Sequelize;
     let db: Sequelize;
+    let scratch: string;
 
     beforeAll(async () => {
-      const url = new URL(databaseUrl as string);
-      const name = url.pathname.slice(1);
-      const windowsGateway = wslWindowsGateway();
-      const localHosts = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-      if (windowsGateway) localHosts.add(windowsGateway);
+      require('dotenv').config({ path: 'apps/be/.env.local', quiet: true });
+      const gateway = execFileSync('ip', ['route', 'show', 'default'], {
+        encoding: 'utf8',
+      }).match(/\bvia\s+(\S+)/)?.[1];
       if (
-        !/^postgres(ql)?:$/.test(url.protocol) ||
-        !localHosts.has(url.hostname) ||
-        !url.port ||
-        Number(url.port) < 1024 ||
-        Number(url.port) > 65535 ||
-        !/^childbex_98_disposable_[a-z0-9_]+$/.test(name) ||
-        url.search ||
-        url.hash
+        !gateway ||
+        process.env.DB_HOST !== gateway ||
+        !process.env.DB_USER ||
+        !process.env.DB_PASS
       ) {
         throw new Error(
-          'Project schema test requires an isolated local disposable PostgreSQL URL.'
+          'Project schema test requires the established Windows PostgreSQL connection.'
         );
       }
-      db = new Sequelize(databaseUrl as string, { logging: false });
-      const [identity] = await db.query<{
+      const database = 'childbex_98_disposable_schema';
+      admin = new Sequelize(
+        database,
+        process.env.DB_USER,
+        process.env.DB_PASS,
+        {
+          host: gateway,
+          dialect: 'postgres',
+          logging: false,
+        }
+      );
+      const [identity] = await admin.query<{
         name: string;
         address: string;
         port: number;
-        tables: number;
       }>(
         `SELECT current_database() AS name,
               host(inet_server_addr()) AS address,
-              inet_server_port()::int AS port,
-              (SELECT count(*)::int FROM pg_tables
-               WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
-                 AND schemaname NOT LIKE 'pg_toast%') AS tables`,
+              inet_server_port()::int AS port`,
         { type: QueryTypes.SELECT }
       );
       if (
-        identity.name !== name ||
-        (url.hostname === windowsGateway
-          ? identity.address !== windowsGateway
-          : !['127.0.0.1', '::1'].includes(identity.address)) ||
-        identity.port !== Number(url.port) ||
-        identity.tables !== 0
+        identity.name !== database ||
+        identity.address !== gateway ||
+        identity.port !== 5432
       ) {
         throw new Error(
-          'Project schema test refuses a database that is not fresh and empty.'
+          'Project schema test refuses an unapproved disposable database.'
         );
       }
+      scratch = `issue99_foundation_${randomBytes(8).toString('hex')}`;
+      await admin.query(`CREATE SCHEMA "${scratch}"`);
+      db = new Sequelize(database, process.env.DB_USER, process.env.DB_PASS, {
+        host: gateway,
+        dialect: 'postgres',
+        logging: false,
+        dialectOptions: { options: `-c search_path=${scratch}` },
+      });
+      const [schema] = await db.query<{ name: string }>(
+        'SELECT current_schema() AS name',
+        { type: QueryTypes.SELECT }
+      );
+      if (schema.name !== scratch) throw new Error('Scratch isolation failed.');
+      await db.query(
+        'CREATE TABLE migrations_meta (name varchar(255) PRIMARY KEY)'
+      );
       await migrateUp(db, undefined, {
         to: '202612030000-research-project-foundation',
       });
@@ -204,6 +192,15 @@ describeWithDatabase(
 
     afterAll(async () => {
       if (db) await db.close();
+      if (admin && /^issue99_foundation_[0-9a-f]{16}$/.test(scratch ?? '')) {
+        await admin.query(`DROP SCHEMA "${scratch}" CASCADE`);
+        const [cleanup] = await admin.query<{ exists: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = :schema) AS "exists"`,
+          { replacements: { schema: scratch }, type: QueryTypes.SELECT }
+        );
+        expect(cleanup.exists).toBe(false);
+      }
+      if (admin) await admin.close();
     });
 
     const backendPid = async (transaction: Transaction) => {

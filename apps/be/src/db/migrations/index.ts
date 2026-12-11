@@ -15,6 +15,7 @@ import { researchProjectFoundationMigration } from './202612030000-research-proj
 import { projectCompletionReferencesMigration } from './202612040000-project-completion-references';
 import { projectSnapshotAttributionMigration } from './202612040100-project-snapshot-attribution';
 import { projectCompletionOrderMigration } from './202612110000-project-completion-order';
+import { projectPatientProtectionMigration } from './202612110100-project-patient-protection';
 import type { Migration } from './types';
 
 export type { Migration, MigrationContext } from './types';
@@ -42,4 +43,5 @@ export const migrations: Migration[] = [
   projectCompletionReferencesMigration,
   projectSnapshotAttributionMigration,
   projectCompletionOrderMigration,
+  projectPatientProtectionMigration,
 ];

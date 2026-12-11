@@ -1,4 +1,4 @@
-# Issue #99 Phases 99.2–99.3: Research Project API
+# Issue #99 Phases 99.2–99.4: Research Project API
 
 All paths below use `/api/v1`. A project UUID is mandatory. No request uses a
 selected GUI project, implicit first project, slug, header, or query fallback.
@@ -132,15 +132,82 @@ state. Use two synthetic projects with one shared Series and project-exclusive
 Series. The same physical Series should have different caller-owned review
 data in each project without creating another file.
 
-## Phase 99.4 cutover restrictions
+## Phase 99.4 API isolation and cutover contract
 
-Existing projectless patient detail/hierarchy/file/review, trash/restore,
-upload-session, dataset-snapshot and clinical LLM routes remain live for the
-current GUI in this phase. They must be replaced or disabled before any
-clinical release of project navigation. A project-aware GUI cannot make a
-projectless backend route safe. Patient trash or permanent deletion affects
-the shared archive across projects, so technical archive actions need a
-separate cross-project impact check and the existing freeze/snapshot guards.
-The global maintenance freeze remains independent of future project dataset
-preparation freeze. Blind exposure, privileged peer review and adjudication
-remain #85/#86/#88; import and Add from archive remain separate work.
+`CHILDBEX_API_MODE` is read at backend startup. When absent, it defaults to
+`LEGACY`; the only explicit values are `LEGACY` and `PROJECT_SCOPED`. Any other
+value aborts startup before the database or upload-session startup work. The
+mode is fixed for the life of the process. No client header, route, selected
+GUI project or user preference changes it. Both modes retain authentication
+before the mode gate. Retired authenticated operations return HTTP 410 with
+`{code:"API_MODE_RETIRED",message:"This API route is unavailable in the current clinical mode."}`
+and `Cache-Control: private, no-store`; unauthenticated requests retain 401.
+There is no redirect or implicit project selection. Unknown `/api/v1` routes
+remain 404 and cannot fall through to the SPA.
+
+| Registered route family                                                                                                 | LEGACY                  | PROJECT_SCOPED                     |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------- |
+| `/projects` and all project patient, hierarchy, file, vote and completion paths                                         | 410                     | Enabled with project access checks |
+| `/patients` list, detail, slug, create, update, trash, restore and delete                                               | Enabled                 | 410                                |
+| `/patients/...` hierarchy, direct DICOM files, votes, comments, bulk, completion, resolutions and removed cluster paths | Enabled or existing 410 | 410                                |
+| `/upload-sessions` and `/patients/:id/upload-sessions`, including chunk, retry, complete and cancel                     | Enabled                 | 410                                |
+| `/dataset-snapshots` list, detail, preview, finalize, archive and items                                                 | Enabled                 | 410                                |
+| `/llm/check-items` and `/llm/inference`                                                                                 | Enabled                 | 410                                |
+| `/review/freeze`, `/review/unfreeze`, `/security/*`, `/llm/health`, metrics and non-clinical health                     | Enabled                 | Enabled                            |
+| Public Viewer and static assets                                                                                         | Enabled                 | Enabled                            |
+| Raw `/uploads` URLs                                                                                                     | 404                     | 404                                |
+
+The gate is attached to every registered secured API operation after Keycloak
+protection and before the fets handler, database query or file stream. It
+also catches HEAD requests for GET paths and trailing slashes. The project
+mode does not start legacy upload-session recovery or its cleanup timer;
+quiesce existing sessions before activation. No new project membership removal
+API exists.
+
+Patient trash and permanent deletion remain callable only in LEGACY mode,
+but a database trigger rejects either operation when **any** physical Series
+of that patient belongs to a project, including an archived project. The
+same guard applies to direct SQL. A membership-insert trigger locks the
+physical patient row and requires it to be active, serializing the insert
+against patient trash/delete. Rejection is HTTP 409
+`PATIENT_IN_RESEARCH_PROJECT` on the legacy API. Existing global freeze and
+finalized snapshot restrictions still apply. Rejected operations remove no
+physical files. Future #101/#102 membership writers must follow the same
+physical Patient → Study → Series lock order.
+
+### Controlled release and rollback
+
+1. Quiesce legacy clinical writes and in-flight upload sessions. Restrict
+   legacy CLI/background mutation commands while cutover is prepared:
+   DICOM metadata and Study/Series backfills, review-state backfill, duplicate
+   SOP cleanup, and dataset snapshot finalization can alter archive or clinical
+   evidence. Run them only under separately reviewed maintenance plans.
+2. Take a consistent database **and** physical DICOM/archive backup; prove a
+   restore before migration. Apply additive migrations, including the patient
+   protection trigger.
+3. Review the private historical Series manifest, run the read-only preflight,
+   perform the one-time historical backfill, and reconcile source/target and
+   immutable snapshot fingerprints. Reject ambiguous records rather than
+   repairing clinical history.
+4. Deploy compatible backend and project-aware GUI together, set
+   `CHILDBEX_API_MODE=PROJECT_SCOPED`, and run synthetic authentication,
+   archive, review, file, freeze, negative-route and cross-project acceptance
+   checks before reopening clinical work.
+
+Before any project clinical write commits, the release may roll back to the
+prior backend and GUI using a verified consistent backup/restore plan and an
+owner-reviewed reconciliation. After a project clinical write commits, do not
+silently switch to `LEGACY`: legacy review state cannot represent the new
+project evidence. Keep clinical writes quiesced while a forward fix or explicit
+owner-approved recovery plan is assessed. Historical backfill is not a
+recurring synchronization mechanism. No clinical release is claimed by this
+phase; #84 role provisioning, #85 Blind Review, and applicable #86/#88
+adjudication/resolution controls remain separate dependencies.
+
+The future #85 exposure guard belongs in `withProjectMutation` in
+`project-review.service.ts`, after authenticated identity and physical Series
+membership are checked and before the action writes or returns clinical
+evidence. Any future peer-evidence read needs the same transactionally
+enforced guard. Its durable key is authenticated reviewer ID plus physical
+Series ID; switching Research Projects must not reset exposure. This phase
+adds no peer-evidence or privileged review endpoint.

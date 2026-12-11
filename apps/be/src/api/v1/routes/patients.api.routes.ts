@@ -1,4 +1,4 @@
-import { Response } from 'fets';
+import { HTTPError, Response } from 'fets';
 import { router } from '../apiRouter';
 import { apiRoutes, TrashedPatientsActionTypes } from '@libs/constants';
 import { Patient } from '../../../db/models/Patient.model';
@@ -124,11 +124,30 @@ const destroyPatient = async (patient: Patient, force: boolean) => {
     await withReviewFreezeGuard(async (transaction) => {
       // Source images of a finalized dataset snapshot are never deleted
       // (the snapshot items' FK RESTRICT is the database backstop).
-      if (force) await assertPatientNotInDatasetSnapshots(patient.id, transaction);
+      if (force)
+        await assertPatientNotInDatasetSnapshots(patient.id, transaction);
       await patient.destroy({ force, transaction });
     });
   } catch (error) {
     if (error instanceof ReviewError) throw getReviewHttpError(error);
+    const databaseError = error as {
+      parent?: { code?: string; constraint?: string };
+    };
+    if (
+      databaseError.parent?.code === '23514' &&
+      databaseError.parent.constraint === 'patients_project_membership_protect'
+    ) {
+      throw new HTTPError(
+        409,
+        'Conflict',
+        {},
+        {
+          code: 'PATIENT_IN_RESEARCH_PROJECT',
+          message:
+            'A patient with a Research Project Series cannot be trashed or deleted.',
+        }
+      );
+    }
     if (error instanceof DatasetSnapshotError) {
       throw getDatasetSnapshotHttpError(error);
     }
@@ -144,7 +163,10 @@ const destroyPatient = async (patient: Patient, force: boolean) => {
         )
       );
     }
-    logger.error({ err: error, patientId: patient.id }, 'patient delete failed');
+    logger.error(
+      { err: error, patientId: patient.id },
+      'patient delete failed'
+    );
     throw getInternalServerRequestError('Failed to delete the patient.');
   }
   await cancelUploadSessions(patient.id);
