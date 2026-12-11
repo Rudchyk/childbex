@@ -1,4 +1,4 @@
-# Issue #81: test matrix (Phase 81.1 and 81.1.1)
+# Issue #81: test matrix (Phase 81.1, 81.1.1 and 81.1.2)
 
 ## Legend and sources
 
@@ -31,7 +31,7 @@
 | AC10 | Real isolated PostgreSQL: migration, constraints, authorization, concurrency, history; backup and rollback documented | Schema proposal (DESIGN §5); semantics in `serverModel.test` | **NOT RUN** (no DB in 81.1, by scope) | 81.2, with owner authorization |
 | AC11 | GUI unit/integration and real DWV browser regressions, including #82 keys | G1, G2 (spike) | PASS (spike) | Production regressions (81.3/81.4) |
 | AC12 | Source DICOM unchanged; no regressions in votes, completion, snapshots or labels | Design §12; no production code changed (`git status`: only `docs/issue-81/`) | N/A in 81.1 | Regression check (81.2/81.3) |
-| AC13 | Independent audit; access, deletion, retention and freeze decided; owner manual acceptance | [DECISIONS-81.md](DECISIONS-81.md) OD-1 … OD-18 | **Pending owner** | — |
+| AC13 | Independent audit; access, deletion, retention and freeze decided; owner manual acceptance | Independent reviews of 81.1 and 81.1.1 accepted; [DECISIONS-81.md](DECISIONS-81.md) OD-1 … OD-18 **approved by the owner** (2026-12-11, N = 90 days) | Decisions: **APPROVED**. Manual acceptance: **NOT RUN** | Owner manual acceptance (81.4); acceptance gates F7–F10 and PG (§2b) |
 
 ## 2. Phase 81.1 requirements → evidence
 
@@ -86,6 +86,23 @@ No assertion was weakened to make a test pass.
 Still **NOT RUN** for the 81.1.1 items: PostgreSQL triggers and constraints for
 I1–I10 (modelled in JavaScript only), the purge procedure, real HTTP/Koa/Keycloak
 failure modes, and the production status and conflict UI.
+
+## 2b. Mandatory implementation acceptance gates (Phase 81.1.2)
+
+Recorded at owner approval. None is proven yet; each blocks acceptance of the
+named phase.
+
+| Gate | Phase | Must prove | Result |
+|---|---|---|---|
+| F7 | 81.3 | "Use saved version" validates image SHA-256, identity and geometry before applying the server state; a failing server state is not drawn | **NOT RUN** |
+| F8 | 81.3 | Unpersistable ("not saved") geometry does not silently disappear when the Series is reopened within the page lifetime | **NOT RUN** |
+| F9 | 81.3 | A discarded queue is disposed: no request after discard, and a late in-flight response cannot revive it or touch dwv | **NOT RUN** |
+| F10 | 81.2 | `kind` immutable: API refusal with no write; PostgreSQL I1 trigger and kind CHECK | **NOT RUN** (the reference model does not yet refuse at API level) |
+| PG | 81.2 | Negative SQL tests for every invariant I1–I10 (DESIGN §5.2): representation change without revision increment, revision skip/decrease, ledger consistency (owner/scope, one row per revision, created row, append-only), invalid JSON representations, identity changes, row delete, restore after purge, unauthorized purge | **NOT RUN** (needs an isolated local PostgreSQL, with owner authorization) |
+
+**Draft lifetime:** R6 and the F3 regressions prove that pending drafts survive
+a **Series reload within the page lifetime**. Survival of a **full browser
+reload** is not a requirement and is not claimed: drafts are in memory only.
 
 ## 3. Node tests (`node --test "docs/issue-81/spike/test/*.test.mjs"`)
 

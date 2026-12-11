@@ -1,13 +1,17 @@
-# Issue #81: persistence design for DICOM annotations (proposal)
+# Issue #81: persistence design for DICOM annotations (approved architecture)
 
-**Status:** this is a proposal for independent review and owner approval. It is
-not approved. No runtime code, schema or migration exists for it.
+**Status:** architecture **approved** by the owner on 2026-12-11 (Phase 81.1.2),
+after the independent review of Phase 81.1.1 was accepted. Every decision
+OD-1 … OD-18 is approved as its recommended default (DECISIONS-81.md),
+including N = 90 days (OD-9). No runtime code, schema or migration exists yet;
+implementation follows the dependency gates (#99 for 81.2, #100 for 81.3b) and
+the mandatory acceptance gates F7–F10 (§14).
 **Phase 81.1.1 (architecture hardening)** revised §3, §4–§7, §8.1–§8.3, §8.5, §9 and §10
 for the independent review's findings F1–F6 on `ebb6c9d`. Each finding is
 demonstrated against the Phase 81.1 models and fixed in the corrected ones
 (REPORT-81.1.md §8; `results/SUMMARY.md`).
 Evidence: [REPORT-81.1.md](REPORT-81.1.md), [TEST-MATRIX-81.md](TEST-MATRIX-81.md).
-Open choices: [DECISIONS-81.md](DECISIONS-81.md) (OD-1 … OD-18, all PENDING). Defaults used below are proposals, marked **(default, OD-n)**.
+Decisions: [DECISIONS-81.md](DECISIONS-81.md) (OD-1 … OD-18, all approved). Approved defaults are marked **(default, OD-n)** below.
 
 Baseline: `main` at `42804ce`. It contains dwv 0.35.1, #80 (measurement policy,
 load accounting), #82 (keyboard isolation), #83 and #98 (Research Project schema).
@@ -62,7 +66,7 @@ All are verified on the installed package. The browser checks cited are in [resu
 - DICOM UID syntax, at most 64 characters.
 - `frame` must be `null` (v1 is single-frame only).
 - Two finite points. A rectangle must be in (min, max) form.
-- Every measurement point must lie on the image, `[0, columns] × [0, rows]`: refused otherwise, never clamped (OD-12, PENDING; the 81.1.1 proposal follows the reviewer). The label position, which is not a measurement, may lie up to one image size outside.
+- Every measurement point must lie on the image, `[0, columns] × [0, rows]`: refused otherwise, never clamped (OD-12, approved; the reviewer's recommendation). The label position, which is not a measurement, may lie up to one image size outside.
 - Label expression: at most 1000 characters; no control characters except TAB, LF and CR.
 - Colour: `#rrggbb`, lowercase.
 
@@ -103,7 +107,7 @@ The binding is never taken from slice order or file order (C0–C4).
 **Header fingerprint (descriptive):**
 - What it is: `v1:<sha256>` over the geometry-defining header values (the #80 policy snapshot).
 - It is kept as a cheap explanation of *why* a version differs: geometry changed (D1, `fingerprintMismatch`) versus only pixels changed (R1, `imageVersionMismatch` with an equal fingerprint).
-- It is not the authority; `imageSha256` is (OD-15, PENDING).
+- It is not the authority; `imageSha256` is (OD-15, approved).
 - `calibrationBasis` is a descriptive audit column only. Values are always recomputed under #80.
 
 **Restore refuses per record, and never guesses** (§8.2, F4). The codes are:
@@ -114,7 +118,7 @@ The binding is never taken from slice order or file order (C0–C4).
 
 A refused record stays on the server untouched, and the user sees a count of annotations that could not be shown (§8.4).
 
-## 5. PostgreSQL schema (proposal; no migration written)
+## 5. PostgreSQL schema (approved design; no migration written)
 
 This is additive only. It follows the #98 conventions: composite FKs, `ON DELETE RESTRICT`, append-only triggers, `SET LOCAL lock_timeout = '5s'` and no down-migration of data. Section 5.2 lists the invariants that 81.2 must enforce **in the database**, not only in the API (F5).
 
@@ -189,7 +193,7 @@ The ledger stores **no representation, note text or geometry**: only the digest 
 
 | # | Invariant | Mechanism |
 |---|---|---|
-| I1 | `id`, `projectId`, `seriesId`, `patientImageId`, `ownerId`, `imageSha256`, `kind`, `createdAt` never change | `BEFORE UPDATE` trigger: `RAISE` if any differs from `OLD` |
+| I1 | `id`, `projectId`, `seriesId`, `patientImageId`, `ownerId`, `imageSha256`, `kind` (F10), `createdAt` never change | `BEFORE UPDATE` trigger: `RAISE` if any differs from `OLD` |
 | I2 | Rows are never deleted (tombstones only) | `BEFORE DELETE` trigger `RAISE`; `REVOKE DELETE` from the application role |
 | I3 | `revision` changes only by +1, and only with a matching ledger row in the same transaction | trigger: `NEW.revision IN (OLD.revision, OLD.revision + 1)`; `DEFERRABLE INITIALLY DEFERRED` constraint trigger: for every committed revision there is exactly one ledger row with `revisionAfter = revision` (`piam_revision`) |
 | I4 | A row is created only together with its `created` ledger row | the same deferred constraint trigger, on INSERT |
@@ -206,7 +210,7 @@ The reference model mirrors I1 (non-writable fields), I3–I7 and I9 in `checkIn
 - `representation` is the whole v1 object; the jsonb CHECKs are a backstop. The full validator runs in the API, with the same rules as `validateRecord` and bounds from `patients_images.rows/columns`.
 - Patient hard deletion is already impossible for a Series attached to a project (`project_series` RESTRICT and the no-detach trigger, #98). These FKs add no new blocking (OD-8).
 
-## 6. API (proposal)
+## 6. API (approved design)
 
 The API is project-scoped, consistent with #97/#99. It uses the existing Koa and Keycloak middleware. All request ids are UUIDv4.
 
@@ -308,7 +312,7 @@ All of these semantics are executable in `spike/lib/serverModel.mjs`, covered by
 | Unknown | Network error, timeout, any 5xx, 401/403/404, a 2xx or 4xx without the contract body | Keep **this attempt** (same key and body) as the id's `unknown` attempt. |
 
 - An `unknown` attempt is the only request ever sent for that id until a definite answer to that same key arrives. Later local changes, including a delete, wait behind it.
-- It survives a session change (`blocked`: only its own subject may send it), a project switch, and a new load of the same Series.
+- It survives a session change (`blocked`: only its own subject may send it), a project switch, and a new load of the same Series **within the page lifetime**. It does not survive a full browser reload (§8.5).
 - While it exists, the id is never `saved`, and the guards treat it as the strongest warning.
 - Every attempt carries its scope from the moment it is built. A retry or a late response can only ever apply to the original project, patient and Series (regression F3).
 - A late response for a load that was replaced updates that queue entry, because the queue outlives the load (§8.1). It never touches dwv, because the bridge of the old load is disposed.
@@ -370,7 +374,7 @@ These follow the spike prototypes, rewritten in TypeScript.
 
 **Save queues** (`syncQueue.mjs`), in one **registry for the page's lifetime**:
 - One queue per (subject, project, patient, Series). The registry lives above the viewer.
-- A new load of the same Series reuses the same queue, so its drafts and unknown attempts survive. A Series, project or user switch never discards another queue.
+- A new load of the same Series reuses the same queue, so its drafts and unknown attempts survive a **Series reload within the page lifetime**. They do not survive a full browser reload, tab close or crash (in-memory only, §8.5). A Series, project or user switch never discards another queue; only an explicit discard does, and a discarded queue is disposed (gate F9, §14).
 - Each queue holds a deep-frozen desired state per id, at most one request in flight per id, coalesces to the latest state, and keeps the `unknown` attempt (§7.3).
 - The guards ask the registry (§8.5).
 
@@ -378,7 +382,7 @@ These follow the spike prototypes, rewritten in TypeScript.
 
 ### 8.2 Hydration (restore before persistent drawing)
 
-1. The load starts. The private viewer is in **temporary mode** (OD-14, PENDING): the Draw tool is disabled until restore finishes. On loads that cannot be persisted, drawing is allowed under a visible *Not saved: temporary* banner.
+1. The load starts. The private viewer is in **temporary mode** (OD-14, approved): the Draw tool is disabled until restore finishes. On loads that cannot be persisted, drawing is allowed under a visible *Not saved: temporary* banner.
 2. Wait for #80 `verifyVolume(...) === 'verified'`. This means every requested file is stored, slice UIDs match, and the calibration is consistent. Any other status means no hydration; the Series shows "annotations unavailable for this load" (C2, C4, D12).
 3. Compute the SHA-256 of the bytes of each decoded file (`sha256BySop`).
 4. `GET` the annotations. If the response arrives after the load was replaced, it is dropped (E3).
@@ -431,7 +435,7 @@ These follow the spike prototypes, rewritten in TypeScript.
   - Discarded unknown attempts are not lost on the server side: if they were committed, the next load shows them.
 - **User switch:** if the token `sub` changes (re-login as another user in the same tab), the old subject's queues are frozen (`blocked`), with their unknown attempts kept. They never send with the new token (Q4, R4). The viewer remounts with the new subject's queues. If the original user signs back in within the page's lifetime, retry reconciles them.
 - **Project / Series switch:** the queues stay in the registry, each bound to its own scope (§8.1). A retry or late response goes to the original scope (regression F3).
-- **Storage:** drafts are kept in memory only. Medical annotations are never written to `localStorage`/`IndexedDB`. Unsaved drafts are lost on a forced tab close, after the warning.
+- **Storage:** drafts are kept in memory only. Medical annotations are never written to `localStorage`/`IndexedDB`. Pending drafts therefore survive Series reloads within the page lifetime, but **not a full browser reload**: they are lost on a reload, tab close or crash, after the warning where the browser allows one. Committed writes are on the server and reappear on the next load.
 
 ### 8.6 #82 compatibility
 
@@ -461,14 +465,14 @@ When the context menu suspends dwv shortcuts (`enableShortcuts(false)`), Delete,
 ### 10.2 Deletion and tombstones
 
 - API deletion is always a tombstone (I2): the row keeps its identity, scope, binding, revision and timestamps, and `deleted = true`.
-- The representation is kept, so that undo of a delete (a restore of the same id) works and the audit stays complete, until the retention purge (OD-9, PENDING).
+- The representation is kept, so that undo of a delete (a restore of the same id) works and the audit stays complete, until the retention purge (OD-9, approved: 90 days).
 - Once purged, a restore answers `410 ANNOTATION_PURGED` (I9). Replays of earlier keys still answer their applied outcome.
 - **Stale retries against tombstones:** a create (expected 0) on a tombstoned id conflicts. A restore needs the tombstone's exact revision. An unknown attempt from before a delete is answered by replay (its own applied outcome), and the client then sees `current.deleted` and reconciles (§7.2).
 
 ### 10.3 Retention purge (mechanism only; separately authorized; not part of #81)
 
-- **What it does:** for tombstones whose `deletedAt` is older than the owner-set window N (OD-9, PENDING; proposal 90 days), it sets `representation = NULL`, `purged = true` and `purgedAt`, and appends one ledger row (`action = 'purged'`, no key, no request digest, `actorId = 'system:purge:<authorization ref>'`).
-- **What it keeps:** the tombstone's identity, binding, revision, timestamps and every ledger row (OD-18, PENDING: ledger kept as long as the row).
+- **What it does:** for tombstones whose `deletedAt` is older than the owner-set window N (OD-9, approved: 90 days), it sets `representation = NULL`, `purged = true` and `purgedAt`, and appends one ledger row (`action = 'purged'`, no key, no request digest, `actorId = 'system:purge:<authorization ref>'`).
+- **What it keeps:** the tombstone's identity, binding, revision, timestamps and every ledger row (OD-18, approved: ledger kept as long as the row).
 - **Who runs it:** a maintenance job, never an API route, run under a dedicated database role. Its transaction must `SET LOCAL childbex.annotation_purge = 'authorized'`, the only way through trigger I8, and record the authorization reference (a ticket or approval id, and the approver) in the ledger.
 - **How:**
   - a dry-run mode reports the count first;
@@ -498,3 +502,19 @@ The implementation phases must add a regression check that snapshot and label ou
 - **Migration:** one additive migration, two tables plus triggers, with no backfill. It must be run first on an isolated local PostgreSQL, with owner authorization. A backup must be taken before it is applied to any shared database.
 - **Rollback:** disable the GUI persistence behind a configuration flag (private viewer only), so the viewer falls back to session-only behaviour. The tables stay; there is no destructive down-migration.
 - **Deployment:** not in #81's scope.
+
+## 14. Implementation acceptance gates (approved, Phase 81.1.2)
+
+The owner approved this architecture. The remaining review findings are
+mandatory acceptance gates for the implementation phases, as specified in
+DECISIONS-81.md ("Mandatory implementation acceptance gates"):
+
+- **F7 (81.3):** "Use saved version" validates the server state (image SHA-256, image identity, geometry and exact rebuild) before applying it; otherwise the annotation stays in conflict (§7.4, §7.5).
+- **F8 (81.3):** unpersistable local geometry ("not saved", §8.3) never silently disappears when the Series is reopened within the page lifetime.
+- **F9 (81.3):** an explicitly discarded queue (§8.5) is disposed and sends nothing more, including after late in-flight responses.
+- **F10 (81.2):** `kind` is immutable at the API level (refused, not committed) and in PostgreSQL (I1, §5.2).
+- **81.2 PostgreSQL negative tests:** every invariant in §5.2 is proven by a forbidden direct SQL write that fails, including a representation change without a revision increment, ledger inconsistencies and invalid JSON representations.
+
+Dependency gates are unchanged: 81.2 needs the accepted #99 project resolver;
+81.3b needs #100; #101 is not a prerequisite; the #80 physician wording
+acceptance remains a mandatory clinical release gate.

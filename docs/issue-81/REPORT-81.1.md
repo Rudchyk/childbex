@@ -3,7 +3,7 @@
 **For:** independent review, then owner architecture approval.
 **Branch:** `feat/81-dicom-annotation-persistence`. Base: `origin/main` `42804ce494c757fdc45f49e1599dc9002c6fd9f9`.
 **State:** Phase 81.1 committed as `ebb6c9d`; the Phase 81.1.1 hardening (§8) follows it on the same branch. Only files under `docs/issue-81/`. No production file is changed.
-**Companion documents:** [DESIGN-81.md](DESIGN-81.md) (the proposal), [DECISIONS-81.md](DECISIONS-81.md) (owner decisions OD-1 … OD-18, all PENDING, plus the architecture-review clarifications), [TEST-MATRIX-81.md](TEST-MATRIX-81.md) (outcomes), [spike/README.md](spike/README.md) (how to reproduce).
+**Companion documents:** [DESIGN-81.md](DESIGN-81.md) (the proposal), [DECISIONS-81.md](DECISIONS-81.md) (owner decisions OD-1 … OD-18, all PENDING at the time of §1–§7 and approved in Phase 81.1.2, §9; plus the architecture-review clarifications), [TEST-MATRIX-81.md](TEST-MATRIX-81.md) (outcomes), [spike/README.md](spike/README.md) (how to reproduce).
 
 ## 1. Outcome
 
@@ -123,10 +123,10 @@ These are worth carrying into production review.
 
 ## 6. Recommended phase changes
 
-1. **81.1a (now):** owner decisions OD-1 … OD-18 (all PENDING), plus an independent review of this design. No implementation before approval.
+1. **81.1a:** owner decisions OD-1 … OD-18 (PENDING at the time; approved in 81.1.2, §9), plus an independent review of this design. No implementation before approval.
 2. **81.2 backend:**
    - Contents: migration (two tables, triggers), routes, validation (the same rules as `validateRecord`), and real-database tests for constraints, OCC, idempotent races, own-only, scope, freezes, archived and trashed cases. The model tests can be ported one to one.
-   - Prerequisites: #99's project resolver (or one shared function), and owner authorization for an isolated local PostgreSQL with a backup.
+   - Prerequisites: the accepted #99 project resolver (the earlier "or one shared function" option is withdrawn, §9.4), and owner authorization for an isolated local PostgreSQL with a backup.
 3. **81.3 GUI**, split for reviewability:
    - **81.3a:** TypeScript codec, bridge and queue, as pure modules with unit tests.
    - **81.3b:** viewer integration, status UI, conflict UI, navigation and logout guards, the `/dwv` temporary notice, and no-storage tests.
@@ -218,4 +218,55 @@ removed or weakened.
 - The #80 physician wording acceptance remains a clinical release gate.
 - Reproduce as in §7, plus `node docs/issue-81/spike/regress.mjs <out>/reg`, and pass `<out>/reg` as the fourth argument to `summarize.mjs`.
 
-Stop point: Phase 81.1.1 ends here, for independent review.
+Stop point: Phase 81.1.1 ended here, for independent review (accepted; see §9).
+
+## 9. Phase 81.1.2: owner architecture approval
+
+The independent architecture review of Phase 81.1.1 (`94f7e18`) was accepted.
+**The owner explicitly approved every recommended default, OD-1 … OD-18**,
+including the 81.1.1 reviewer recommendations for OD-12, OD-14, OD-15 and
+OD-18, and **N = 90 days** for tombstone representation retention (OD-9).
+Phase 81.1.2 is documentation only: no code, model, test or result changed.
+
+### 9.1 What changed in the documents
+
+| Document | Change |
+|---|---|
+| [DECISIONS-81.md](DECISIONS-81.md) | Status APPROVED; table column "Approved default"; N = 90; PENDING markers replaced; new section "Mandatory implementation acceptance gates" (F7–F10 and the 81.2 PostgreSQL negative tests); draft lifetime clarified; sequencing restated as dependency gates. |
+| [DESIGN-81.md](DESIGN-81.md) | Status approved architecture; OD markers approved; `kind` named under I1 (F10); draft lifetime clarified in §7.3, §8.1, §8.5; new §14 acceptance gates. |
+| [TEST-MATRIX-81.md](TEST-MATRIX-81.md) | AC13 decisions part approved; new §2b listing every gate as NOT RUN, with the phase that must prove it. |
+| This report | This section. |
+
+### 9.2 Mandatory implementation acceptance gates
+
+| Gate | Phase | Requirement |
+|---|---|---|
+| F7 | 81.3 | "Use saved version" validates the image SHA-256, identity and geometry before applying the server state. |
+| F8 | 81.3 | Unpersistable local geometry does not silently disappear when the Series is reopened. |
+| F9 | 81.3 | Explicitly discarded queues are disposed and send nothing more, including after late in-flight responses. |
+| F10 | 81.2 | Annotation `kind` is immutable at the API and PostgreSQL levels. |
+| PG | 81.2 | Every PostgreSQL invariant (DESIGN §5.2) is proven by negative tests, including a representation change without a revision increment, ledger consistency and invalid JSON representations. |
+
+F10 is new work: the 81.1.1 reference model refuses a kind change only in the
+proposed PostgreSQL schema, not at its API level.
+
+### 9.3 Clarification: lifetime of pending drafts
+
+Pending drafts and unknown attempts survive **Series reloads within the page
+lifetime** (the queue registry lives above the viewer). They do **not** survive
+a **full browser reload**, tab close or crash, because medical drafts are kept
+in memory only and never in browser storage. The R6 browser check covers a
+Series reload, not a browser reload.
+
+### 9.4 Gates that remain
+
+- **81.2** depends on the accepted **#99** project resolver.
+- **81.3b** depends on **#100**.
+- **#101** is not a prerequisite.
+- The **#80 physician wording acceptance** remains a mandatory clinical release gate.
+- Owner manual acceptance (81.4) is still required.
+
+Phase 81.2 is **not** started. No production code, migration, PR, merge or
+deployment.
+
+Stop point: Phase 81.1.2 ends here, for independent review.
