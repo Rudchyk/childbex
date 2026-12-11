@@ -1,9 +1,6 @@
-/**
- * One-shot synthetic rehearsal in the already authorized Issue #98 disposable
- * database. It never resets a schema or touches a working database. Opt in
- * only after verifying the exact database identity and known synthetic rows.
- */
-import { createHash } from 'node:crypto';
+/** Synthetic rehearsal in a fresh scratch schema of the approved disposable
+ * Windows PostgreSQL database. Existing schemas are never migrated or reset. */
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { release } from 'node:os';
 import { QueryTypes, Sequelize } from 'sequelize';
@@ -20,9 +17,7 @@ const imageSetRevision = (imageIds: readonly string[]) =>
     .update([...imageIds].sort().join('\n'))
     .digest('hex');
 
-const databaseUrl = process.env.TEST_PROJECT_BACKFILL_DISPOSABLE_URL;
-const enabled =
-  !!databaseUrl && process.env.CHILDBEX_98_BACKFILL_DISPOSABLE === '1';
+const enabled = process.env.CHILDBEX_98_BACKFILL_DISPOSABLE === '1';
 const describeWithDatabase = enabled ? describe : describe.skip;
 const wslWindowsGateway = (): string | undefined => {
   if (!/microsoft/i.test(release())) return undefined;
@@ -77,55 +72,262 @@ jest.setTimeout(120_000);
 describeWithDatabase(
   'historical Research Project backfill (isolated PostgreSQL)',
   () => {
+    const database = 'childbex_98_disposable_schema';
+    let admin: Sequelize;
     let db: Sequelize;
+    let scratch: string;
+    let gateway: string;
+    const connectScratch = (schema: string) =>
+      new Sequelize(
+        database,
+        process.env.DB_USER as string,
+        process.env.DB_PASS as string,
+        {
+          host: gateway,
+          dialect: 'postgres',
+          logging: false,
+          dialectOptions: { options: `-c search_path=${schema}` },
+        }
+      );
+    let upgradeHistoryBefore: {
+      id: string;
+      imageIds: string[];
+      completedAt: Date;
+    };
 
     beforeAll(async () => {
-      const url = new URL(databaseUrl as string);
+      require('dotenv').config({ path: 'apps/be/.env.local', quiet: true });
+      gateway = wslWindowsGateway() as string;
       if (
-        !/^postgres(ql)?:$/.test(url.protocol) ||
-        url.pathname !== '/childbex_98_disposable_schema' ||
-        url.hostname !== wslWindowsGateway() ||
-        url.port !== '5432' ||
-        url.search ||
-        url.hash
+        !gateway ||
+        process.env.DB_HOST !== gateway ||
+        !process.env.DB_USER ||
+        !process.env.DB_PASS
       )
         throw new Error(
-          'Refusing an unapproved Issue #98 disposable database URL.'
+          'Refusing a connection outside the approved Windows PostgreSQL gateway.'
         );
-      db = new Sequelize(databaseUrl as string, { logging: false });
-      const [identity] = await db.query<{
+      admin = new Sequelize(
+        database,
+        process.env.DB_USER,
+        process.env.DB_PASS,
+        {
+          host: gateway,
+          dialect: 'postgres',
+          logging: false,
+        }
+      );
+      const [identity] = await admin.query<{
         name: string;
         address: string;
         port: number;
-        unknownPatients: number;
       }>(
         `SELECT current_database() AS name, host(inet_server_addr()) AS address,
-        inet_server_port()::int AS port,
-        (SELECT count(*)::int FROM patients WHERE id NOT IN
-          ('60000000-0000-4000-8000-000000000001',
-           '70000000-0000-4000-8000-000000000001',
-           '88000000-0000-4000-8000-000000000001')) AS "unknownPatients"`,
+         inet_server_port()::int AS port`,
         { type: QueryTypes.SELECT }
       );
       if (
-        identity.name !== 'childbex_98_disposable_schema' ||
-        identity.address !== url.hostname ||
-        identity.port !== 5432 ||
-        identity.unknownPatients !== 0
+        identity.name !== database ||
+        identity.address !== gateway ||
+        identity.port !== 5432
       )
-        throw new Error(
-          'Disposable database identity or synthetic-data check failed.'
+        throw new Error('Approved disposable database identity check failed.');
+      scratch = `issue99_backfill_${randomBytes(8).toString('hex')}`;
+      await admin.query(`CREATE SCHEMA "${scratch}"`);
+      db = connectScratch(scratch);
+      const [schema] = await db.query<{ name: string }>(
+        'SELECT current_schema() AS name',
+        { type: QueryTypes.SELECT }
+      );
+      if (schema.name !== scratch) throw new Error('Scratch isolation failed.');
+      // Umzug probes its table before migrating; create it in this search path.
+      await db.query(
+        'CREATE TABLE migrations_meta (name varchar(255) PRIMARY KEY)'
+      );
+      await migrateUp(db, undefined, {
+        to: '202612040100-project-snapshot-attribution',
+      });
+      await db.transaction(async (transaction) => {
+        const run = (sql: string, bind: unknown[]) =>
+          db.query(sql, { bind, transaction });
+        await run(
+          `INSERT INTO patients (id, name, slug, "creatorId", "creatorName", "createdAt", "updatedAt")
+           VALUES ('70000000-0000-4000-8000-000000000001', 'Synthetic',
+            'synthetic-prior', 'tester', 'Tester', now(), now())`,
+          []
         );
+        await run(
+          `INSERT INTO studies (id, "patientId", "studyInstanceUid", "createdAt", "updatedAt")
+           VALUES ('70000000-0000-4000-8000-000000000002',
+            '70000000-0000-4000-8000-000000000001', '2.25.98701', now(), now())`,
+          []
+        );
+        await run(
+          `INSERT INTO series (id, "studyId", "seriesInstanceUid", "createdAt", "updatedAt")
+           VALUES ($1, '70000000-0000-4000-8000-000000000002',
+            '2.25.98702', now(), now())`,
+          [fixture.priorSeries]
+        );
+        await run(
+          `INSERT INTO patients_images (id, source, "seriesId", "createdAt", "updatedAt")
+           VALUES ($1, 'synthetic-prior', $2, now(), now())`,
+          [fixture.priorImage, fixture.priorSeries]
+        );
+        await run(
+          `INSERT INTO research_projects (id, slug, name, "createdAt", "updatedAt")
+           VALUES ('70000000-0000-4000-8000-000000000005',
+            'historical-upgrade', 'Synthetic Historical', now(), now())`,
+          []
+        );
+        await run(
+          `INSERT INTO project_series ("projectId", "seriesId", "addedAt", provenance)
+           VALUES ('70000000-0000-4000-8000-000000000005', $1, now(),
+            'historical_backfill')`,
+          [fixture.priorSeries]
+        );
+        await run(
+          `INSERT INTO project_series_review_completions
+           (id, "projectId", "seriesId", "reviewerId", "reviewerName",
+            "imageIds", "imageCount", "imageSetHash", "completedAt")
+           VALUES ('70000000-0000-4000-8000-000000000006',
+            '70000000-0000-4000-8000-000000000005', $1,
+            'prior-reviewer', 'Synthetic Prior', $2::uuid[], 1, $3,
+            '2026-12-03T12:00:00Z')`,
+          [
+            fixture.priorSeries,
+            [fixture.priorImage],
+            imageSetRevision([fixture.priorImage]),
+          ]
+        );
+      });
+      [upgradeHistoryBefore] = await db.query<typeof upgradeHistoryBefore>(
+        `SELECT id, "imageIds", "completedAt"
+         FROM project_series_review_completions
+         WHERE id = '70000000-0000-4000-8000-000000000006'`,
+        { type: QueryTypes.SELECT }
+      );
       await migrateUp(db);
       const [migration] = await db.query<{ count: number }>(
         `SELECT count(*)::int AS count FROM migrations_meta
-         WHERE name = '202612040100-project-snapshot-attribution'`,
+         WHERE name = '202612110000-project-completion-order'`,
         { type: QueryTypes.SELECT }
       );
       expect(migration.count).toBe(1);
     });
     afterAll(async () => {
       if (db) await db.close();
+      if (admin && /^issue99_backfill_[0-9a-f]{16}$/.test(scratch ?? '')) {
+        await admin.query(`DROP SCHEMA "${scratch}" CASCADE`);
+        const [cleanup] = await admin.query<{ exists: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM pg_namespace
+           WHERE nspname = :schema) AS "exists"`,
+          { replacements: { schema: scratch }, type: QueryTypes.SELECT }
+        );
+        expect(cleanup.exists).toBe(false);
+      }
+      if (admin) await admin.close();
+    });
+
+    it('upgrades existing immutable completion history without rewriting it', async () => {
+      const [after] = await db.query<
+        typeof upgradeHistoryBefore & { clinicalOrder: string | null }
+      >(
+        `SELECT id, "imageIds", "completedAt", "clinicalOrder"
+         FROM project_series_review_completions
+         WHERE id = '70000000-0000-4000-8000-000000000006'`,
+        { type: QueryTypes.SELECT }
+      );
+      expect(after).toEqual({ ...upgradeHistoryBefore, clinicalOrder: null });
+    });
+
+    it('rejects a historical target completion with non-null clinicalOrder before apply', async () => {
+      const scoped: ProjectBackfillManifest = {
+        projectSlug: 'pediatric-bronchiectasis',
+        series: [
+          {
+            seriesId: fixture.priorSeries,
+            studyInstanceUid: '2.25.98701',
+            seriesInstanceUid: '2.25.98702',
+          },
+        ],
+      };
+      await expect(
+        db.transaction(async (transaction) => {
+          const run = (sql: string, bind: unknown[] = []) =>
+            db.query(sql, { bind, transaction });
+          const id = '89000000-0000-4000-8000-000000000020';
+          const imageIds = [fixture.priorImage];
+          await run(
+            `INSERT INTO series_review_completions
+             (id, "seriesId", "reviewerId", "reviewerName", "imageIds",
+              "imageCount", "imageSetHash", "completedAt")
+             VALUES ($1, $2, 'historical-reviewer', 'Synthetic Historical',
+              $3::uuid[], 1, $4, '2026-12-01T10:00:00Z')`,
+            [id, fixture.priorSeries, imageIds, imageSetRevision(imageIds)]
+          );
+          await run(
+            `UPDATE patients_images SET status = 'normal', "reviewState" = 'NORMAL',
+             "reviewStateSource" = 'FINISH_REVIEW' WHERE id = $1`,
+            [fixture.priorImage]
+          );
+          await run(
+            `INSERT INTO research_projects
+             (id, slug, name, "createdAt", "updatedAt")
+             VALUES ($1, 'pediatric-bronchiectasis',
+              'Pediatric Bronchiectasis', now(), now())`,
+            [PEDIATRIC_BRONCHIECTASIS_ID]
+          );
+          await run(
+            `INSERT INTO project_series ("projectId", "seriesId", "addedAt", provenance)
+             VALUES ($1, $2, now(), 'historical_backfill')`,
+            [PEDIATRIC_BRONCHIECTASIS_ID, fixture.priorSeries]
+          );
+          // Same historical ID and timestamp, but incorrectly given the
+          // clinical sequence default. The history row is never updated.
+          await run(
+            `INSERT INTO project_series_review_completions
+             (id, "projectId", "seriesId", "reviewerId", "reviewerName",
+              "imageIds", "imageCount", "imageSetHash", "completedAt")
+             VALUES ($1, $2, $3, 'historical-reviewer', 'Synthetic Historical',
+              $4::uuid[], 1, $5, '2026-12-01T10:00:00Z')`,
+            [
+              id,
+              PEDIATRIC_BRONCHIECTASIS_ID,
+              fixture.priorSeries,
+              imageIds,
+              imageSetRevision(imageIds),
+            ]
+          );
+          const report = await readProjectBackfillPreflight(db, scoped, {
+            transaction,
+          });
+          expect(report.mode).toBe('rejected');
+          expect(
+            report.exceptions.historical_completion_clinical_order_nonnull
+          ).toBe(1);
+          expect(report.target.series_completions).not.toEqual(
+            report.source.series_completions
+          );
+          let rejected: unknown;
+          try {
+            await applyProjectBackfill(db, scoped, { transaction });
+          } catch (error) {
+            rejected = error;
+          }
+          expect(rejected).toBeInstanceOf(ProjectBackfillPreconditionError);
+          expect(
+            (rejected as ProjectBackfillPreconditionError).report.exceptions
+              .historical_completion_clinical_order_nonnull
+          ).toBe(1);
+          throw new Error('synthetic incorrect order rollback');
+        })
+      ).rejects.toThrow('synthetic incorrect order rollback');
+      const [target] = await db.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM project_series_review_completions
+         WHERE "projectId" = $1`,
+        { bind: [PEDIATRIC_BRONCHIECTASIS_ID], type: QueryTypes.SELECT }
+      );
+      expect(target.count).toBe(0);
     });
 
     it('rejects inconsistent legacy state and rolls the whole attempt back', async () => {
@@ -611,6 +813,17 @@ describeWithDatabase(
             [fixture.series, imageIds, imageSetRevision(imageIds)],
             transaction
           );
+          const olderImageIds = [fixture.image4];
+          await run(
+            `INSERT INTO series_review_completions
+           (id, "seriesId", "reviewerId", "reviewerName", "imageIds",
+            "imageCount", "imageSetHash", "completedAt")
+         VALUES ('88000000-0000-4000-8000-000000000024', $1,
+           'reviewer-b', 'Synthetic B', $2::uuid[], 1, $3,
+           '2026-12-01T10:00:00Z')`,
+            [fixture.series, olderImageIds, imageSetRevision(olderImageIds)],
+            transaction
+          );
           await run(
             `INSERT INTO patient_image_review_completions
            (id, "patientImageId", "runId", "scopeSeriesId",
@@ -717,7 +930,7 @@ describeWithDatabase(
           ).toBe(true);
           expect(before.source.votes.count).toBe(1);
           expect(before.source.vote_events.count).toBe(2);
-          expect(before.source.series_completions.count).toBe(1);
+          expect(before.source.series_completions.count).toBe(2);
           expect(before.source.image_completions.count).toBe(1);
           expect(before.source.resolutions.count).toBe(1);
           expect(before.snapshots).toEqual({
@@ -749,6 +962,33 @@ describeWithDatabase(
           });
           expect(rerun.inserted).toBe(false);
           expect(rerun.before.mode).toBe('already_applied');
+          const historical = await db.query<{
+            id: string;
+            completedAt: Date;
+            clinicalOrder: string | null;
+          }>(
+            `SELECT id, "completedAt", "clinicalOrder"
+             FROM project_series_review_completions
+             WHERE "projectId" = $1
+             ORDER BY "clinicalOrder" DESC NULLS LAST,
+                      "completedAt" DESC, id DESC`,
+            {
+              bind: [PEDIATRIC_BRONCHIECTASIS_ID],
+              type: QueryTypes.SELECT,
+              transaction,
+            }
+          );
+          expect(historical.map(({ id }) => id)).toEqual([
+            '88000000-0000-4000-8000-000000000014',
+            '88000000-0000-4000-8000-000000000024',
+          ]);
+          expect(historical.map(({ clinicalOrder }) => clinicalOrder)).toEqual([
+            null,
+            null,
+          ]);
+          expect(
+            historical.map(({ completedAt }) => completedAt.toISOString())
+          ).toEqual(['2026-12-01T11:00:00.000Z', '2026-12-01T10:00:00.000Z']);
           const [attributed] = await db.query<{ count: number }>(
             `SELECT count(*)::int AS count FROM legacy_dataset_snapshot_attributions
        WHERE disposition = 'ATTRIBUTED' AND "projectId" = $1`,
@@ -789,11 +1029,17 @@ describeWithDatabase(
     it('commits a top-level serializable backfill and reruns across independent connections', async () => {
       // The scratch schema is newly created inside the approved disposable DB.
       // Its cleanup never resets or changes the pre-existing public schema.
-      const schema = `issue98_tx_${process.pid}_${Date.now()}`;
+      const schema = `issue99_backfill_tx_${randomBytes(8).toString('hex')}`;
       const projectPatient = '98000000-0000-4000-8000-000000000001';
       const projectStudy = '98000000-0000-4000-8000-000000000002';
       const projectSeries = '98000000-0000-4000-8000-000000000003';
       const projectImage = '98000000-0000-4000-8000-000000000004';
+      const olderCompletion = '98000000-0000-4000-8000-000000000005';
+      const latestHistorical = '98000000-0000-4000-8000-000000000006';
+      const newClinical = '98000000-0000-4000-8000-000000000007';
+      const freeze = '98000000-0000-4000-8000-000000000008';
+      const snapshot = '98000000-0000-4000-8000-000000000009';
+      const exclusion = '98000000-0000-4000-8000-000000000010';
       const scoped: ProjectBackfillManifest = {
         projectSlug: 'pediatric-bronchiectasis',
         series: [
@@ -808,14 +1054,10 @@ describeWithDatabase(
       let first: Sequelize | undefined;
       let second: Sequelize | undefined;
       try {
-        await db.query(`CREATE SCHEMA "${schema}"`);
+        await admin.query(`CREATE SCHEMA "${schema}"`);
         created = true;
-        const options = {
-          logging: false,
-          dialectOptions: { options: `-c search_path=${schema}` },
-        };
-        first = new Sequelize(databaseUrl as string, options);
-        second = new Sequelize(databaseUrl as string, options);
+        first = connectScratch(schema);
+        second = connectScratch(schema);
         const [identity] = await first.query<{ name: string }>(
           'SELECT current_schema() AS name',
           { type: QueryTypes.SELECT }
@@ -863,6 +1105,81 @@ describeWithDatabase(
            VALUES ($1, 'synthetic-top-level-image', $2, now(), now())`,
           { bind: [projectImage, projectSeries] }
         );
+        const imageIds = [projectImage];
+        for (const [id, completedAt] of [
+          [olderCompletion, '2026-12-01T10:00:00Z'],
+          [latestHistorical, '2026-12-02T10:00:00Z'],
+        ])
+          await first.query(
+            `INSERT INTO series_review_completions
+             (id, "seriesId", "reviewerId", "reviewerName", "imageIds",
+              "imageCount", "imageSetHash", "completedAt")
+             VALUES ($1, $2, 'synthetic-reviewer', 'Synthetic Reviewer',
+              $3::uuid[], 1, $4, $5)`,
+            {
+              bind: [
+                id,
+                projectSeries,
+                imageIds,
+                imageSetRevision(imageIds),
+                completedAt,
+              ],
+            }
+          );
+        await first.query(
+          `UPDATE patients_images SET status = 'normal', "reviewState" = 'NORMAL',
+           "reviewStateSource" = 'FINISH_REVIEW' WHERE id = $1`,
+          { bind: [projectImage] }
+        );
+        await first.query(
+          `INSERT INTO review_freezes
+           (id, scope, reason, "frozenById", "frozenByName", "frozenAt")
+           VALUES ($1, 'global', 'synthetic', 'tester', 'Tester', now())`,
+          { bind: [freeze] }
+        );
+        await first.query(
+          `INSERT INTO dataset_snapshots
+           (id, name, status, "datasetSchemaVersion", configuration,
+            "splitSeed", "createdById", "createdByName", "createdAt", "updatedAt")
+           VALUES ($1, 'Synthetic Snapshot', 'DRAFT', 1, '{}'::jsonb,
+            'synthetic', 'tester', 'Tester', now(), now())`,
+          { bind: [snapshot] }
+        );
+        await first.query(
+          `INSERT INTO dataset_snapshot_exclusions
+           (id, "snapshotId", "patientImageId", "seriesId",
+            "patientGroupKey", reason, "createdAt")
+           VALUES ($1, $2, $3, $4, $5, 'NOT_REVIEWED', now())`,
+          {
+            bind: [
+              exclusion,
+              snapshot,
+              projectImage,
+              projectSeries,
+              projectPatient,
+            ],
+          }
+        );
+        await first.query(
+          `UPDATE dataset_snapshots SET status = 'FINALIZED',
+           "finalizedAt" = now(), "finalizedById" = 'tester',
+           "finalizedByName" = 'Tester', "reviewFreezeId" = $2,
+           "fileVerification" = 'SHA256_REHASHED', "totalPatients" = 0,
+           "totalImages" = 0, "normalImages" = 0, "abnormalImages" = 0,
+           "excludedImages" = 1,
+           "exclusionSummary" = '{"NOT_REVIEWED":1}'::jsonb WHERE id = $1`,
+          { bind: [snapshot, freeze] }
+        );
+        const snapshotConnection = first;
+        const snapshotArtifacts = () =>
+          snapshotConnection.query<{ snapshot: string; exclusion: string }>(
+            `SELECT to_jsonb(s)::text AS snapshot, to_jsonb(e)::text AS exclusion
+             FROM dataset_snapshots s
+             JOIN dataset_snapshot_exclusions e ON e."snapshotId" = s.id
+             WHERE s.id = $1`,
+            { bind: [snapshot], type: QueryTypes.SELECT }
+          );
+        const artifactsBefore = await snapshotArtifacts();
         expect((await readProjectBackfillPreflight(first, scoped)).mode).toBe(
           'ready'
         );
@@ -907,6 +1224,90 @@ describeWithDatabase(
         const repeated = await applyProjectBackfill(second, scoped);
         expect(repeated.inserted).toBe(false);
         expect(repeated.before.mode).toBe('already_applied');
+        const historicalRows = await first.query<{
+          id: string;
+          completedAt: Date;
+          clinicalOrder: string | null;
+        }>(
+          `SELECT id, "completedAt", "clinicalOrder"
+           FROM project_series_review_completions WHERE "projectId" = $1
+           ORDER BY "clinicalOrder" DESC NULLS LAST,
+                    "completedAt" DESC, id DESC`,
+          { bind: [PEDIATRIC_BRONCHIECTASIS_ID], type: QueryTypes.SELECT }
+        );
+        expect(historicalRows.map(({ id }) => id)).toEqual([
+          latestHistorical,
+          olderCompletion,
+        ]);
+        expect(
+          historicalRows.map(({ clinicalOrder }) => clinicalOrder)
+        ).toEqual([null, null]);
+        expect(
+          historicalRows.map(({ completedAt }) => completedAt.toISOString())
+        ).toEqual(['2026-12-02T10:00:00.000Z', '2026-12-01T10:00:00.000Z']);
+        expect(await snapshotArtifacts()).toEqual(artifactsBefore);
+        await first.query(
+          `INSERT INTO project_series_review_completions
+           (id, "projectId", "seriesId", "reviewerId", "reviewerName",
+            "imageIds", "imageCount", "imageSetHash", "completedAt")
+           VALUES ($1, $2, $3, 'synthetic-reviewer', 'Synthetic Reviewer',
+            $4::uuid[], 1, $5, '2025-01-01T10:00:00Z')`,
+          {
+            bind: [
+              newClinical,
+              PEDIATRIC_BRONCHIECTASIS_ID,
+              projectSeries,
+              imageIds,
+              imageSetRevision(imageIds),
+            ],
+          }
+        );
+        const [authoritative] = await second.query<{
+          id: string;
+          clinicalOrder: string | null;
+        }>(
+          `SELECT id, "clinicalOrder" FROM project_series_review_completions
+           WHERE "projectId" = $1 AND "seriesId" = $2
+           ORDER BY "clinicalOrder" DESC NULLS LAST,
+                    "completedAt" DESC, id DESC LIMIT 1`,
+          {
+            bind: [PEDIATRIC_BRONCHIECTASIS_ID, projectSeries],
+            type: QueryTypes.SELECT,
+          }
+        );
+        expect(authoritative.id).toBe(newClinical);
+        expect(authoritative.clinicalOrder).not.toBeNull();
+        const rejected = await readProjectBackfillPreflight(second, scoped);
+        expect(rejected.mode).toBe('rejected');
+        expect(
+          rejected.exceptions.historical_completion_clinical_order_nonnull
+        ).toBe(1);
+        let failedAfterClinical: unknown;
+        try {
+          await applyProjectBackfill(second, scoped);
+        } catch (error) {
+          failedAfterClinical = error;
+        }
+        expect(failedAfterClinical).toBeInstanceOf(
+          ProjectBackfillPreconditionError
+        );
+        expect(await snapshotArtifacts()).toEqual(artifactsBefore);
+        const stillHistorical = await first.query<{
+          id: string;
+          completedAt: Date;
+          clinicalOrder: string | null;
+        }>(
+          `SELECT id, "completedAt", "clinicalOrder"
+           FROM project_series_review_completions
+           WHERE id IN ($1, $2) ORDER BY id`,
+          {
+            bind: [olderCompletion, latestHistorical],
+            type: QueryTypes.SELECT,
+          }
+        );
+        expect(stillHistorical).toEqual(
+          [...historicalRows].sort((a, b) => a.id.localeCompare(b.id))
+        );
         const [memberships] = await first.query<{ count: number }>(
           `SELECT count(*)::int AS count FROM project_series
            WHERE "projectId" = $1 AND "seriesId" = $2`,
@@ -919,7 +1320,15 @@ describeWithDatabase(
       } finally {
         if (first) await first.close();
         if (second) await second.close();
-        if (created) await db.query(`DROP SCHEMA "${schema}" CASCADE`);
+        if (created && /^issue99_backfill_tx_[0-9a-f]{16}$/.test(schema)) {
+          await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
+          const [cleanup] = await admin.query<{ exists: boolean }>(
+            `SELECT EXISTS (SELECT 1 FROM pg_namespace
+             WHERE nspname = :schema) AS "exists"`,
+            { replacements: { schema }, type: QueryTypes.SELECT }
+          );
+          expect(cleanup.exists).toBe(false);
+        }
       }
     });
   }

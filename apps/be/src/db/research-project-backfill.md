@@ -94,24 +94,27 @@ because it records historical provenance.
 Migration `202612110000-project-completion-order` is required before this
 backfill command runs. Historical Series completions are copied with
 `clinicalOrder = NULL`, retaining their original `completedAt` and ID
-ordering. No source or immutable project completion is rewritten.
+ordering. Preflight and apply reconciliation include `clinicalOrder` in the
+completion fingerprint and reject a non-null historical target value,
+including on a repeated apply. No source or immutable project completion is
+rewritten.
 
 ## Local synthetic rehearsal
 
 The PostgreSQL test is opt-in. Use only the previously approved Windows
 PostgreSQL 17.4 `childbex_98_disposable_schema` database. Set
-`TEST_PROJECT_BACKFILL_DISPOSABLE_URL` to its URL using the existing local
-credentials and WSL gateway; set `CHILDBEX_98_BACKFILL_DISPOSABLE=1`. Do not
-print the URL. The test guard verifies the exact database name, current WSL
-gateway, server address and port, and a fixed synthetic patient-ID allowlist
-before running migrations. The test must not reset that database. Historical
-fixture tests use transactions that roll back. The committed path creates a
-new scratch schema inside that same disposable database, migrates and commits
-synthetic records there, checks idempotency through a second connection, and
-removes only the scratch schema. Run:
+`CHILDBEX_98_BACKFILL_DISPOSABLE=1`; the harness uses the existing local
+`.env.local` connection settings without printing credentials. Its guard
+verifies the exact database name, current WSL gateway, server address and
+port. Every test run creates a random scratch schema in the approved database
+and verifies its search path before applying migrations. It never migrates or
+resets `public` or any pre-existing schema. Historical fixture tests use
+transactions that roll back. The committed path uses a second new scratch
+schema, checks idempotency through an independent connection, and drops only
+the schemas created by this run. Run:
 
 ```sh
-npx nx test be --runInBand \
+CHILDBEX_98_BACKFILL_DISPOSABLE=1 npx nx test be --runInBand \
   --testPathPatterns=research-project.integration.spec.ts --skip-nx-cache
 ```
 

@@ -163,9 +163,11 @@ const clinicalProjections = [
       'imageCount',
       'imageSetHash',
       'completedAt',
+      'clinicalOrder',
     ],
     source: `SELECT c.id, c."seriesId", c."reviewerId", c."reviewerName",
-      c."imageIds", c."imageCount", c."imageSetHash", c."completedAt"
+      c."imageIds", c."imageCount", c."imageSetHash", c."completedAt",
+      NULL::bigint AS "clinicalOrder"
       FROM series_review_completions c
       WHERE c."seriesId" = ANY($seriesIds::uuid[])`,
   },
@@ -735,6 +737,9 @@ const inspect = async (
       WHERE i."seriesId" <> ALL($seriesIds::uuid[])`,
     unscoped_series_completions: `SELECT count(*)::int AS count FROM series_review_completions c
       WHERE c."seriesId" <> ALL($seriesIds::uuid[])`,
+    historical_completion_clinical_order_nonnull: `SELECT count(*)::int AS count
+      FROM project_series_review_completions
+      WHERE "projectId" = $projectId::uuid AND "clinicalOrder" IS NOT NULL`,
     series_completion_foreign_or_duplicate_images: `SELECT count(*)::int AS count
       FROM series_review_completions c
       WHERE c."seriesId" = ANY($seriesIds::uuid[])
@@ -1004,17 +1009,9 @@ export const applyProjectBackfill = async (
     );
     for (const projection of clinicalProjections) {
       const columns = projection.columns.map(quoted).join(', ');
-      // Historical completions keep their original completedAt/id chronology.
-      // A clinicalOrder is reserved for new application attestations.
-      const completionOrderColumn =
-        projection.target === 'project_series_review_completions'
-          ? ', "clinicalOrder"'
-          : '';
-      const completionOrderValue = completionOrderColumn ? ', NULL' : '';
       await sequelize.query(
-        `INSERT INTO ${projection.target} ("projectId", ${columns}${completionOrderColumn})
-         SELECT $projectId::uuid, src.*${completionOrderValue}
-         FROM (${projection.source}) src
+        `INSERT INTO ${projection.target} ("projectId", ${columns})
+         SELECT $projectId::uuid, src.* FROM (${projection.source}) src
          ORDER BY src.id`,
         { bind, transaction }
       );
