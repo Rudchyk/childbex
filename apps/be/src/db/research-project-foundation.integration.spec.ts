@@ -67,6 +67,7 @@ describeWithDatabase(
     let admin: Sequelize;
     let db: Sequelize;
     let scratch: string;
+    let scratchCreated = false;
 
     beforeAll(async () => {
       require('dotenv').config({ path: 'apps/be/.env.local', quiet: true });
@@ -115,6 +116,7 @@ describeWithDatabase(
       }
       scratch = `issue99_foundation_${randomBytes(8).toString('hex')}`;
       await admin.query(`CREATE SCHEMA "${scratch}"`);
+      scratchCreated = true;
       db = new Sequelize(database, process.env.DB_USER, process.env.DB_PASS, {
         host: gateway,
         dialect: 'postgres',
@@ -192,7 +194,11 @@ describeWithDatabase(
 
     afterAll(async () => {
       if (db) await db.close();
-      if (admin && /^issue99_foundation_[0-9a-f]{16}$/.test(scratch ?? '')) {
+      if (
+        admin &&
+        scratchCreated &&
+        /^issue99_foundation_[0-9a-f]{16}$/.test(scratch ?? '')
+      ) {
         await admin.query(`DROP SCHEMA "${scratch}" CASCADE`);
         const [cleanup] = await admin.query<{ exists: boolean }>(
           `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = :schema) AS "exists"`,

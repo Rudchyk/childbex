@@ -143,7 +143,10 @@ before the mode gate. Retired authenticated operations return HTTP 410 with
 `{code:"API_MODE_RETIRED",message:"This API route is unavailable in the current clinical mode."}`
 and `Cache-Control: private, no-store`; unauthenticated requests retain 401.
 There is no redirect or implicit project selection. Unknown `/api/v1` routes
-remain 404 and cannot fall through to the SPA.
+remain 404 and cannot fall through to the SPA, even with the production route
+registration order, HEAD, trailing slashes or case variants. GUI static files
+under an API-shaped path cannot answer clinical API requests. Raw `/uploads`
+requests remain 404.
 
 | Registered route family                                                                                                 | LEGACY                  | PROJECT_SCOPED                     |
 | ----------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------- |
@@ -167,13 +170,22 @@ API exists.
 Patient trash and permanent deletion remain callable only in LEGACY mode,
 but a database trigger rejects either operation when **any** physical Series
 of that patient belongs to a project, including an archived project. The
-same guard applies to direct SQL. A membership-insert trigger locks the
-physical patient row and requires it to be active, serializing the insert
-against patient trash/delete. Rejection is HTTP 409
-`PATIENT_IN_RESEARCH_PROJECT` on the legacy API. Existing global freeze and
-finalized snapshot restrictions still apply. Rejected operations remove no
-physical files. Future #101/#102 membership writers must follow the same
-physical Patient → Study → Series lock order.
+same guard applies to direct SQL. The additive archive-race migration makes
+membership insertion write new MVCC versions of its active Patient, Study and
+Series rows, in that lock order, without changing their stored values. A row
+lock alone is insufficient when a competing REPEATABLE READ transaction has
+already established its snapshot. A conflicting patient trash or deletion
+now waits and rejects the membership, or receives a serialization failure;
+both transactions cannot commit an archived patient with membership. The
+same guarantee holds at READ COMMITTED, REPEATABLE READ and SERIALIZABLE.
+Study-to-Patient and Series-to-Study reassignment is prohibited once a Series
+belongs to any project; ordinary metadata updates remain allowed. Concurrent
+reassignment and membership insertion obey the same invariant. The legacy
+API maps a rejected patient operation to HTTP 409
+`PATIENT_IN_RESEARCH_PROJECT`. Existing global freeze and finalized snapshot
+restrictions still apply. Rejected operations remove no physical files.
+Future #101/#102 membership writers must follow the same physical Patient →
+Study → Series lock order and treat serialization failures as aborted writes.
 
 ### Controlled release and rollback
 

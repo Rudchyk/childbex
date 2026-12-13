@@ -30,6 +30,13 @@ export const setupRoutes = (app: Express) => {
     res.status(404).json({ message: 'Not found.' });
   });
   router.use(
+    apiRoute,
+    express.static(path.join(__dirname, 'html', 'oauth2-redirect'))
+  );
+  // Keep every remaining API request out of the GUI static and SPA handlers.
+  // The authenticated API router is registered after this router.
+  router.use(apiRoute, (_req, _res, next) => next('router'));
+  router.use(
     express.static(clientDir, {
       index: false,
     })
@@ -37,10 +44,6 @@ export const setupRoutes = (app: Express) => {
   router.use(
     serverRoutes.assets,
     express.static(path.join(__dirname, 'assets'))
-  );
-  router.use(
-    apiRoute,
-    express.static(path.join(__dirname, 'html', 'oauth2-redirect'))
   );
   router.get('*', (req, res, next) => {
     if (

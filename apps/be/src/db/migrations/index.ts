@@ -16,6 +16,7 @@ import { projectCompletionReferencesMigration } from './202612040000-project-com
 import { projectSnapshotAttributionMigration } from './202612040100-project-snapshot-attribution';
 import { projectCompletionOrderMigration } from './202612110000-project-completion-order';
 import { projectPatientProtectionMigration } from './202612110100-project-patient-protection';
+import { projectArchiveRaceHardeningMigration } from './202612130000-project-archive-race-hardening';
 import type { Migration } from './types';
 
 export type { Migration, MigrationContext } from './types';
@@ -44,4 +45,5 @@ export const migrations: Migration[] = [
   projectSnapshotAttributionMigration,
   projectCompletionOrderMigration,
   projectPatientProtectionMigration,
+  projectArchiveRaceHardeningMigration,
 ];

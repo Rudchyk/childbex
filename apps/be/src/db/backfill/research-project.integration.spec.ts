@@ -76,6 +76,7 @@ describeWithDatabase(
     let admin: Sequelize;
     let db: Sequelize;
     let scratch: string;
+    let scratchCreated = false;
     let gateway: string;
     const connectScratch = (schema: string) =>
       new Sequelize(
@@ -134,6 +135,7 @@ describeWithDatabase(
         throw new Error('Approved disposable database identity check failed.');
       scratch = `issue99_backfill_${randomBytes(8).toString('hex')}`;
       await admin.query(`CREATE SCHEMA "${scratch}"`);
+      scratchCreated = true;
       db = connectScratch(scratch);
       const [schema] = await db.query<{ name: string }>(
         'SELECT current_schema() AS name',
@@ -216,7 +218,11 @@ describeWithDatabase(
     });
     afterAll(async () => {
       if (db) await db.close();
-      if (admin && /^issue99_backfill_[0-9a-f]{16}$/.test(scratch ?? '')) {
+      if (
+        admin &&
+        scratchCreated &&
+        /^issue99_backfill_[0-9a-f]{16}$/.test(scratch ?? '')
+      ) {
         await admin.query(`DROP SCHEMA "${scratch}" CASCADE`);
         const [cleanup] = await admin.query<{ exists: boolean }>(
           `SELECT EXISTS (SELECT 1 FROM pg_namespace

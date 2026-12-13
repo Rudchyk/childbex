@@ -1,9 +1,13 @@
 import express from 'express';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { router } from './apiRouter';
 import { setupAPIRoutes } from './api';
 import { apiRouteScope, readApiMode, type ApiMode } from './api-mode';
+import { setupRoutes } from '../../routes/routes';
 
 jest.mock('../../services/logger.service', () => ({
   logger: {
@@ -28,8 +32,9 @@ const protect =
     next();
   };
 
-const start = async (mode: ApiMode) => {
+const start = async (mode: ApiMode, productionRoutes = false) => {
   const app = express();
+  if (productionRoutes) setupRoutes(app);
   setupAPIRoutes(app, { protect } as never, mode);
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
@@ -144,6 +149,65 @@ describe('clinical API mode', () => {
         );
       } finally {
         await stop(server);
+      }
+    }
+  );
+
+  it.each(['LEGACY', 'PROJECT_SCOPED'] as const)(
+    '%s isolates API paths with production route order and keeps the Viewer public',
+    async (mode) => {
+      const gui = await mkdtemp(path.join(os.tmpdir(), 'childbex-mode-gui-'));
+      const previousGuiDir = process.env.GUI_DIR;
+      const fakeClinicalFile = path.join(gui, 'api', 'v1', 'patients');
+      await mkdir(path.dirname(fakeClinicalFile), { recursive: true });
+      await writeFile(fakeClinicalFile, 'synthetic static clinical marker');
+      await writeFile(
+        path.join(gui, 'index.html'),
+        '<html>synthetic viewer</html>'
+      );
+      process.env.GUI_DIR = path.relative(
+        path.dirname(require.resolve('../../routes/routes')),
+        gui
+      );
+      let server: Server | undefined;
+      try {
+        const started = await start(mode, true);
+        server = started.server;
+        const { origin } = started;
+        const retired = mode === 'PROJECT_SCOPED' ? '/patients' : '/projects';
+        for (const suffix of ['', '/'])
+          for (const method of ['GET', 'HEAD']) {
+            const response = await fetch(
+              `${origin}/api/v1${retired}${suffix}`,
+              {
+                method,
+                headers: authenticated,
+              }
+            );
+            expect(response.status).toBe(410);
+            expect(await response.text()).not.toContain('synthetic');
+          }
+        const caseVariant = await fetch(
+          `${origin}/API/V1${retired.toUpperCase()}`,
+          { headers: authenticated }
+        );
+        expect(caseVariant.status).toBe(410);
+        const unknown = await fetch(`${origin}/api/v1/unknown-clinical-route`);
+        expect(unknown.status).toBe(404);
+        expect(await unknown.text()).not.toContain('synthetic viewer');
+        for (const url of ['/uploads/image.dcm', '/UPLOADS/image.dcm']) {
+          const blocked = await fetch(`${origin}${url}`);
+          expect(blocked.status).toBe(404);
+          expect(await blocked.text()).not.toContain('synthetic viewer');
+        }
+        const viewer = await fetch(`${origin}/dwv/synthetic`);
+        expect(viewer.status).toBe(200);
+        expect(await viewer.text()).toContain('synthetic viewer');
+      } finally {
+        if (server) await stop(server);
+        if (previousGuiDir === undefined) delete process.env.GUI_DIR;
+        else process.env.GUI_DIR = previousGuiDir;
+        await rm(gui, { recursive: true, force: true });
       }
     }
   );

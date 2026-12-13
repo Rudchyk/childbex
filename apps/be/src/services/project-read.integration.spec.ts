@@ -50,6 +50,7 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
   let admin: Sequelize;
   let db: Sequelize;
   let scratch: string;
+  let scratchCreated = false;
   let root: string;
   let server: Server;
   let origin: string;
@@ -93,6 +94,7 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
     }
     scratch = `issue99_${randomBytes(8).toString('hex')}`;
     await admin.query(`CREATE SCHEMA "${scratch}"`);
+    scratchCreated = true;
     root = await mkdtemp(path.join(os.tmpdir(), 'childbex-99-'));
     process.env.UPLOAD_ROOT = root;
     process.env.DB_NAME = database;
@@ -324,7 +326,7 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
   afterAll(async () => {
     if (server) await new Promise((resolve) => server.close(resolve));
     await db?.close();
-    if (admin && scratch && /^issue99_[0-9a-f]{16}$/.test(scratch)) {
+    if (admin && scratchCreated && /^issue99_[0-9a-f]{16}$/.test(scratch)) {
       await admin.query(`DROP SCHEMA "${scratch}" CASCADE`);
       const [cleanup] = await admin.query<{ exists: boolean }>(
         `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = :schema) AS "exists"`,
