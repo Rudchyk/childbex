@@ -12,6 +12,7 @@ import { setupSecurity } from './security.service';
 import { setupAPIRoutes } from '../api/v1/api';
 import { router } from '../api/v1/apiRouter';
 import { Patient } from '../db/models/Patient.model';
+import { ResearchProject } from '../db/models/ResearchProject.model';
 
 jest.mock('./logger.service', () => ({
   logger: {
@@ -186,5 +187,60 @@ describe('API authentication (bearer-only)', () => {
     });
     expect(response.status).toBe(200);
     findAll.mockRestore();
+  });
+
+  it('uses the same dashboard:admin guard for project management', async () => {
+    const projectApp = express();
+    projectApp.use(express.json());
+    const projectSecurity = setupSecurity(projectApp, {
+      'auth-server-url': AUTH_SERVER,
+      realm: REALM,
+      resource: CLIENT,
+      'realm-public-key': publicKey
+        .export({ type: 'spki', format: 'der' })
+        .toString('base64'),
+    });
+    setupAPIRoutes(projectApp, projectSecurity.keycloak, 'PROJECT_SCOPED');
+    const projectServer = projectApp.listen(0);
+    await new Promise((resolve) => projectServer.once('listening', resolve));
+    const projectUrl = `http://127.0.0.1:${
+      (projectServer.address() as AddressInfo).port
+    }`;
+    const findAll = jest
+      .spyOn(ResearchProject, 'findAll')
+      .mockResolvedValue([] as never);
+    try {
+      for (const claims of [
+        { realm_access: { roles: ['admin'] } },
+        { resource_access: { unrelated: { roles: ['admin'] } } },
+        { realm_access: { roles: ['doctor', 'admin'] } },
+      ]) {
+        const response = await fetch(
+          `${projectUrl}${apiRoute}/projects/archived`,
+          {
+            headers: { authorization: `Bearer ${signToken(claims)}` },
+          }
+        );
+        expect(response.status).toBe(403);
+      }
+      const response = await fetch(
+        `${projectUrl}${apiRoute}/projects/archived`,
+        {
+          headers: {
+            authorization: `Bearer ${signToken({
+              resource_access: { [CLIENT]: { roles: ['admin'] } },
+            })}`,
+          },
+        }
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual([]);
+      expect(findAll).toHaveBeenCalled();
+    } finally {
+      findAll.mockRestore();
+      await new Promise<void>((resolve) =>
+        projectServer.close(() => resolve())
+      );
+    }
   });
 });
