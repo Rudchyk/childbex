@@ -195,8 +195,10 @@ Study → Series lock order and treat serialization failures as aborted writes.
    SOP cleanup, and dataset snapshot finalization can alter archive or clinical
    evidence. Run them only under separately reviewed maintenance plans.
 2. Take a consistent database **and** physical DICOM/archive backup; prove a
-   restore before migration. Apply additive migrations, including the patient
-   protection trigger.
+   restore before migration. Apply the additive #99 migrations in registry
+   order: `202612110000-project-completion-order`,
+   `202612110100-project-patient-protection`, then
+   `202612130000-project-archive-race-hardening`.
 3. Review the private historical Series manifest, run the read-only preflight,
    perform the one-time historical backfill, and reconcile source/target and
    immutable snapshot fingerprints. Reject ambiguous records rather than
