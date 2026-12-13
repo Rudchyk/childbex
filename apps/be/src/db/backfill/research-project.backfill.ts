@@ -19,8 +19,7 @@ import {
   diffReviewCaches,
 } from '../../services/review-state';
 
-export const PROJECT_BACKFILL_SCHEMA =
-  '202612040100-project-snapshot-attribution';
+export const PROJECT_BACKFILL_SCHEMA = '202612110000-project-completion-order';
 export const PEDIATRIC_BRONCHIECTASIS_ID =
   'b5fe265d-f5c2-5f20-b59d-46ec9cb325fd';
 export const PEDIATRIC_BRONCHIECTASIS_SLUG = 'pediatric-bronchiectasis';
@@ -164,9 +163,11 @@ const clinicalProjections = [
       'imageCount',
       'imageSetHash',
       'completedAt',
+      'clinicalOrder',
     ],
     source: `SELECT c.id, c."seriesId", c."reviewerId", c."reviewerName",
-      c."imageIds", c."imageCount", c."imageSetHash", c."completedAt"
+      c."imageIds", c."imageCount", c."imageSetHash", c."completedAt",
+      NULL::bigint AS "clinicalOrder"
       FROM series_review_completions c
       WHERE c."seriesId" = ANY($seriesIds::uuid[])`,
   },
@@ -736,6 +737,9 @@ const inspect = async (
       WHERE i."seriesId" <> ALL($seriesIds::uuid[])`,
     unscoped_series_completions: `SELECT count(*)::int AS count FROM series_review_completions c
       WHERE c."seriesId" <> ALL($seriesIds::uuid[])`,
+    historical_completion_clinical_order_nonnull: `SELECT count(*)::int AS count
+      FROM project_series_review_completions
+      WHERE "projectId" = $projectId::uuid AND "clinicalOrder" IS NOT NULL`,
     series_completion_foreign_or_duplicate_images: `SELECT count(*)::int AS count
       FROM series_review_completions c
       WHERE c."seriesId" = ANY($seriesIds::uuid[])

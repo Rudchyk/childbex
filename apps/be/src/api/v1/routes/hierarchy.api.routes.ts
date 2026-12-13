@@ -1,4 +1,6 @@
 import { Response } from 'fets';
+// Register the separate project read API alongside hierarchy routes.
+import './projects.api.routes';
 import { router } from '../apiRouter';
 import { apiRoutes } from '@libs/constants';
 import {
