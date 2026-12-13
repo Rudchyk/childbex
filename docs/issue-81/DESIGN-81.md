@@ -17,6 +17,23 @@ Baseline: `main` at `42804ce`. It contains dwv 0.35.1, #80 (measurement policy,
 load accounting), #82 (keyboard isolation), #83 and #98 (Research Project schema).
 #99 (project-scoped backend) and #100 (project-aware Viewer) are not merged. They are prerequisites of 81.2 and 81.3b (DECISIONS §1).
 
+## As implemented in Phase 81.2 (backend), after the #99 merge
+
+#99 was merged into `main` (`345d101`) and the backend was implemented in
+Phases 81.2a/81.2b (REPORT-81.2a.md, REPORT-81.2b.md). The owner approved
+these adjustments on 2026-12-13 (DECISIONS-81.md, "Owner adjustments after
+the #99 merge"). **Where they differ from the sections below, they apply**; the
+sections keep the 2026-12-11 design as the historical record, with inline notes.
+
+- **Tables:** `project_image_annotations`, `project_image_annotation_mutations` (the `project_` convention; §5.1's `patient_image_*` names are historical). Migration `202612140000-project-image-annotations`.
+- **Routes:** `GET …/projects/:projectId/patients/:patientId/series/:seriesId/annotations`; `PUT`/`DELETE …/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/annotations/:annotationId` (writes carry `studyId`, as #99's).
+- **Authorization and scope:** `requireProjectClinicalReviewer` (OD-2, OD-17), `withProjectRead` + `projectSeriesChain` for reads, `withProjectMutation` (exported from `project-review.service.ts`, otherwise unchanged) for writes: freeze guard → project SHARE (ACTIVE) → patient SHARE → Study SHARE → Series FOR UPDATE → membership, then the annotation row FOR UPDATE and the image FOR SHARE.
+- **Archived project (OD-4 adjusted):** uniform `404` for reads, writes and replays; rows and history kept; restoring the project makes them accessible again.
+- **Freeze and snapshot lock (OD-5/OD-6 adjusted):** the shared #99 guard: `409 REVIEW_FROZEN` during a maintenance freeze, `409 REVIEW_LOCKED` while a snapshot capture holds the exclusive lock. Both are not-committed and retryable. A committed request is replayed **before** the guard by a read-only lookup that runs after the current role and scope checks, so a replay never writes and is answered during a freeze or lock.
+- **Image hash:** returned only in the caller's own annotation views; images without a stored `fileSha256` are not annotatable (`422 IMAGE_NOT_ANNOTATABLE`).
+- **I10 in PostgreSQL (new in 81.2b):** a trigger also enforces I10 for direct SQL. A create, and every revision step that leaves the row live (update, restore), requires the image row in the same Series to have `fileSha256 = imageSha256` (image row FOR SHARE, constraint name `pia_image_version`). Tombstones and purges are exempt.
+- **Rollback (§13 adjusted):** `down` is allowed only while both tables are empty; it locks both tables ACCESS EXCLUSIVE, checks, and drops only its own objects by name (no CASCADE), in one transaction; otherwise it refuses and nothing changes.
+
 ## 1. Scope
 
 **In scope:**
@@ -118,7 +135,7 @@ The binding is never taken from slice order or file order (C0–C4).
 
 A refused record stays on the server untouched, and the user sees a count of annotations that could not be shown (§8.4).
 
-## 5. PostgreSQL schema (approved design; no migration written)
+## 5. PostgreSQL schema (approved design; implemented in 81.2 as `project_image_annotations` / `project_image_annotation_mutations`, see "As implemented")
 
 This is additive only. It follows the #98 conventions: composite FKs, `ON DELETE RESTRICT`, append-only triggers, `SET LOCAL lock_timeout = '5s'` and no down-migration of data. Section 5.2 lists the invariants that 81.2 must enforce **in the database**, not only in the API (F5).
 
@@ -202,7 +219,7 @@ The ledger stores **no representation, note text or geometry**: only the digest 
 | I7 | `deleted` ⇔ `deletedAt`; `purged` ⇒ deleted, `purgedAt` set, representation NULL; not purged ⇒ representation present | `pia_deleted_at`, `pia_purge` CHECKs |
 | I8 | Only the purge can clear a representation, and only on a tombstone | `BEFORE UPDATE` trigger: `representation` set to NULL only when `NEW.purged AND OLD.deleted` and the transaction-local setting `childbex.annotation_purge = 'authorized'` (§10.3) |
 | I9 | A restore (`deleted` true → false) is impossible after a purge | trigger: `OLD.purged ⇒ NEW.purged AND NEW.deleted` |
-| I10 | The bound file is the image's file at write time | API transaction: `SELECT … FROM patients_images … FOR SHARE`, then compare `fileSha256` (§4). This is not a trigger, because the file legitimately changes later and the row then reads `imageChanged`. |
+| I10 | The bound file is the image's file at write time | **81.2b: also a `BEFORE INSERT OR UPDATE` trigger (`pia_image_version`) for live writes; see "As implemented".** Originally: API transaction: `SELECT … FROM patients_images … FOR SHARE`, then compare `fileSha256` (§4). This is not a trigger, because the file legitimately changes later and the row then reads `imageChanged`. |
 
 The reference model mirrors I1 (non-writable fields), I3–I7 and I9 in `checkInvariants()`, which is asserted after the lifecycle and purge regressions.
 
@@ -219,6 +236,16 @@ GET    /api/v1/projects/:projectId/patients/:patientId/series/:seriesId/annotati
 PUT    /api/v1/projects/:projectId/patients/:patientId/series/:seriesId/annotations/:annotationId
 DELETE /api/v1/projects/:projectId/patients/:patientId/series/:seriesId/annotations/:annotationId
 ```
+
+> **Adjusted 2026-12-13 (Phase 81.2b, owner decision):** the mutation routes include `studyId`, like the #99 review mutations. The read route is unchanged. As implemented:
+>
+> ```
+> GET    /api/v1/projects/:projectId/patients/:patientId/series/:seriesId/annotations
+> PUT    /api/v1/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/annotations/:annotationId
+> DELETE /api/v1/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/annotations/:annotationId
+> ```
+>
+> A wrong `studyId` for the Series is the uniform `404 NOT_FOUND` (step 3). A path id that is not a UUID at all is refused with `400` by the shared request-schema validator before step 2, which uses the same body as every other route. A UUID with upper-case letters passes that validator and is refused at step 2 with `400 INVALID_REQUEST`.
 
 **Order of checks** (each step answers before the next runs):
 1. **Authentication and role.** The caller has `doctor` or `principle` (OD-2), read from the realm and the ChildBEx client (OD-17). Otherwise `401`/`403`. The owner is the token `sub`; a client-sent author is never accepted.
@@ -271,8 +298,8 @@ DELETE …/annotations/0b7c…     Idempotency-Key: <uuid>   If-Match: "3"
 | 409 | `IMAGE_VERSION_MISMATCH` | yes | The client's bytes are not the stored file: reload the Series. |
 | 409 | `IMAGE_CHANGED` | yes | The annotation belongs to a replaced file: it can be deleted, not edited or restored. |
 | 409 | `IMAGE_BINDING_IMMUTABLE` | yes | An annotation never moves to another image. |
-| 409 | `PROJECT_ARCHIVED` / `PROJECT_FROZEN` | yes | Read-only (OD-4 / OD-7). |
-| 409 | `MAINTENANCE_FROZEN` | yes | Retryable (OD-5). |
+| 409 | `PROJECT_FROZEN` | yes | Only if the optional project dataset freeze is ever enabled (OD-7). `PROJECT_ARCHIVED` is not used: an archived project is the uniform 404 (OD-4 adjusted). |
+| 409 | `REVIEW_FROZEN`, `REVIEW_LOCKED` | yes | Retryable (OD-5/OD-6 adjusted; #99 codes; formerly `MAINTENANCE_FROZEN`). |
 | 410 | `ANNOTATION_PURGED` | yes | The tombstone's content was purged; it cannot be restored. |
 | 422 | `IMAGE_NOT_ANNOTATABLE`, `IMAGE_IDENTITY_MISMATCH`, `INVALID_ANNOTATION:<code>`, `MUTATION_ID_REUSED` | yes | Refused. |
 | 5xx, timeout, network, unparseable | — | **no** | Outcome unknown (§7.3). |
@@ -448,8 +475,8 @@ When the context menu suspends dwv shortcuts (`enableShortcuts(false)`), Delete,
 | Visibility | **Own only** (default, OD-1): list, read and write only rows where `ownerId = sub`. Any id or mutation key that is not the caller's row in this scope (another user's, the caller's own in another project or Series, or unknown) answers the identical `404 NOT_FOUND`, replay paths included (F6). |
 | Roles | `doctor`, `principle` (#84) (default, OD-2), read from the realm and the ChildBEx client only, not from other clients in the token (default, OD-17). `admin` cannot annotate by default (#97: admin does not vote). Reads need the same roles; the current file and series reads, which accept any authenticated token, are not widened. |
 | Project scope | Annotations belong to (project, Series, image) (default, OD-3). The same physical Series in two projects has two independent sets. The scope check is #99's project resolver, reused, not copied (F6). |
-| Archived project | Read-only: list works, writes are refused (default, OD-4). |
-| Global maintenance freeze (`ReviewFreeze`) | Writes are refused with `MAINTENANCE_FROZEN` (retryable). Replays still answer (default, OD-5). Annotation writes do **not** take the snapshot advisory lock, because annotations are not snapshot input (OD-6). |
+| Archived project | **Adjusted 2026-12-13: uniform 404 for reads, writes and replays; data kept; accessible again after restore (#99).** Originally: read-only: list works, writes are refused (OD-4). |
+| Global maintenance freeze (`ReviewFreeze`) | **Adjusted 2026-12-13: `REVIEW_FROZEN` (freeze) and `REVIEW_LOCKED` (snapshot capture), the shared #99 guard; replays still answer.** Originally: writes are refused with `MAINTENANCE_FROZEN` (retryable). Replays still answer (default, OD-5). Annotation writes do **not** take the snapshot advisory lock, because annotations are not snapshot input (OD-6). |
 | Project dataset freeze | Writes allowed: annotations are not dataset labels (default, OD-7). Optionally blocked with `PROJECT_FROZEN`. |
 | Patient trashed | Every annotation route returns 404, and the rows are kept. Restoring the patient makes them visible again. |
 | Patient hard delete | Already blocked for project Series by #98 RESTRICT. Annotation rows follow the future project purge procedure; there is no CASCADE (OD-8). |
@@ -500,7 +527,7 @@ The implementation phases must add a regression check that snapshot and label ou
 ## 13. Migration, rollout, rollback
 
 - **Migration:** one additive migration, two tables plus triggers, with no backfill. It must be run first on an isolated local PostgreSQL, with owner authorization. A backup must be taken before it is applied to any shared database.
-- **Rollback:** disable the GUI persistence behind a configuration flag (private viewer only), so the viewer falls back to session-only behaviour. The tables stay; there is no destructive down-migration.
+- **Rollback:** disable the GUI persistence behind a configuration flag (private viewer only), so the viewer falls back to session-only behaviour. The tables stay. **81.2b (owner-approved):** the migration has a conditional `down` that succeeds only while both tables are empty (atomic, ACCESS EXCLUSIVE, own objects only, no CASCADE); with any data it refuses and changes nothing.
 - **Deployment:** not in #81's scope.
 
 ## 14. Implementation acceptance gates (approved, Phase 81.1.2)

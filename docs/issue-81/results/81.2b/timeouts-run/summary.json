@@ -1,0 +1,43 @@
+{
+  "target": {
+    "database": "childbex_81_disposable",
+    "address": "127.0.0.1",
+    "port": 5432,
+    "version": "17.4",
+    "role": "childbex_81_tester"
+  },
+  "jestExitCode": 0,
+  "totals": {
+    "suites": 2,
+    "passedTests": 14,
+    "failedTests": 0,
+    "skippedTests": 0,
+    "runtimeErrorSuites": 0
+  },
+  "guard": {
+    "installedInSuites": 2,
+    "decisions": 0,
+    "refused": 0,
+    "databaseSuites": {}
+  },
+  "leftoverScratchSchemas": [],
+  "suites": [
+    {
+      "file": "apps/be/src/api/v1/routes/upload-sessions.api.spec.ts",
+      "status": "passed",
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "message": ""
+    },
+    {
+      "file": "apps/be/src/api/v1/routes/patients.api.spec.ts",
+      "status": "passed",
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "message": ""
+    }
+  ],
+  "problems": []
+}

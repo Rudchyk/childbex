@@ -1,4 +1,4 @@
-# Issue #81: test matrix (Phase 81.1, 81.1.1 and 81.1.2)
+# Issue #81: test matrix (Phase 81.1, 81.1.1, 81.1.2 and 81.2b)
 
 ## Legend and sources
 
@@ -97,12 +97,48 @@ named phase.
 | F7 | 81.3 | "Use saved version" validates image SHA-256, identity and geometry before applying the server state; a failing server state is not drawn | **NOT RUN** |
 | F8 | 81.3 | Unpersistable ("not saved") geometry does not silently disappear when the Series is reopened within the page lifetime | **NOT RUN** |
 | F9 | 81.3 | A discarded queue is disposed: no request after discard, and a late in-flight response cannot revive it or touch dwv | **NOT RUN** |
-| F10 | 81.2 | `kind` immutable: API refusal with no write; PostgreSQL I1 trigger and kind CHECK | **NOT RUN** (the reference model does not yet refuse at API level) |
-| PG | 81.2 | Negative SQL tests for every invariant I1–I10 (DESIGN §5.2): representation change without revision increment, revision skip/decrease, ledger consistency (owner/scope, one row per revision, created row, append-only), invalid JSON representations, identity changes, row delete, restore after purge, unauthorized purge | **NOT RUN** (needs an isolated local PostgreSQL, with owner authorization) |
+| F10 | 81.2 | `kind` immutable: API refusal with no write; PostgreSQL I1 trigger and kind CHECK | **NOT RUN** (the reference model does not yet refuse at API level) → **PASS in 81.2b** (§2c) |
+| PG | 81.2 | Negative SQL tests for every invariant I1–I10 (DESIGN §5.2): representation change without revision increment, revision skip/decrease, ledger consistency (owner/scope, one row per revision, created row, append-only), invalid JSON representations, identity changes, row delete, restore after purge, unauthorized purge | **NOT RUN** (needs an isolated local PostgreSQL, with owner authorization) → **PASS in 81.2b** (§2c) |
 
 **Draft lifetime:** R6 and the F3 regressions prove that pending drafts survive
 a **Series reload within the page lifetime**. Survival of a **full browser
 reload** is not a requirement and is not claimed: drafts are in memory only.
+
+## 2c. Phase 81.2b: backend requirements → real PostgreSQL evidence
+
+These tests ran against `childbex_81_disposable`, a local, synthetic-only PostgreSQL 17.4 database, owner-authorized on 2026-12-13. They ran only through `scripts/issue81-postgres-runner.js` (REPORT-81.2b §3), with no mocks of the database, the #99 guards or the routes.
+
+All tests are in `apps/be/src/services/annotations/annotation.integration.spec.ts`. Every negative test compares a full snapshot of the database before and after the request: annotations, ledger, images, projects, freezes and patients.
+
+Evidence: `results/81.2b/annotation-run/` (30/30 PASS).
+
+| Requirement | Test(s) | Result |
+|---|---|---|
+| Lifecycle, one ledger row per revision | lifecycle | PASS |
+| No measured values, calibration or DICOM data stored | never stores measured values… | PASS |
+| Strict validation (invalid JSON, missing keys, nulls, header syntax, case) | strict request validation; invalid representations and geometry (API 422 + DB CHECK, including > 8192 bytes) | PASS |
+| Two projects sharing one Series | two projects sharing one physical Series | PASS |
+| Two reviewers, no peer disclosure | two independent reviewers; peer and aggregate isolation | PASS |
+| Wrong hierarchy (patient, Study, Series, non-member) | wrong hierarchy | PASS |
+| Trusted / untrusted roles | roles | PASS |
+| OD-4 archive → uniform 404, data kept, restore | archived project; archived project replay | PASS |
+| F2 replay; authorization and scope before replay | idempotency and F2 replay; archived replay; two reviewers | PASS |
+| OD-5/6 freeze and snapshot lock (`REVIEW_FROZEN`, `REVIEW_LOCKED`), replay during freeze | maintenance freeze; snapshot capture lock | PASS |
+| Concurrency: identical and conflicting keys, edits, delete/restore races | concurrency; concurrent creates | PASS |
+| Stale revisions, ABA | stale revisions and ABA | PASS |
+| F1 SHA-256 mismatch, changed image | F1 image SHA-256 | PASS |
+| No stored hash refused | no authoritative stored hash | PASS |
+| Image identity / binding immutable | image identity and binding | PASS |
+| F10 kind immutable (API + DB) | F10 | PASS |
+| I1–I10 under direct SQL (I10 now DB-enforced) | PostgreSQL invariants I1–I10 | PASS |
+| Tombstone retention, unauthorized purge, no purge job | retention | PASS |
+| No annotation data in project reads / aggregates | peer and aggregate isolation | PASS |
+| LEGACY / PROJECT_SCOPED isolation | LEGACY / PROJECT_SCOPED isolation | PASS |
+| #99 patient protection | patient protection | PASS |
+| Conditional rollback: empty, refusal (live, tombstone, purged), concurrency, reapply, #99 schema kept | migration 202612140000 rollback (3 tests) | PASS |
+| Diagnosis of 81.2a failures | diagnosis (2 tests) | PASS |
+
+Still open: the acceptance gates F7–F9 (81.3) and owner manual acceptance (81.4). The legacy `TEST_DATABASE_URL` suites and the #98/#99 disposable-database suites were **NOT RUN** against PostgreSQL in 81.2b (see REPORT-81.2b §8).
 
 ## 3. Node tests (`node --test "docs/issue-81/spike/test/*.test.mjs"`)
 

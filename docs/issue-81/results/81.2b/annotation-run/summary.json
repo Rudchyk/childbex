@@ -1,0 +1,42 @@
+{
+  "target": {
+    "database": "childbex_81_disposable",
+    "address": "127.0.0.1",
+    "port": 5432,
+    "version": "17.4",
+    "role": "childbex_81_tester"
+  },
+  "jestExitCode": 0,
+  "totals": {
+    "suites": 1,
+    "passedTests": 30,
+    "failedTests": 0,
+    "skippedTests": 0,
+    "runtimeErrorSuites": 0
+  },
+  "guard": {
+    "installedInSuites": 1,
+    "decisions": 60,
+    "refused": 0,
+    "databaseSuites": {
+      "apps/be/src/services/annotations/annotation.integration.spec.ts": {
+        "connections": 30,
+        "targets": [
+          "childbex_81_tester@127.0.0.1:5432/childbex_81_disposable"
+        ]
+      }
+    }
+  },
+  "leftoverScratchSchemas": [],
+  "suites": [
+    {
+      "file": "apps/be/src/services/annotations/annotation.integration.spec.ts",
+      "status": "passed",
+      "passed": 30,
+      "failed": 0,
+      "skipped": 0,
+      "message": ""
+    }
+  ],
+  "problems": []
+}

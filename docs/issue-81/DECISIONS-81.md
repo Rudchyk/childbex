@@ -24,14 +24,37 @@ The physician wording acceptance in #80 (D5/E6 of
 `docs/issue-80/REPORT-80.3.md`) is **not** decided here. It remains a
 **mandatory clinical release gate** for anything that shows restored measurements.
 
+## Owner adjustments after the #99 merge (Phase 81.2b, 2026-12-13)
+
+Phase 81.2a found that three approved defaults conflict with the merged #99
+contract (REPORT-81.2a.md §3). The owner decided to **follow #99** and approved
+the 81.2a implementation choices. These adjustments **supersede** the rows
+marked below. The 2026-12-11 text stays in the table as the historical record.
+
+| ID | Adjusted decision (owner, 2026-12-13) | Replaces |
+|---|---|---|
+| **OD-4** | **Archived project → uniform `404`** for annotation reads and writes, exactly like every #99 clinical route (no annotation-specific bypass of the project resolver). Annotations and their mutation history are **kept** unchanged while the project is archived; **restoring** the project makes them accessible again. A committed request is not replayed while the project is archived (the replay runs after the current scope checks). | "Read-only: list and show work, writes 409 `PROJECT_ARCHIVED`" |
+| **OD-5** | The #99 freeze guard is reused as it is: during a maintenance freeze, new mutations are refused with **`409 REVIEW_FROZEN`** (not `MAINTENANCE_FROZEN`). Retryable by the future GUI; unsaved annotations stay available locally. Already committed idempotent requests are still **replayed** (after the current authorization and scope checks) without another write. | code `MAINTENANCE_FROZEN` |
+| **OD-6** | Annotation mutations take the **shared #99 freeze/snapshot advisory lock** like every clinical write: while a snapshot capture (or other exclusive maintenance) holds it, new mutations get **`409 REVIEW_LOCKED`**, retryable. No separate snapshot lock is introduced, no mutation bypasses the shared guard, and #99 protections are not weakened. Replays are answered as for OD-5. | "No: annotation writes do not take the snapshot-capture lock" |
+| OD-7 | **Unchanged:** a future project dataset freeze does not itself prohibit personal annotations. | — |
+| Routes | Mutation routes include `studyId` (`…/patients/:patientId/studies/:studyId/series/:seriesId/annotations/:annotationId`), consistent with #99 writes. The list route is `…/patients/:patientId/series/:seriesId/annotations`. | DESIGN §6 paths without `studyId` |
+| Tables | The `project_` naming convention: `project_image_annotations`, `project_image_annotation_mutations`. | `image_annotations`, `image_annotation_mutations` |
+| Hash | The image SHA-256 is exposed **only** in authorized annotation responses (the caller's own annotations, after the #99 role and scope checks). #99 read responses stay without file hashes. | — |
+| No hash | Annotation mutations are **refused** for images without an authoritative stored hash (`422 IMAGE_NOT_ANNOTATABLE`), including edits and restores of an annotation whose image later lost its hash (a delete stays possible). | — |
+| Rollback | The migration's `down` is allowed **only while both tables are empty** (no live row, tombstone, purged row or ledger row). The check and the removal happen atomically under ACCESS EXCLUSIVE locks; only the migration's own objects are dropped by name (no CASCADE); a refused rollback changes nothing. | DESIGN §13 "no down" |
+
+All other decisions (OD-1 … OD-3, OD-7 … OD-18, OD-9 = 90 days) are unchanged.
+The client contract in 81.3 must treat `REVIEW_FROZEN` and `REVIEW_LOCKED` as
+**not committed, retryable** (`NOT_COMMITTED_CODES`).
+
 | ID | Question | Approved default (owner, 2026-12-11) | Alternatives considered (not chosen) |
 |---|---|---|---|
 | OD-1 | Who sees and edits an annotation? | **Own only:** the author lists, reads and edits their own annotations. Others get 404. | (a) Read-only for colleagues in the same project. This needs a visibility column, list filters, author display (OD-11) and a #85 blind-review rule (OD-13). (b) Admin read access: same, plus an audit of reads. Both need product and privacy approval. |
 | OD-2 | Which roles may annotate? | **`doctor`, `principle`** (#84). `admin` is excluded, consistent with #97 (admin does not vote). | Include `admin`: one constant changes. This is not recommended, because admin is an administrative role. |
 | OD-3 | Are annotations scoped to a project? | **Yes:** the key is (project, Series, image). The same physical Series in two projects has independent annotations. The FK is to `project_series`, as in #98. | Global per image (no project): simpler, but it leaks one project's work into another project's context and conflicts with #97/#99 isolation. |
-| OD-4 | Archived project | **Read-only:** list and show work, writes return 409 `PROJECT_ARCHIVED`. | Hidden entirely, or still writable. |
-| OD-5 | Global maintenance freeze (`ReviewFreeze`) | **Writes are refused** (409 `MAINTENANCE_FROZEN`, shown as "saving paused", retryable). Idempotent replays are still answered. | Allow writes: annotations do not affect review data, but the freeze is used for migrations and backfills. |
-| OD-6 | Does an annotation write take the snapshot-capture advisory lock (`REVIEW_LOCKED`)? | **No.** Annotations are not snapshot input, so there is no lock contention with snapshot capture. | Yes: annotation saves would wait or fail during snapshot capture for no data reason. |
+| OD-4 | Archived project | **Superseded 2026-12-13 (81.2b, see above): uniform 404.** Originally: **Read-only:** list and show work, writes return 409 `PROJECT_ARCHIVED`. | Hidden entirely, or still writable. |
+| OD-5 | Global maintenance freeze (`ReviewFreeze`) | **Adjusted 2026-12-13 (81.2b, see above): code `REVIEW_FROZEN`.** Originally: **Writes are refused** (409 `MAINTENANCE_FROZEN`, shown as "saving paused", retryable). Idempotent replays are still answered. | Allow writes: annotations do not affect review data, but the freeze is used for migrations and backfills. |
+| OD-6 | Does an annotation write take the snapshot-capture advisory lock (`REVIEW_LOCKED`)? | **Superseded 2026-12-13 (81.2b, see above): yes, the shared #99 lock (`REVIEW_LOCKED`).** Originally: **No.** Annotations are not snapshot input, so there is no lock contention with snapshot capture. | Yes: annotation saves would wait or fail during snapshot capture for no data reason. |
 | OD-7 | Project dataset freeze | **Writes allowed:** annotations are working notes, not dataset labels (`projectFreezeBlocksAnnotations: false`). | Block (409 `PROJECT_FROZEN`): one option in the model. Choose this if the owner wants frozen projects to be immutable as a whole. |
 | OD-8 | Patient deletion | **Trash:** annotation routes return 404, and rows are kept and come back if the patient is restored. **Hard delete:** `ON DELETE RESTRICT`. #98 already blocks hard deletion of project Series, and annotations follow the future project purge procedure. **No CASCADE.** | CASCADE from `patients_images`: silent loss of clinical work, and inconsistent with #98. Not recommended. |
 | OD-9 | Retention of deleted annotations | **Keep tombstones** (id, owner, revision, timestamps) and the history for as long as the patient exists. Keep the representation of a tombstone for **N = 90 days** (approved), then a separately authorized purge sets it to NULL. | Keep the representation forever (simplest, maximal audit). Or purge immediately (this breaks undo after reload and audit). |

@@ -1,0 +1,144 @@
+Verified target: childbex_81_disposable at 127.0.0.1:5432, PostgreSQL 17.4, as childbex_81_tester (superuser=false, createdb=false, createrole=false), owner=childbex_81_tester.
+(node:49212) [DEP0180] DeprecationWarning: fs.Stats constructor is deprecated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+ NX   Running target test for project be and 1 task it depends on:
+
+
+
+> nx run libs-helpers:build
+
+libs-helpers: > vite build
+libs-helpers: vite v7.1.9 building for production...
+libs-helpers: transforming...
+libs-helpers: ✓ 4 modules transformed.
+libs-helpers: rendering chunks...
+libs-helpers: [vite:dts] Start generate declaration files...
+libs-helpers: computing gzip size...
+libs-helpers: dist/index.js  12.29 kB │ gzip: 4.74 kB
+libs-helpers: [vite:dts] Declaration files built in 1197ms.
+libs-helpers: ✓ built in 1.44s
+
+> nx run be:test --ci --runInBand --json --outputFile=<tmp>\childbex-81-mM3yXm\jest-report.json --setupFilesAfterEnv=<repo>\scripts\issue81-jest-db-guard.js --testPathPatterns=annotation.integration
+
+be: > jest --passWithNoTests=true --ci --runInBand --json --outputFile=<tmp>\childbex-81-mM3yXm\jest-report.json --setupFilesAfterEnv=<repo>\scripts\issue81-jest-db-guard.js --testPathPatterns=annotation.integration
+be:   console.warn
+be:     Committing transaction fa54a8a9-2022-455c-af8c-c1f8a424300b failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
+be: 
+be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
+be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:440:9
+be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:422:20)
+be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:985:5)
+be:   console.warn
+be:     Committing transaction d6d884b1-b56f-4977-8d6d-db033a9983cb failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
+be: 
+be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
+be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:440:9
+be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:422:20)
+be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1009:5)
+be:   console.warn
+be:     Committing transaction 5b1ea356-eeb5-46b0-a2ee-0f0e7d6a9f4d failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
+be: 
+be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
+be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:440:9
+be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:422:20)
+be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1013:5)
+be:   console.warn
+be:     Committing transaction fc2c3688-b7a7-41d1-be1c-fbe915f4a096 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
+be: 
+be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
+be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:440:9
+be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:422:20)
+be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1020:5)
+be:   console.warn
+be:     Committing transaction 3a705541-ed1a-4379-991b-8b49de5ca316 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
+be: 
+be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
+be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:440:9
+be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:422:20)
+be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1028:5)
+be:   console.warn
+be:     Committing transaction 5a99d6ec-8dbc-40e1-83f8-85cc74b563de failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
+be: 
+be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
+be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:440:9
+be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:422:20)
+be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1090:5)
+be:  PASS   be  src/services/annotations/annotation.integration.spec.ts (33.162 s)
+be:   Issue #81 annotations (authorized disposable PostgreSQL only)
+be:     √ lifecycle: create 201, unchanged, update, delete (tombstone), restore the same id; one ledger step per revision (386 ms)
+be:     √ never stores measured values, calibration values or DICOM data: such fields are refused and nothing is written (232 ms)
+be:     √ strict request validation: invalid JSON, missing keys and explicit nulls are refused before any write (400 ms)
+be:     √ two projects sharing one physical Series: independent sets; ids and keys never cross (uniform 404) (169 ms)
+be:     √ two independent reviewers: no read, write, delete, takeover or replay of the other's annotations (140 ms)
+be:     √ wrong hierarchy: wrong patient, Study, Series or a non-member Series is the uniform 404 (111 ms)
+be:     √ roles: no token 401; untrusted-client doctor, ordinary user and dashboard admin 403; trusted ChildBEx client roles allowed (60 ms)
+be:     √ archived project (#99): reads and writes are the uniform 404, data and history are kept; restoring makes them accessible again (98 ms)
+be:     √ archived project: a committed request is not replayed while archived (fail closed) and is replayed after restoration (61 ms)
+be:     √ idempotency and F2 replay: same key/body replays the applied outcome plus current; another body is 422 (159 ms)
+be:     √ maintenance freeze: new writes are REVIEW_FROZEN; committed requests are replayed without another write (169 ms)
+be:     √ snapshot capture lock: new writes are REVIEW_LOCKED while the exclusive lock is held; replays still answer (415 ms)
+be:     √ concurrency: identical retries commit once; conflicting retries of one key commit one body; one winner per revision (322 ms)
+be:     √ concurrent creates of one id with different keys: one 201, the other REVISION_CONFLICT; across projects the uniform 404 (38 ms)
+be:     √ stale revisions and ABA: an old revision never applies, even when the content matches again (342 ms)
+be:     √ F1 image SHA-256: mismatch refused; a replaced file blocks edit and restore, not delete; the list flags it (246 ms)
+be:     √ no authoritative stored hash: creates refused; an annotation whose image later loses its hash cannot be edited, only deleted (167 ms)
+be:     √ image identity and binding: never moves to another image; SOP identity must match; unannotatable images refused (260 ms)
+be:     √ F10: the kind is immutable through the API and in PostgreSQL (199 ms)
+be:     √ invalid representations and geometry: refused by the API (422) and by the PostgreSQL CHECK (809 ms)
+be:     √ PostgreSQL invariants I1–I10 under direct SQL (each refusal leaves the database unchanged) (1384 ms)
+be:     √ retention: tombstones are kept (no purge job); an unauthorized purge is refused; an authorized purge is final (410, SQL cannot revive) (245 ms)
+be:     √ peer and aggregate isolation: no annotation data in project reads or in another reviewer's responses (164 ms)
+be:     √ LEGACY / PROJECT_SCOPED isolation: the annotation API is retired (410) in LEGACY mode and writes nothing (81 ms)
+be:     √ patient protection (#99): a patient with project Series cannot be trashed; an annotated image cannot be deleted (84 ms)
+be:     migration 202612140000 rollback
+be:       √ an empty rollback removes exactly its own objects and keeps the #99 schema; it re-applies cleanly (1601 ms)
+be:       √ refuses with any data (live, tombstone, purged) and leaves schema, registry and data unchanged (1645 ms)
+be:       √ is atomic against concurrent writes: a writer that commits first makes it refuse; a writer holding its lock makes it time out unchanged (10083 ms)
+be:     diagnosis: 81.2a failures reproduced against the unchanged main migration set
+be:       √ review rollback tests: main already fails, on the irreversible #99 migration 202612130000 (2682 ms)
+be:       √ legacy model schema assertion: the compared (filtered) schema is identical with and without #81 (2795 ms)
+be: Test Suites: 1 passed, 1 total
+be: Tests:       30 passed, 30 total
+be: Snapshots:   0 total
+be: Time:        33.423 s
+be: Ran all test suites matching annotation.integration.
+be: Test results written to: <tmp>\childbex-81-mM3yXm\jest-report.json
+
+
+
+ NX   Successfully ran target test for project be and 1 task it depends on
+
+
+{
+  "target": {
+    "database": "childbex_81_disposable",
+    "address": "127.0.0.1",
+    "port": 5432,
+    "version": "17.4",
+    "role": "childbex_81_tester"
+  },
+  "jestExitCode": 0,
+  "totals": {
+    "suites": 1,
+    "passedTests": 30,
+    "failedTests": 0,
+    "skippedTests": 0,
+    "runtimeErrorSuites": 0
+  },
+  "guard": {
+    "installedInSuites": 1,
+    "decisions": 60,
+    "refused": 0,
+    "databaseSuites": {
+      "apps/be/src/services/annotations/annotation.integration.spec.ts": {
+        "connections": 30,
+        "targets": [
+          "childbex_81_tester@127.0.0.1:5432/childbex_81_disposable"
+        ]
+      }
+    }
+  },
+  "leftoverScratchSchemas": [],
+  "problems": []
+}
