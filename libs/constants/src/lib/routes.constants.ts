@@ -118,6 +118,12 @@ export const guiRoutes = {
   cookies: '/cookies',
   dashboard: '/dashboard',
   dwv: '/dwv',
+  projects: '/projects',
+  archivedProjects: '/projects/archived',
+  projectPatients: '/projects/:projectId/patients',
+  projectPatient: '/projects/:projectId/patients/:patientId',
+  projectStudy: '/projects/:projectId/patients/:patientId/studies/:studyId',
+  projectSeries: '/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId',
   patients: '/patients',
   patient: '/patients/:slug',
   /** Removed cluster page: old bookmarks get a notice (never linked). */

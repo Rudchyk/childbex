@@ -12,6 +12,7 @@ import { Link as RouteLink } from 'react-router-dom';
 import { guiRoutes } from '@libs/constants';
 import { HeaderAuth } from './HeaderAuth';
 import { NavMenu } from './NavMenu';
+import { ProjectContextHeader } from '../../../pages/ProjectsPage/ProjectContextHeader';
 
 export const Header = () => {
   const { title } = useBase();
@@ -30,6 +31,7 @@ export const Header = () => {
           </Link>
         </Stack>
         <Stack direction="row" spacing={matches ? 0.5 : 2} alignItems="center">
+          <ProjectContextHeader />
           <NavMenu />
           <ThemeSwitcher />
           <HeaderAuth />

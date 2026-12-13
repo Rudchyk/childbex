@@ -14,6 +14,7 @@ import {
   type SubjectBoundArgs,
   type TokenSource,
 } from './reauth';
+import { projectSessionKey, tokenClaims } from './projectCapabilities';
 
 /** Minimal stand-in for keycloak-js token handling. */
 class FakeKeycloak implements TokenSource {
@@ -307,5 +308,58 @@ describe('requests bound to the user they were prepared for', () => {
     session.token = jwt('sub-b', 2);
     await expect(bound('/patients', api, {})).resolves.toEqual({ data: { ok: true } });
     expect(sent).toEqual([{ args: '/patients', subject: 'sub-b' }]);
+  });
+});
+
+describe('project requests bound to a trusted capability scope', () => {
+  const scopedJwt = (roles: string[], sub = 'sub-a') =>
+    `h.${Buffer.from(JSON.stringify({ sub, realm_access: { roles } })).toString('base64url')}.s`;
+  const scopeOf = (token: string) => projectSessionKey(tokenClaims(token)) ?? '';
+
+  it('removes scope metadata before the network request', async () => {
+    const session = new Session();
+    session.token = scopedJwt(['doctor']);
+    const base = jest.fn(async (_args: unknown) => ({ data: { ok: true } }));
+    const query = createReauthBaseQuery(base, {
+      getAuth: () => session,
+      refresher: createTokenRefresher(() => session, jest.fn()),
+    });
+    const result = await query({ url: '/projects', subject: 'sub-a', sessionKey: scopeOf(session.token) } as SubjectBoundArgs, api, {});
+    expect(result).toEqual({ data: { ok: true } });
+    expect(base.mock.calls[0][0]).toEqual({ url: '/projects' });
+  });
+
+  it('refuses a request after roles change without changing the subject', async () => {
+    const session = new Session();
+    const oldToken = scopedJwt(['doctor']);
+    session.token = scopedJwt(['user']);
+    const base = jest.fn(async () => ({ data: [] }));
+    const query = createReauthBaseQuery(base, {
+      getAuth: () => session,
+      refresher: createTokenRefresher(() => session, jest.fn()),
+    });
+    const result = await query({ url: '/projects', subject: 'sub-a', sessionKey: scopeOf(oldToken) } as SubjectBoundArgs, api, {});
+    expect(base).not.toHaveBeenCalled();
+    expect(result.error).toMatchObject({ data: { code: SUBJECT_CHANGED } });
+  });
+
+  it('discards a late response after a role or subject transition', async () => {
+    for (const next of [scopedJwt(['user']), scopedJwt(['doctor'], 'sub-b')]) {
+      const session = new Session();
+      session.token = scopedJwt(['doctor']);
+      let finish!: (value: { data: string[] }) => void;
+      const base = jest.fn(() => new Promise<{ data: string[] }>((resolve) => { finish = resolve; }));
+      const query = createReauthBaseQuery(base, {
+        getAuth: () => session,
+        refresher: createTokenRefresher(() => session, jest.fn()),
+      });
+      const pending = query({ url: '/projects', subject: 'sub-a', sessionKey: scopeOf(session.token) } as SubjectBoundArgs, api, {});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      session.token = next;
+      finish({ data: ['synthetic-private-project'] });
+      const result = await pending;
+      expect(result.data).toBeUndefined();
+      expect(result.error).toMatchObject({ data: { code: SUBJECT_CHANGED } });
+    }
   });
 });

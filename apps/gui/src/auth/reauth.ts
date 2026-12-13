@@ -3,6 +3,8 @@ import type {
   FetchArgs,
   FetchBaseQueryError,
 } from '@reduxjs/toolkit/query/react';
+import { projectSessionKey, tokenClaims } from './projectCapabilities';
+import { DASHBOARD_CLIENT_ID } from './clientConfig';
 
 /** The part of keycloak-js used for API authentication. */
 export interface TokenSource {
@@ -109,6 +111,8 @@ export const tokenSubject = (token: string | undefined): string | undefined => {
  */
 export interface SubjectBoundArgs extends FetchArgs {
   subject: string;
+  /** Scoped calls also bind trusted roles and technical-admin capability. */
+  sessionKey?: string;
 }
 
 export const SUBJECT_CHANGED = 'SUBJECT_CHANGED';
@@ -139,14 +143,21 @@ export const createReauthBaseQuery = (
   return async (args, api, extraOptions) => {
     let request = args;
     let subject: string | undefined;
+    let sessionKey: string | undefined;
     if (typeof args === 'object' && 'subject' in args) {
       // Never passed on to fetch.
-      ({ subject, ...request } = args as SubjectBoundArgs);
+      ({ subject, sessionKey, ...request } = args as SubjectBoundArgs);
     }
+    const matchesScope = () =>
+      subject === undefined ||
+      (tokenSubject(getAuth()?.token) === subject &&
+        (sessionKey === undefined ||
+          projectSessionKey(tokenClaims(getAuth()?.token),
+            (getAuth() as (TokenSource & { clientId?: string }) | undefined)?.clientId ?? DASHBOARD_CLIENT_ID) === sessionKey));
     // Checked right before each send: prepareHeaders reads the same token
     // synchronously when the base query starts.
     const send = async () =>
-      subject !== undefined && tokenSubject(getAuth()?.token) !== subject
+      !matchesScope()
         ? { error: subjectChanged }
         : baseQuery(request, api, extraOptions);
 
@@ -154,9 +165,11 @@ export const createReauthBaseQuery = (
     // The token the request is sent with (prepareHeaders reads the same).
     const tokenUsed = getAuth()?.token;
     const result = await send();
+    if (!matchesScope()) return { error: subjectChanged };
     if (result.error?.status !== 401) return result;
     if (!(await refresher.recover(tokenUsed))) return result;
-    return send();
+    const retry = await send();
+    return matchesScope() ? retry : { error: subjectChanged };
   };
 };
 

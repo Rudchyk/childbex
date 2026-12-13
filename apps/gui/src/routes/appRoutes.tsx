@@ -3,6 +3,7 @@ import ErrorPage from '../pages/ErrorPage/ErrorPage';
 import { LoaderData } from '../types';
 import { guiRoutes } from '@libs/constants';
 import { ProtectedRoute } from '../auth/ProtectedRoute';
+import { guiApiMode } from '../config/apiMode';
 
 const defaultOptions = {
   handle: {
@@ -65,7 +66,14 @@ export const appRoutes: RouteObject[] = [
       },
       {
         path: guiRoutes.llm,
-        lazy: () => import('../pages/LLMPage/LLMPage'),
+        ...(guiApiMode === 'LEGACY'
+          ? { lazy: () => import('../pages/LLMPage/LLMPage') }
+          : {
+              lazy: async () => ({
+                Component: (await import('../pages/ProjectsPage/ProjectsPage'))
+                  .LegacyClinicalUnavailable,
+              }),
+            }),
         ...defaultOptions,
       },
       {
@@ -75,36 +83,74 @@ export const appRoutes: RouteObject[] = [
           </ProtectedRoute>
         ),
         // loader: requireAuth,
-        children: [
-          {
-            loader: () => ({ title: 'Patients' }),
-            path: guiRoutes.patients,
-            lazy: () => import('../pages/PatientsPage/PatientsPage'),
-            ...defaultOptions,
-          },
-          {
-            // loader: ({ params }) => ({ title: startCase(params[SERVICE_ID_KEY]) }),
-            path: guiRoutes.patient,
-            lazy: () => import('../pages/PatientPage/PatientPage'),
-            ...defaultOptions,
-          },
-          {
-            path: guiRoutes.patientStudy,
-            lazy: () => import('../pages/StudyPage/StudyPage'),
-            ...defaultOptions,
-          },
-          {
-            path: guiRoutes.patientSeries,
-            lazy: () => import('../pages/SeriesPage/SeriesPage'),
-            ...defaultOptions,
-          },
-          {
-            // Old bookmarks of the removed cluster page: a notice, no redirect.
-            path: guiRoutes.legacyClusterPage,
-            lazy: () => import('../pages/LegacyClusterPage/LegacyClusterPage'),
-            ...defaultOptions,
-          },
-        ],
+        children:
+          guiApiMode === 'PROJECT_SCOPED'
+            ? [
+                {
+                  path: guiRoutes.projects,
+                  lazy: () => import('../pages/ProjectsPage/ProjectsPage'),
+                },
+                {
+                  path: guiRoutes.archivedProjects,
+                  lazy: async () => ({
+                    Component: (
+                      await import('../pages/ProjectsPage/ProjectsPage')
+                    ).ArchivedProjectsPage,
+                  }),
+                },
+                ...[
+                  guiRoutes.projectPatients,
+                  guiRoutes.projectPatient,
+                  guiRoutes.projectStudy,
+                  guiRoutes.projectSeries,
+                ].map((path) => ({
+                  path,
+                  lazy: async () => ({
+                    Component: (
+                      await import('../pages/ProjectsPage/ProjectsPage')
+                    ).ProjectClinicalUnavailable,
+                  }),
+                })),
+                {
+                  path: '/patients/*',
+                  lazy: async () => ({
+                    Component: (
+                      await import('../pages/ProjectsPage/ProjectsPage')
+                    ).LegacyClinicalUnavailable,
+                  }),
+                },
+              ]
+            : [
+                {
+                  loader: () => ({ title: 'Patients' }),
+                  path: guiRoutes.patients,
+                  lazy: () => import('../pages/PatientsPage/PatientsPage'),
+                  ...defaultOptions,
+                },
+                {
+                  // loader: ({ params }) => ({ title: startCase(params[SERVICE_ID_KEY]) }),
+                  path: guiRoutes.patient,
+                  lazy: () => import('../pages/PatientPage/PatientPage'),
+                  ...defaultOptions,
+                },
+                {
+                  path: guiRoutes.patientStudy,
+                  lazy: () => import('../pages/StudyPage/StudyPage'),
+                  ...defaultOptions,
+                },
+                {
+                  path: guiRoutes.patientSeries,
+                  lazy: () => import('../pages/SeriesPage/SeriesPage'),
+                  ...defaultOptions,
+                },
+                {
+                  // Old bookmarks of the removed cluster page: a notice, no redirect.
+                  path: guiRoutes.legacyClusterPage,
+                  lazy: () =>
+                    import('../pages/LegacyClusterPage/LegacyClusterPage'),
+                  ...defaultOptions,
+                },
+              ],
       },
     ],
   },
