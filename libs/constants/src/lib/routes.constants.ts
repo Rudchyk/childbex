@@ -83,6 +83,12 @@ const projects = {
     '/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/review/votes',
   projectCompleteReview:
     '/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/review/complete',
+  /** Issue #81: the caller's own annotations of a member Series (read). */
+  projectSeriesAnnotations:
+    '/projects/:projectId/patients/:patientId/series/:seriesId/annotations',
+  /** Issue #81: create, update, restore (PUT) or tombstone (DELETE) one own annotation. */
+  projectAnnotation:
+    '/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/annotations/:annotationId',
 };
 
 const uploadSessions = {
