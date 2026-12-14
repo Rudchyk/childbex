@@ -1,0 +1,3 @@
+### Issue #81 PostgreSQL runner: REFUSED/FAILED
+- Another #81 runner is using the authorized database: stopping, nothing was changed.
+second runner exit code: 3

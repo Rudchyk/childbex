@@ -1,0 +1,9 @@
+{"suite":"apps/be/src/services/annotations/annotation.integration.spec.ts","kind":"installed","allowed":true}
+{"suite":"apps/be/src/services/annotations/annotation.integration.spec.ts","kind":"pg","host":"127.0.0.1","port":5432,"database":"childbex_81_disposable","user":"childbex_81_tester","allowed":true}
+{"suite":"apps/be/src/services/annotations/annotation.integration.spec.ts","kind":"tcp","host":"127.0.0.1","port":5432,"allowed":true}
+{"suite":"apps/be/src/services/annotations/annotation.integration.spec.ts","kind":"pg","host":"127.0.0.1","port":5432,"database":"childbex_81_disposable","user":"childbex_81_tester","allowed":true}
+{"suite":"apps/be/src/services/annotations/annotation.integration.spec.ts","kind":"tcp","host":"127.0.0.1","port":5432,"allowed":true}
+{"suite":"apps/be/src/services/annotations/annotation.integration.spec.ts","kind":"pg","host":"127.0.0.1","port":5432,"database":"childbex_81_disposable","user":"childbex_81_tester","allowed":true}
+{"suite":"apps/be/src/services/annotations/annotation.integration.spec.ts","kind":"tcp","host":"127.0.0.1","port":5432,"allowed":true}
+{"suite":"apps/be/src/services/annotations/annotation.integration.spec.ts","kind":"pg","host":"127.0.0.1","port":5432,"database":"childbex_81_disposable","user":"childbex_81_tester","allowed":true}
+{"suite":"apps/be/src/services/annotations/annotation.integration.spec.ts","kind":"tcp","host":"127.0.0.1","port":5432,"allowed":true}

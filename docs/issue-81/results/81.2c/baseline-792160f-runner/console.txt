@@ -1,0 +1,130 @@
+Verified target: childbex_81_disposable at 127.0.0.1:5432, PostgreSQL 17.4, as childbex_81_tester (superuser=false, createdb=false, createrole=false), owner=childbex_81_tester.
+
+ NX   Running target test for project be and 1 task it depends on:
+
+
+
+> nx run libs-helpers:build
+
+libs-helpers: > vite build
+libs-helpers: vite v7.1.9 building for production...
+libs-helpers: transforming...
+libs-helpers: ✓ 4 modules transformed.
+libs-helpers: rendering chunks...
+libs-helpers: [vite:dts] Start generate declaration files...
+libs-helpers: computing gzip size...
+libs-helpers: dist/index.js  12.29 kB │ gzip: 4.74 kB
+libs-helpers: [vite:dts] Declaration files built in 1823ms.
+libs-helpers: ✓ built in 2.21s
+
+> nx run be:test --ci --runInBand --json --outputFile=<tmp>\jest-report.json --setupFilesAfterEnv=<repo>\scripts\issue81-jest-db-guard.js --testPathPatterns=annotation.integration --testNamePattern=F11 ledger
+
+be: > jest --passWithNoTests=true --ci --runInBand --json --outputFile=<tmp>\jest-report.json --setupFilesAfterEnv=<repo>\scripts\issue81-jest-db-guard.js --testPathPatterns=annotation.integration --testNamePattern="F11 ledger"
+be:  FAIL   be  src/services/annotations/annotation.integration.spec.ts (8.134 s)
+be:   Issue #81 annotations (authorized disposable PostgreSQL only)
+be:     × F11 ledger consistency: contradicting, impossible or out-of-order history is refused; valid no-ops and replays still work (224 ms)
+be:     ○ skipped lifecycle: create 201, unchanged, update, delete (tombstone), restore the same id; one ledger step per revision
+be:     ○ skipped never stores measured values, calibration values or DICOM data: such fields are refused and nothing is written
+be:     ○ skipped strict request validation: invalid JSON, missing keys and explicit nulls are refused before any write
+be:     ○ skipped two projects sharing one physical Series: independent sets; ids and keys never cross (uniform 404)
+be:     ○ skipped two independent reviewers: no read, write, delete, takeover or replay of the other's annotations
+be:     ○ skipped wrong hierarchy: wrong patient, Study, Series or a non-member Series is the uniform 404
+be:     ○ skipped roles: no token 401; untrusted-client doctor, ordinary user and dashboard admin 403; trusted ChildBEx client roles allowed
+be:     ○ skipped archived project (#99): reads and writes are the uniform 404, data and history are kept; restoring makes them accessible again
+be:     ○ skipped archived project: a committed request is not replayed while archived (fail closed) and is replayed after restoration
+be:     ○ skipped idempotency and F2 replay: same key/body replays the applied outcome plus current; another body is 422
+be:     ○ skipped maintenance freeze: new writes are REVIEW_FROZEN; committed requests are replayed without another write
+be:     ○ skipped snapshot capture lock: new writes are REVIEW_LOCKED while the exclusive lock is held; replays still answer
+be:     ○ skipped concurrency: identical retries commit once; conflicting retries of one key commit one body; one winner per revision
+be:     ○ skipped concurrent creates of one id with different keys: one 201, the other REVISION_CONFLICT; across projects the uniform 404
+be:     ○ skipped stale revisions and ABA: an old revision never applies, even when the content matches again
+be:     ○ skipped F1 image SHA-256: mismatch refused; a replaced file blocks edit and restore, not delete; the list flags it
+be:     ○ skipped no authoritative stored hash: creates refused; an annotation whose image later loses its hash cannot be edited, only deleted
+be:     ○ skipped image identity and binding: never moves to another image; SOP identity must match; unannotatable images refused
+be:     ○ skipped F10: the kind is immutable through the API and in PostgreSQL
+be:     ○ skipped invalid representations and geometry: refused by the API (422) and by the PostgreSQL CHECK
+be:     ○ skipped PostgreSQL invariants I1–I10 under direct SQL (each refusal leaves the database unchanged)
+be:     ○ skipped retention: tombstones are kept (no purge job); an unauthorized purge is refused; an authorized purge is final (410, SQL cannot revive)
+be:     ○ skipped F12 purge authorization: a session setting is not enough; role, retention and a recorded authorization are required (fail closed)
+be:     ○ skipped F13 live SQL writes: on-image geometry, OD-12 label bounds, the bound image identity and an annotatable image; a tombstone keeps its content
+be:     ○ skipped F14 PUT, freeze: a retry that looked before the original committed is reconciled as its replay, not "not committed"
+be:     ○ skipped F14 PUT, snapshot lock: a retry that looked before the original committed is reconciled as its replay, not "not committed"
+be:     ○ skipped F14 DELETE, freeze: a retry that looked before the original committed is reconciled as its replay, not "not committed"
+be:     ○ skipped F14 DELETE, snapshot lock: a retry that looked before the original committed is reconciled as its replay, not "not committed"
+be:     ○ skipped F14 PUT: a retry refused while the original is still in flight is MUTATION_OUTCOME_UNKNOWN; the kept key then replays
+be:     ○ skipped F14 DELETE: a retry refused while the original is still in flight is MUTATION_OUTCOME_UNKNOWN; the kept key then replays
+be:     ○ skipped peer and aggregate isolation: no annotation data in project reads or in another reviewer's responses
+be:     ○ skipped LEGACY / PROJECT_SCOPED isolation: the annotation API is retired (410) in LEGACY mode and writes nothing
+be:     ○ skipped patient protection (#99): a patient with project Series cannot be trashed; an annotated image cannot be deleted
+be:     migration 202612140000 rollback
+be:       ○ skipped an empty rollback removes exactly its own objects and keeps the #99 schema; it re-applies cleanly
+be:       ○ skipped refuses with any data (live, tombstone, purged) and leaves schema, registry and data unchanged
+be:       ○ skipped is atomic against concurrent writes: a writer that commits first makes it refuse; a writer holding its lock makes it time out unchanged
+be:     diagnosis: 81.2a failures reproduced against the unchanged main migration set
+be:       ○ skipped review rollback tests: main already fails, on the irreversible #99 migration 202612130000
+be:       ○ skipped legacy model schema assertion: the compared (filtered) schema is identical with and without #81
+be:   ● Issue #81 annotations (authorized disposable PostgreSQL only) › F11 ledger consistency: contradicting, impossible or out-of-order history is refused; valid no-ops and replays still work
+be:     expect(received).toBeDefined()
+be:     Received: undefined
+be: 
+be:       523 |         await t.rollback().catch(() => undefined);
+be:       524 |       }
+be:     > 525 |       expect(failure).toBeDefined();
+be:           |                       ^
+be:       526 |       expect([constraint].flat()).toContain(pgError(failure).constraint ?? pgError(failure).code);
+be:       527 |     });
+be:       528 |   const expectNotFound = (response: Result) => {
+be: 
+be:       at src/services/annotations/annotation.integration.spec.ts:525:23
+be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
+be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1230:5)
+be: Test Suites: 1 failed, 1 total
+be: Tests:       1 failed, 38 skipped, 39 total
+be: Snapshots:   0 total
+be: Time:        8.542 s, estimated 39 s
+be: Ran all test suites matching annotation.integration with tests matching "F11 ledger".
+be: Test results written to: <tmp>\jest-report.json
+
+
+
+ NX   Running target test for project be and 1 task it depends on failed
+
+Failed tasks:
+
+- be:test
+
+Hint: run the command with --verbose for more details.
+
+{
+  "target": {
+    "database": "childbex_81_disposable",
+    "address": "127.0.0.1",
+    "port": 5432,
+    "version": "17.4",
+    "role": "childbex_81_tester"
+  },
+  "jestExitCode": 1,
+  "totals": {
+    "suites": 1,
+    "passedTests": 0,
+    "failedTests": 1,
+    "skippedTests": 38,
+    "runtimeErrorSuites": 0
+  },
+  "guard": {
+    "installedInSuites": 1,
+    "decisions": 8,
+    "refused": 0,
+    "databaseSuites": {
+      "apps/be/src/services/annotations/annotation.integration.spec.ts": {
+        "connections": 4,
+        "targets": [
+          "childbex_81_tester@127.0.0.1:5432/childbex_81_disposable"
+        ]
+      }
+    }
+  },
+  "leftoverScratchSchemas": [],
+  "problems": []
+}
+runner exit code: 0

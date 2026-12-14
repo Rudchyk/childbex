@@ -1,4 +1,4 @@
-# Issue #81: test matrix (Phase 81.1, 81.1.1, 81.1.2 and 81.2b)
+# Issue #81: test matrix (Phase 81.1, 81.1.1, 81.1.2, 81.2b and 81.2c)
 
 ## Legend and sources
 
@@ -108,6 +108,8 @@ reload** is not a requirement and is not claimed: drafts are in memory only.
 
 These tests ran against `childbex_81_disposable`, a local, synthetic-only PostgreSQL 17.4 database, owner-authorized on 2026-12-13. They ran only through `scripts/issue81-postgres-runner.js` (REPORT-81.2b §3), with no mocks of the database, the #99 guards or the routes.
 
+> **Corrected in 81.2c.** "No mocks" was too broad. PostgreSQL (`childbex_81_disposable`) and HTTP (a real Express server and the real `setupAPIRoutes`, Koa-style routes, #99 services and guards, over loopback) are real. **Keycloak authentication is simulated:** a fake `keycloak.protect()` builds the token content (`sub`, realm and client roles) from test headers, so token signature, expiry, issuer and the real Keycloak middleware are not exercised. The logger is mocked. The F14 tests spy on `sequelize.query` only to pause a request before its freeze check (every query still runs).
+
 All tests are in `apps/be/src/services/annotations/annotation.integration.spec.ts`. Every negative test compares a full snapshot of the database before and after the request: annotations, ledger, images, projects, freezes and patients.
 
 Evidence: `results/81.2b/annotation-run/` (30/30 PASS).
@@ -137,6 +139,26 @@ Evidence: `results/81.2b/annotation-run/` (30/30 PASS).
 | #99 patient protection | patient protection | PASS |
 | Conditional rollback: empty, refusal (live, tombstone, purged), concurrency, reapply, #99 schema kept | migration 202612140000 rollback (3 tests) | PASS |
 | Diagnosis of 81.2a failures | diagnosis (2 tests) | PASS |
+
+## 2d. Phase 81.2c: review findings F11–F15 → evidence
+
+Evidence: `results/81.2c/annotation-run/` (39/39 PASS with 81.2c); `results/81.2c/baseline-792160f/` (the same spec against the 792160f migration and service: 11 failed, 28 passed); `results/81.2c/baseline-792160f-runner/` (the 792160f runner exits 0 with a failed test). Harness: PostgreSQL (`childbex_81_disposable`) and HTTP (a real Express server and the real `setupAPIRoutes`, Koa-style routes, #99 services and guards, over loopback) are real. **Keycloak authentication is simulated:** a fake `keycloak.protect()` builds the token content (`sub`, realm and client roles) from test headers, so token signature, expiry, issuer and the real Keycloak middleware are not exercised. The logger is mocked. The F14 tests spy on `sequelize.query` only to pause a request before its freeze check (every query still runs).
+
+| Finding | Requirement | Test(s) (`annotation.integration.spec.ts` unless named) | Against 792160f | 81.2c |
+|---|---|---|---|---|
+| F11 | `unchanged` with a contradicting `resultDeleted`; `restored` on a live row; creation at revision > 1; `purged` naming a wrong revision; duplicate purge; `updated`/`deleted` from a tombstone; steps out of revision order; an `unchanged` step naming an older revision; any step after a purge | F11 ledger consistency | FAIL (first case committed) | PASS |
+| F11 | Valid no-ops (live and tombstone), idempotent replays and append-only history preserved | F11 (last block); lifecycle; idempotency and F2 replay; I1–I10 | — | PASS |
+| F12 | The session setting alone authorizes nothing; premature purge (< 90 days); missing authorization record; record writable only by the purge role; reference/approver required; record append-only; `purged` ledger row needs the role; refusal names every missing condition | F12 purge authorization; retention | FAIL (setting alone passed the trigger) | PASS |
+| F12 | Duplicate purge refused; finality after a purge (410, SQL cannot revive or touch it) | F12 (last block); retention; F11 | — | PASS (purged rows made by an owner fixture: no purge role exists in the test cluster) |
+| F12 | A real authorized purge by the `childbex_annotation_purger` role | — | — | **NOT RUN**: the role is a cluster-level object outside the authorization (REPORT-81.2c §4) |
+| F13 | Geometry inside the image; OD-12 label bounds (edges accepted); SOP Instance/Class UID match; multiframe, broken and missing-metadata images refused; all with an otherwise valid ledger | F13 live SQL writes | FAIL (off-image point committed) | PASS |
+| F13 | A tombstone transition cannot change representation/fingerprint/calibration; a legitimate tombstone after the image changed is allowed | F13 (last blocks) | — | PASS |
+| F14 | Retry looked up before the original committed, then refused by a freeze or the snapshot lock: reconciled as the replay; another reviewer still gets the uniform 404; new writes stay refused, nothing written (PUT and DELETE × freeze and lock) | F14 PUT/DELETE × freeze/snapshot lock (4 tests) | FAIL (409 REVIEW_*) | PASS |
+| F14 | Retry refused while the original is still in flight: `409 MUTATION_OUTCOME_UNKNOWN`, nothing written; the kept key then replays | F14 PUT/DELETE in flight (2 tests) | FAIL (409 REVIEW_LOCKED) | PASS |
+| F15 | Every Jest failure mode (nonzero exit, failed test with exit 0, unsuccessful report, suite runtime error, signal, timeout/spawn error, no report, no suite) fails the runner although the guard is clean | `issue81-postgres-runner.js --self-test` | old runner: exit 0 with 1 failed test (reproduced) | PASS |
+| F15 | Cleanup (NOLOGIN) after a failed verification, a pre-launch failure and every Jest failure; cleanup failure reported with the test failure | `--self-test` (fake lock/role/spawn and a recording fake server) | — | PASS |
+| F15 | One runner at a time: a second runner stops with exit 3 and changes nothing; `--check`/`--cleanup` refused during a run | `--self-test`; live: `results/81.2c/concurrent-runner-refused.txt` | — | PASS |
+| F15 | Forwarded Jest arguments are allow-listed (only `--testPathPatterns=`/`--testNamePattern=` with safe characters); anything else stops before the lock | `--self-test` (21 refused forms) | — | PASS |
 
 Still open: the acceptance gates F7–F9 (81.3) and owner manual acceptance (81.4). The legacy `TEST_DATABASE_URL` suites and the #98/#99 disposable-database suites were **NOT RUN** against PostgreSQL in 81.2b (see REPORT-81.2b §8).
 

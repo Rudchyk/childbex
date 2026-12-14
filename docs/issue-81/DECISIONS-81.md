@@ -47,6 +47,13 @@ All other decisions (OD-1 … OD-3, OD-7 … OD-18, OD-9 = 90 days) are unchange
 The client contract in 81.3 must treat `REVIEW_FROZEN` and `REVIEW_LOCKED` as
 **not committed, retryable** (`NOT_COMMITTED_CODES`).
 
+**Phase 81.2c (review corrections, no new owner decision; REPORT-81.2c.md):**
+`409 MUTATION_OUTCOME_UNKNOWN` is a new **unknown-outcome** code: the client keeps the
+same key and body and retries (DESIGN §6, §7.3). The purge procedure needs the role
+`childbex_annotation_purger`, 90-day retention and a recorded authorization; until an
+owner authorizes that role (and a non-owner runtime role), every purge fails closed
+(DESIGN §10.3). This implements OD-9 and §5 below without changing them.
+
 | ID | Question | Approved default (owner, 2026-12-11) | Alternatives considered (not chosen) |
 |---|---|---|---|
 | OD-1 | Who sees and edits an annotation? | **Own only:** the author lists, reads and edits their own annotations. Others get 404. | (a) Read-only for colleagues in the same project. This needs a visibility column, list filters, author display (OD-11) and a #85 blind-review rule (OD-13). (b) Admin read access: same, plus an audit of reads. Both need product and privacy approval. |

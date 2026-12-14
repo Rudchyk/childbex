@@ -9,6 +9,8 @@
 >
 > REPORT-81.2a named only `childbex_test`; this corrects it. As instructed, none of these databases was accessed, repaired or reset in 81.2b. The controls in §3 exist so that this cannot happen again.
 
+> **Correction (81.2c).** "Real DB, no mocks" below means that PostgreSQL and HTTP (a real Express server, the real API routes, #99 services and guards) are real. **Keycloak authentication in the integration harness is simulated:** a fake `keycloak.protect()` builds the token content from test headers. Token verification and the real Keycloak middleware are not exercised. The logger is mocked. See REPORT-81.2c §7.
+
 ---
 
 ## 1. Summary
