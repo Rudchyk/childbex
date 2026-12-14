@@ -36,3 +36,22 @@ console errors. Desktop was checked at 1440 × 1000 CSS pixels and mobile at
 The captures verify rendering with synthetic responses. They do not validate
 live Keycloak, deployment proxy or backend authorization; those require a
 separately approved end-to-end environment.
+
+## Phase 100.4 scoped clinical review
+
+These captures use a temporary Vite entry, a synthetic doctor token and two
+synthetic DICOM instances from the Issue #80 fixture generator. Projects A and
+B share the same physical Series, but the stub returns different caller-owned
+votes and comments. Windows Chrome 159 loaded both instances in the real
+private DWV Viewer on 2026-12-14. The browser measured no horizontal overflow
+at 1440 and 375 CSS pixels. The temporary entry and stub were removed after
+capture. No database, real identity provider, patient record or clinical file
+was accessed.
+
+- `project-review-desktop.png`: Project A at 1440 × 900, showing the review
+  panel, DICOM Viewer, bulk selection and Complete Review.
+- `project-review-mobile.png`: full Project B page at 375 CSS pixels, showing
+  the stacked Viewer, slice list and review panel.
+
+The screenshots verify rendering and synthetic file decoding. They do not
+validate a live Keycloak session or backend write authorization.

@@ -8,6 +8,7 @@ import { DASHBOARD_CLIENT_ID } from './clientConfig';
 import {
   currentProjectSession,
   endProjectSession,
+  isCurrentProjectClinicalEntry,
   trackProjectRefresh,
 } from './projectSession';
 
@@ -142,6 +143,8 @@ export interface SubjectBoundArgs extends FetchArgs {
   subject: string;
   /** Scoped calls bind one runtime authorization generation. */
   sessionKey?: string;
+  /** Present on clinical writes; obsolete route entries are never retried. */
+  clinicalEntryKey?: string;
 }
 
 export const SUBJECT_CHANGED = 'SUBJECT_CHANGED';
@@ -173,12 +176,16 @@ export const createReauthBaseQuery = (
     let request = args;
     let subject: string | undefined;
     let sessionKey: string | undefined;
+    let clinicalEntryKey: string | undefined;
     if (typeof args === 'object' && 'subject' in args) {
       // Never passed on to fetch.
-      ({ subject, sessionKey, ...request } = args as SubjectBoundArgs);
+      ({ subject, sessionKey, clinicalEntryKey, ...request } =
+        args as SubjectBoundArgs);
     }
     const matchesScope = () => {
       if (subject === undefined) return true;
+      if (clinicalEntryKey && !isCurrentProjectClinicalEntry(clinicalEntryKey))
+        return false;
       const auth = getAuth();
       if (tokenSubject(auth?.token) !== subject) return false;
       if (sessionKey === undefined) return true;

@@ -6,7 +6,14 @@ import {
   ProjectSeriesDetailSchema,
   ProjectSeriesListSchema,
   ProjectStudiesSchema,
+  ProjectVoteResponseSchema,
+  type BulkReviewVoteResponse,
+  type CompleteSeriesReviewResponse,
   type CreateResearchProjectBody,
+  type ProjectBulkVoteBody,
+  type ProjectCompleteBody,
+  type ProjectVoteCreateBody,
+  type ProjectVotePatchBody,
   type ResearchProjectRecord,
   type UpdateResearchProjectBody,
 } from '@libs/schemas';
@@ -23,6 +30,13 @@ export type ProjectContext = ProjectScope & {
 export type ProjectPatientContext = ProjectContext & { patientId: string };
 export type ProjectStudyContext = ProjectPatientContext & { studyId: string };
 export type ProjectSeriesContext = ProjectPatientContext & { seriesId: string };
+export type ProjectReviewContext = ProjectSeriesContext & {
+  studyId: string;
+  entryKey: string;
+};
+export type ProjectImageReviewContext = ProjectReviewContext & {
+  imageId: string;
+};
 export type ProjectPatient = typeof ProjectPatientSchema.static;
 export type ProjectPatients = typeof ProjectPatientsSchema.static;
 export type ProjectStudies = typeof ProjectStudiesSchema.static;
@@ -148,6 +162,128 @@ export const projectApi = apiStore.injectEndpoints({
       }),
       providesTags: (_result, _error, scope) => [projectTag(scope)],
     }),
+    createProjectVote: builder.mutation<
+      typeof ProjectVoteResponseSchema.static,
+      ProjectImageReviewContext & { body: ProjectVoteCreateBody }
+    >({
+      query: ({
+        projectId,
+        patientId,
+        studyId,
+        seriesId,
+        imageId,
+        subject,
+        sessionKey,
+        entryKey,
+        body,
+      }): SubjectBoundArgs => ({
+        url: generatePath(apiRoutes.projectVoteCreate, {
+          projectId,
+          patientId,
+          studyId,
+          seriesId,
+          imageId,
+        }),
+        method: 'POST',
+        body,
+        subject,
+        sessionKey,
+        clinicalEntryKey: entryKey,
+      }),
+      invalidatesTags: (result, _error, scope) =>
+        result ? [projectTag(scope)] : [],
+    }),
+    patchProjectVote: builder.mutation<
+      typeof ProjectVoteResponseSchema.static,
+      ProjectImageReviewContext & { voteId: string; body: ProjectVotePatchBody }
+    >({
+      query: ({
+        projectId,
+        patientId,
+        studyId,
+        seriesId,
+        imageId,
+        voteId,
+        subject,
+        sessionKey,
+        entryKey,
+        body,
+      }): SubjectBoundArgs => ({
+        url: generatePath(apiRoutes.projectVotePatch, {
+          projectId,
+          patientId,
+          studyId,
+          seriesId,
+          imageId,
+          voteId,
+        }),
+        method: 'PATCH',
+        body,
+        subject,
+        sessionKey,
+        clinicalEntryKey: entryKey,
+      }),
+      invalidatesTags: (result, _error, scope) =>
+        result ? [projectTag(scope)] : [],
+    }),
+    bulkProjectVotes: builder.mutation<
+      BulkReviewVoteResponse,
+      ProjectReviewContext & { body: ProjectBulkVoteBody }
+    >({
+      query: ({
+        projectId,
+        patientId,
+        studyId,
+        seriesId,
+        subject,
+        sessionKey,
+        entryKey,
+        body,
+      }): SubjectBoundArgs => ({
+        url: generatePath(apiRoutes.projectBulkVotes, {
+          projectId,
+          patientId,
+          studyId,
+          seriesId,
+        }),
+        method: 'POST',
+        body,
+        subject,
+        sessionKey,
+        clinicalEntryKey: entryKey,
+      }),
+      invalidatesTags: (result, _error, scope) =>
+        result ? [projectTag(scope)] : [],
+    }),
+    completeProjectReview: builder.mutation<
+      CompleteSeriesReviewResponse,
+      ProjectReviewContext & { body: ProjectCompleteBody }
+    >({
+      query: ({
+        projectId,
+        patientId,
+        studyId,
+        seriesId,
+        subject,
+        sessionKey,
+        entryKey,
+        body,
+      }): SubjectBoundArgs => ({
+        url: generatePath(apiRoutes.projectCompleteReview, {
+          projectId,
+          patientId,
+          studyId,
+          seriesId,
+        }),
+        method: 'POST',
+        body,
+        subject,
+        sessionKey,
+        clinicalEntryKey: entryKey,
+      }),
+      invalidatesTags: (result, _error, scope) =>
+        result ? [projectTag(scope)] : [],
+    }),
     createProject: builder.mutation<
       ResearchProjectRecord,
       ProjectScope & { body: CreateBody }
@@ -213,6 +349,10 @@ export const {
   useGetProjectPatientStudiesQuery,
   useGetProjectStudySeriesQuery,
   useGetProjectSeriesDetailQuery,
+  useCreateProjectVoteMutation,
+  usePatchProjectVoteMutation,
+  useBulkProjectVotesMutation,
+  useCompleteProjectReviewMutation,
   useCreateProjectMutation,
   useUpdateProjectMutation,
   useArchiveProjectMutation,

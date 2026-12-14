@@ -2,7 +2,6 @@ import {
   Alert,
   AlertTitle,
   Avatar,
-  Box,
   Chip,
   LinearProgress,
   List,
@@ -34,6 +33,7 @@ import {
 } from '../../store/apis/lib/projectApi';
 import { isFetchBaseQueryError } from '../../utils';
 import { ProjectReadOnlyViewer } from './ProjectReadOnlyViewer';
+import { ProjectReviewViewer } from './ProjectReviewViewer';
 import { useProjectClinicalEntry } from './projectClinicalEntry';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -383,13 +383,18 @@ export const ProjectStudyPage = () => {
   );
 };
 
+/** Caller-owned summary remains visible outside the Viewer, including while loading. */
 const OwnReview = ({ detail }: { detail: ProjectSeriesDetail }) => (
   <Stack spacing={1}>
     <Typography variant="h6" component="h2">
       Your review
     </Typography>
     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-      <Chip label={`${detail.series.ownVotedCount} own votes`} />
+      <Chip
+        label={`${detail.series.ownVotedCount} of ${
+          detail.images.filter((image) => !image.isBroken).length
+        } images explicitly voted`}
+      />
       <Chip
         label={
           detail.series.ownCompletionCurrent
@@ -530,10 +535,23 @@ export const ProjectSeriesPage = () => {
             </Alert>
           )}
           {detail.series.reviewable ? (
-            <ProjectReadOnlyViewer
-              detail={detail}
-              context={{ ...patientContext, seriesId }}
-            />
+            access.canReviewProjects && access.scope.entryKey ? (
+              <ProjectReviewViewer
+                detail={detail}
+                context={{
+                  ...patientContext,
+                  studyId,
+                  seriesId,
+                  entryKey: access.scope.entryKey,
+                }}
+                reload={() => detailQuery.refetch().unwrap()}
+              />
+            ) : (
+              <ProjectReadOnlyViewer
+                detail={detail}
+                context={{ ...patientContext, seriesId }}
+              />
+            )
           ) : (
             <Alert severity="warning">
               <AlertTitle>Series cannot be shown as one stack</AlertTitle>Its
@@ -542,12 +560,6 @@ export const ProjectSeriesPage = () => {
             </Alert>
           )}
           {access.canReviewProjects && <OwnReview detail={detail} />}
-          <Box>
-            <Alert severity="info">
-              Clinical voting, comments and Complete Review are unavailable in
-              this read-only phase.
-            </Alert>
-          </Box>
         </>
       )}
     </ProjectPage>

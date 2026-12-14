@@ -97,5 +97,50 @@ Only doctor and principle users without technical administrator capability
 see their own votes, comments and completion status returned by the scoped
 API. The current image-set revision is shown separately from a historical
 stored completion revision when they differ. Technical administrators and
-ordinary archive users see physical hierarchy only. Clinical writes,
-peer review, membership management and dataset actions are deferred.
+ordinary archive users see physical hierarchy only. Peer review, membership
+management and dataset actions are deferred.
+
+## Phase 100.4 project clinical review
+
+The project Series route uses the backend's four write paths with all five
+physical and project UUIDs: `POST .../images/:imageId/review/votes`,
+`PATCH .../images/:imageId/review/votes/:voteId`,
+`POST .../series/:seriesId/review/votes` for one atomic bulk vote, and
+`POST .../series/:seriesId/review/complete`. They use the authenticated
+subject and authorization generation. Each mutation also carries the mounted
+clinical entry key inside the client request guard; the key is removed before
+the HTTP request. A route change, A → B → A return, or session change makes an
+old mutation ineligible to send, retry after refresh, or update the active UI.
+An HTTP request already accepted by the backend may still commit after the
+client leaves; navigation is not represented as rollback.
+
+The private review workspace reuses the existing DICOM Viewer, review side
+panel, slice selection and modified-key context-menu guard. Only the caller's
+own vote, comment, implicit Normal and completion are rendered. Viewer source
+URLs are validated protected project paths and map directly to image UUIDs;
+slice index and file name are never vote identifiers. The slice list shows
+loaded position and DICOM Instance Number. Right-click voting checks the
+viewer's source and SOP Instance UID again after a fresh canonical read and
+immediately before dispatch.
+
+Create sends `{voteId:null,revision:null}`; update sends the canonical own
+vote ID and revision. A comment-only edit omits `vote`, preserving its value.
+Implicit Normal is not an explicit vote. Bulk sends distinct selected image
+IDs and one expected own vote ID/revision per image in a single request;
+existing comments remain on the server. A changed precondition or 409
+`VOTE_CONFLICT` refreshes canonical evidence and retains the draft until the
+reviewer explicitly applies it to the current vote or discards it. Network
+ambiguity blocks another write until the reviewer reads current state.
+There are no optimistic clinical labels or automatic mutation retries.
+
+Complete Review is offered only for an active, reviewable Series with a
+current image-set revision, no unresolved draft or mutation, and a DWV load
+result containing every expected non-broken protected source exactly once,
+with no missing, duplicate, unexpected or failed decode. The request includes
+those image UUIDs and `expectedImageSetRevision`; the server rechecks both.
+The GUI gives explicit messages for `SERIES_CHANGED`,
+`SERIES_NOT_FULLY_REVIEWABLE`, `REVIEW_FROZEN` and `REVIEW_LOCKED`.
+Within a route entry, metadata refetches do not reset the Viewer. A new route
+entry or image-set revision remounts the workspace and resets unsaved drafts.
+Already loaded data in another browser tab is not revoked instantly; every
+new backend request remains independently authorized.

@@ -136,6 +136,18 @@ jest.mock('../../layouts', () => ({
 jest.mock('../../components/lib/DicomViewer/DicomViewer', () => ({
   DicomViewer: (props: unknown) => mockViewer(props),
 }));
+jest.mock('./ProjectReviewViewer', () => ({
+  ProjectReviewViewer: (
+    props: React.ComponentProps<
+      typeof import('./ProjectReadOnlyViewer')['ProjectReadOnlyViewer']
+    >
+  ) => {
+    const { ProjectReadOnlyViewer } = jest.requireActual(
+      './ProjectReadOnlyViewer'
+    );
+    return <ProjectReadOnlyViewer {...props} />;
+  },
+}));
 jest.mock('./projectDicomAuth', () => ({
   projectDicomAuthorization: () => ({
     isCurrent: () => true,

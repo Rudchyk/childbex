@@ -15,7 +15,11 @@ import {
   type TokenSource,
 } from './reauth';
 import { projectCapabilitySignature, tokenClaims } from './projectCapabilities';
-import { beginProjectSession, endProjectSession } from './projectSession';
+import {
+  beginProjectSession,
+  endProjectSession,
+  registerProjectClinicalEntry,
+} from './projectSession';
 
 /** Minimal stand-in for keycloak-js token handling. */
 class FakeKeycloak implements TokenSource {
@@ -339,6 +343,45 @@ describe('project requests bound to a trusted capability scope', () => {
     );
 
   afterEach(() => endProjectSession());
+
+  it('does not retry a clinical mutation after its route entry changes without a session change', async () => {
+    const session = new Session();
+    session.token = scopedJwt(['doctor']);
+    const generation = scopeOf(session.token);
+    const unregister = registerProjectClinicalEntry('entry-a');
+    let finishRecovery!: (ok: boolean) => void;
+    const base = jest.fn(async () => ({ error: { status: 401, data: {} } }));
+    const query = createReauthBaseQuery(base, {
+      getAuth: () => session,
+      refresher: {
+        recover: () =>
+          new Promise<boolean>((resolve) => {
+            finishRecovery = resolve;
+          }),
+      },
+    });
+    const pending = query(
+      {
+        url: '/projects/a/review/votes',
+        method: 'POST',
+        subject: 'sub-a',
+        sessionKey: generation,
+        clinicalEntryKey: 'entry-a',
+      } as SubjectBoundArgs,
+      api,
+      {}
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(base).toHaveBeenCalledTimes(1);
+    unregister();
+    const unregisterB = registerProjectClinicalEntry('entry-b');
+    finishRecovery(true);
+    expect((await pending).error).toMatchObject({
+      data: { code: SUBJECT_CHANGED },
+    });
+    expect(base).toHaveBeenCalledTimes(1);
+    unregisterB();
+  });
 
   it('removes scope metadata before the network request', async () => {
     const session = new Session();

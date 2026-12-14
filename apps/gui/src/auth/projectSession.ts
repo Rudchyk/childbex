@@ -3,9 +3,21 @@ let nextGeneration = 0;
 let active:
   | { signature: string; generation: string; token?: string; adapter?: object }
   | undefined;
+let activeClinicalEntry: string | undefined;
 const refreshOwners = new Set<{ generation?: string; adapter: object }>();
 
 export const currentProjectSession = () => active;
+
+/** Only the mounted clinical workspace may send or retry its scoped writes. */
+export const registerProjectClinicalEntry = (entryKey: string) => {
+  activeClinicalEntry = entryKey;
+  return () => {
+    if (activeClinicalEntry === entryKey) activeClinicalEntry = undefined;
+  };
+};
+
+export const isCurrentProjectClinicalEntry = (entryKey: string) =>
+  activeClinicalEntry === entryKey;
 
 export const beginProjectSession = (
   signature: string,
@@ -27,6 +39,7 @@ export const beginProjectSession = (
     token,
     adapter,
   };
+  activeClinicalEntry = undefined;
   return active.generation;
 };
 
@@ -69,5 +82,6 @@ export const endProjectSession = (expectedGeneration?: string) => {
   if (expectedGeneration && active?.generation !== expectedGeneration)
     return false;
   active = undefined;
+  activeClinicalEntry = undefined;
   return true;
 };
