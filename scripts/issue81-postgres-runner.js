@@ -23,13 +23,21 @@
  *      off, and with scripts/issue81-jest-db-guard.js in every test file:
  *      a connection to anything but the authorized database is refused
  *      before a byte is sent, and every decision is logged;
- *   6. fails if the guard refused or saw any connection to another target.
+ *   6. fails if the guard refused or saw any connection to another target;
+ *   7. (81.2c) fails on any Jest failure: a nonzero exit, a signal, a failed
+ *      or unrunnable suite, a failed test, no report or no suite at all;
+ *   8. (81.2c) holds a run lock for the whole run, so concurrent runners
+ *      cannot change each other's credentials, sessions or scratch schemas;
+ *   9. (81.2c) disables the test role after every failure once the lock is
+ *      held (administrator checks, enabling, verification, launch, Jest);
+ *  10. (81.2c) accepts only --testPathPatterns=… and --testNamePattern=… as
+ *      forwarded Jest arguments, so nothing can replace the guard.
  *
  * Usage (credentials never on the command line):
  *   CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-postgres-runner.js --create
  *   CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-postgres-runner.js --check
  *   CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-postgres-runner.js --cleanup   (after an interrupted run)
- *   CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-postgres-runner.js --run [--evidence <dir>] [-- <jest args>]
+ *   CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-postgres-runner.js --run [--evidence <dir>] [-- --testPathPatterns=<p> --testNamePattern=<p>]
  *   node scripts/issue81-postgres-runner.js --self-test
  *
  * --create stops (exit 2) if the database or the role already exists: it
@@ -243,93 +251,202 @@ const summarizeReport = (report) =>
     };
   });
 
-const runTests = async (env, jestArgs, evidenceDir) => {
-  const { password, identity } = await prepare(env);
-  console.log(
-    `Verified target: ${identity.database} at ${identity.address}:${identity.port}, PostgreSQL ${identity.version}, ` +
-      `as ${identity.user} (superuser=${identity.superuser}, createdb=${identity.createdb}, createrole=${identity.createrole}), owner=${identity.owner}.`
+/**
+ * Phase 81.2c (F15): one runner at a time. A session-level advisory lock in
+ * the authorized database, held by an administrator connection for the whole
+ * run (or check / cleanup). A second runner stops before it changes anything,
+ * so it can neither reset the test role's password nor end another run's
+ * sessions or drop its scratch schemas. The lock ends with the connection,
+ * also when the runner dies.
+ */
+const RUN_LOCK_KEY = 81_081_081;
+
+const acquireRunLock = async (env, deps = {}) => {
+  const connect = deps.connect ?? connectClient;
+  const client = await connect({ ...adminCredentials(env, deps.readEnvLocal), database: guard.DATABASE });
+  try {
+    const problems = checkAdminServer(await serverIdentity(client), guard.DATABASE);
+    if (problems.length) throw new Stop(problems);
+    const { rows } = await client.query('SELECT pg_try_advisory_lock($1) AS locked', [RUN_LOCK_KEY]);
+    if (!rows[0] || rows[0].locked !== true)
+      throw new Stop(['Another #81 runner is using the authorized database: stopping, nothing was changed.'], 3);
+  } catch (error) {
+    await client.end().catch(() => undefined);
+    throw error;
+  }
+  return { release: () => client.end().catch(() => undefined) };
+};
+
+/**
+ * Phase 81.2c (F15): forwarded Jest arguments are allow-listed. Only test
+ * selection is accepted, in `--name=value` form, with a value that cannot be
+ * split into another option by a shell. Anything else (setup files, config,
+ * environment, runner, transform, module mapping, …) could disable or replace
+ * the connection guard and is refused before the test role is enabled.
+ */
+const JEST_ARG = /^--(testPathPatterns|testNamePattern)=[A-Za-z0-9._/:-]+$/;
+const checkJestArgs = (args) =>
+  args.filter((arg) => !JEST_ARG.test(arg)).map((arg) => `Forwarded Jest argument not allowed: ${JSON.stringify(arg)}.`);
+
+/**
+ * Phase 81.2c (F15): every way the test process can fail is a runner failure;
+ * passing guard checks never override it.
+ */
+const jestProblems = (jest, report) => {
+  const problems = [];
+  if (!jest) problems.push('Jest was not started.');
+  else {
+    if (jest.error) problems.push(`Jest did not finish: ${jest.error.message}.`);
+    if (jest.signal) problems.push(`Jest was terminated by ${jest.signal}.`);
+    if (jest.status !== 0) problems.push(`Jest exited with status ${jest.status}.`);
+  }
+  if (!report) problems.push('Jest produced no report.');
+  else {
+    if (report.success !== true) problems.push('Jest reported the run as unsuccessful.');
+    if (report.numFailedTests) problems.push(`${report.numFailedTests} test(s) failed.`);
+    if (report.numFailedTestSuites) problems.push(`${report.numFailedTestSuites} test suite(s) failed.`);
+    if (report.numRuntimeErrorTestSuites) problems.push(`${report.numRuntimeErrorTestSuites} test suite(s) could not run.`);
+    if (!report.numTotalTestSuites) problems.push('No test suite ran.');
+  }
+  return problems;
+};
+
+const spawnJest = (jestArgs, { reportFile, password, guardLog }) =>
+  spawnSync(
+    process.execPath,
+    [
+      require.resolve('nx/bin/nx'),
+      'run',
+      'be:test',
+      '--skip-nx-cache',
+      '--outputStyle=stream',
+      '--ci',
+      '--runInBand',
+      '--json',
+      `--outputFile=${reportFile}`,
+      // Absolute: the inferred Nx Jest target runs from apps/be.
+      `--setupFilesAfterEnv=${path.join(ROOT, 'scripts', 'issue81-jest-db-guard.js')}`,
+      ...jestArgs,
+    ],
+    {
+      cwd: ROOT,
+      stdio: 'inherit',
+      env: guard.sanitizedEnv(process.env, { password, guardLog }),
+      // A hung suite must never keep the test role enabled: hard stop.
+      timeout: 45 * 60_000,
+      killSignal: 'SIGKILL',
+    }
   );
+
+/**
+ * Runs `work` under the run lock and always ends with the test role disabled
+ * (NOLOGIN, sessions ended, scratch schemas dropped), whatever failed: the
+ * administrator checks, enabling the role, verifying the test role's
+ * connection, preparing the run, or Jest. A cleanup failure is reported
+ * together with the original failure, never instead of it.
+ */
+const withTestRole = async (env, deps, work) => {
+  const lock = await (deps.acquireRunLock ?? acquireRunLock)(env, deps);
+  let outcome;
+  let failure;
+  let leftovers = [];
+  let cleanupFailure;
+  try {
+    outcome = await work();
+  } catch (error) {
+    failure = error;
+  } finally {
+    try {
+      leftovers = await (deps.disableTestRole ?? disableTestRole)(env, deps);
+    } catch (error) {
+      cleanupFailure = error;
+    }
+    await lock.release();
+  }
+  const cleanupProblems = cleanupFailure ? [`Cleanup failed: ${cleanupFailure.message}`] : [];
+  if (failure) {
+    const problems = failure instanceof Stop ? failure.problems : [failure.message];
+    throw new Stop([...problems, ...cleanupProblems], failure instanceof Stop ? failure.exitCode : 1);
+  }
+  // The caller reports these with its own results (never instead of them).
+  return { outcome, leftovers, cleanupProblems };
+};
+
+/** For --check and --cleanup: a cleanup failure is the result. */
+const withTestRoleStrict = async (env, deps, work) => {
+  const result = await withTestRole(env, deps, work);
+  if (result.cleanupProblems.length) throw new Stop(result.cleanupProblems);
+  return result;
+};
+
+const runTests = async (env, jestArgs, evidenceDir, deps = {}) => {
+  const argProblems = checkJestArgs(jestArgs);
+  if (argProblems.length) throw new Stop(argProblems);
+  const optIn = guard.checkOptIn(env);
+  if (optIn.length) throw new Stop(optIn);
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'childbex-81-'));
   const reportFile = path.join(outDir, 'jest-report.json');
   const guardLog = path.join(outDir, 'guard.jsonl');
-  fs.writeFileSync(guardLog, '');
-  let jest;
-  let leftovers = [];
   try {
-    jest = spawnSync(
-      process.execPath,
-      [
-        require.resolve('nx/bin/nx'),
-        'run',
-        'be:test',
-        '--skip-nx-cache',
-        '--outputStyle=stream',
-        '--ci',
-        '--runInBand',
-        '--json',
-        `--outputFile=${reportFile}`,
-        // Absolute: the inferred Nx Jest target runs from apps/be.
-        `--setupFilesAfterEnv=${path.join(ROOT, 'scripts', 'issue81-jest-db-guard.js')}`,
-        ...jestArgs,
-      ],
-      {
-        cwd: ROOT,
-        stdio: 'inherit',
-        env: guard.sanitizedEnv(process.env, { password, guardLog }),
-        // A hung suite must never keep the test role enabled: hard stop.
-        timeout: 45 * 60_000,
-        killSignal: 'SIGKILL',
-      }
-    );
+    const { outcome, leftovers, cleanupProblems } = await withTestRole(env, deps, async () => {
+      const { password, identity } = await (deps.prepare ?? prepare)(env, deps);
+      if (!deps.quiet) console.log(
+        `Verified target: ${identity.database} at ${identity.address}:${identity.port}, PostgreSQL ${identity.version}, ` +
+          `as ${identity.user} (superuser=${identity.superuser}, createdb=${identity.createdb}, createrole=${identity.createrole}), owner=${identity.owner}.`
+      );
+      fs.writeFileSync(guardLog, '');
+      const jest = (deps.spawnJest ?? spawnJest)(jestArgs, { reportFile, password, guardLog });
+      return { identity, jest };
+    });
+    const { identity, jest } = outcome;
+    let report = null;
+    try {
+      report = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
+    } catch {
+      // reported by jestProblems
+    }
+    const guardResult = evaluateGuardLog(fs.readFileSync(guardLog, 'utf8'));
+    const suites = report ? summarizeReport(report) : [];
+    const problems = [...jestProblems(jest, report), ...guardResult.problems, ...cleanupProblems];
+    const guarded = new Set(guardResult.entries.filter((e) => e.kind === 'installed').map((e) => e.suite));
+    for (const suite of suites)
+      if (!guarded.has(suite.file)) problems.push(`The connection guard was not installed in ${suite.file}.`);
+    if (leftovers.length) problems.push(`Scratch schemas left behind by a suite (dropped by the runner): ${leftovers.join(', ')}.`);
+    const summary = {
+      target: { database: identity.database, address: identity.address, port: identity.port, version: identity.version, role: identity.user },
+      jestExitCode: jest?.status ?? null,
+      jestSignal: jest?.signal ?? null,
+      totals: report && {
+        suites: report.numTotalTestSuites,
+        passedTests: report.numPassedTests,
+        failedTests: report.numFailedTests,
+        skippedTests: report.numPendingTests + (report.numTodoTests ?? 0),
+        runtimeErrorSuites: report.numRuntimeErrorTestSuites,
+      },
+      guard: {
+        installedInSuites: guardResult.entries.filter((e) => e.kind === 'installed').length,
+        decisions: guardResult.entries.filter((e) => e.kind !== 'installed').length,
+        refused: guardResult.entries.filter((e) => !e.allowed).length,
+        databaseSuites: Object.fromEntries(
+          Object.entries(guardResult.bySuite).map(([s, v]) => [s, { connections: v.connections, targets: [...v.targets] }])
+        ),
+      },
+      leftoverScratchSchemas: leftovers,
+      suites,
+      problems,
+      result: problems.length ? 'FAIL' : 'PASS',
+    };
+    if (evidenceDir) {
+      fs.mkdirSync(evidenceDir, { recursive: true });
+      fs.writeFileSync(path.join(evidenceDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
+      fs.copyFileSync(guardLog, path.join(evidenceDir, 'guard.jsonl'));
+    }
+    if (!deps.quiet) console.log(JSON.stringify({ ...summary, suites: undefined }, null, 2));
+    if (problems.length) throw new Stop(problems);
+    return summary;
   } finally {
-    leftovers = await disableTestRole(env);
+    fs.rmSync(outDir, { recursive: true, force: true });
   }
-  let report = null;
-  try {
-    report = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
-  } catch {
-    // reported below
-  }
-  const guardResult = evaluateGuardLog(fs.readFileSync(guardLog, 'utf8'));
-  const suites = report ? summarizeReport(report) : [];
-  const problems = [...guardResult.problems];
-  if (!report) problems.push(`Jest produced no report (exit code ${jest?.status}).`);
-  if (jest?.error) problems.push(`Jest did not finish: ${jest.error.message}.`);
-  const guarded = new Set(guardResult.entries.filter((e) => e.kind === 'installed').map((e) => e.suite));
-  for (const suite of suites)
-    if (!guarded.has(suite.file)) problems.push(`The connection guard was not installed in ${suite.file}.`);
-  if (leftovers.length) problems.push(`Scratch schemas left behind by a suite (dropped by the runner): ${leftovers.join(', ')}.`);
-  const summary = {
-    target: { database: identity.database, address: identity.address, port: identity.port, version: identity.version, role: identity.user },
-    jestExitCode: jest?.status ?? null,
-    totals: report && {
-      suites: report.numTotalTestSuites,
-      passedTests: report.numPassedTests,
-      failedTests: report.numFailedTests,
-      skippedTests: report.numPendingTests + (report.numTodoTests ?? 0),
-      runtimeErrorSuites: report.numRuntimeErrorTestSuites,
-    },
-    guard: {
-      installedInSuites: guardResult.entries.filter((e) => e.kind === 'installed').length,
-      decisions: guardResult.entries.filter((e) => e.kind !== 'installed').length,
-      refused: guardResult.entries.filter((e) => !e.allowed).length,
-      databaseSuites: Object.fromEntries(
-        Object.entries(guardResult.bySuite).map(([s, v]) => [s, { connections: v.connections, targets: [...v.targets] }])
-      ),
-    },
-    leftoverScratchSchemas: leftovers,
-    suites,
-    problems,
-  };
-  if (evidenceDir) {
-    fs.mkdirSync(evidenceDir, { recursive: true });
-    fs.writeFileSync(path.join(evidenceDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
-    fs.copyFileSync(guardLog, path.join(evidenceDir, 'guard.jsonl'));
-  }
-  fs.rmSync(outDir, { recursive: true, force: true });
-  console.log(JSON.stringify({ ...summary, suites: undefined }, null, 2));
-  if (problems.length) throw new Stop(problems);
-  return summary;
 };
 
 const selfTest = async () => {
@@ -484,6 +601,135 @@ const selfTest = async () => {
   // SCRAM verifier format (RFC 7677 test vector shape; the password never appears).
   const verifier = scramVerifier('pencil', Buffer.from('W22ZaJ0SNY7soEsUEjb6gQ==', 'base64'));
   assert.equal(verifier, 'SCRAM-SHA-256$4096:W22ZaJ0SNY7soEsUEjb6gQ==$WG5d8oPm3OtcPnkdi4Uo7BkeZkBFzpcXkuLmtbsT4qY=:wfPLwcE6nTWhTAmQ7tl2KeoiWGPlZqQxSrmfPwDl2dU=');
+  // --- Phase 81.2c (F15) -------------------------------------------------
+  // Forwarded Jest arguments: test selection only; nothing can replace the guard.
+  ok(checkJestArgs(['--testPathPatterns=annotation.integration', '--testNamePattern=F14']));
+  for (const arg of [
+    '--setupFilesAfterEnv=x.js', '--setupFiles=x.js', '--config=other.js', '--testEnvironment=node',
+    '--globalSetup=x.js', '--runner=x', '--testRunner=x', '--transform={}', '--moduleNameMapper={}',
+    '--resetModules', '--injectGlobals=false', '--selectProjects=x', '--rootDir=/', '--testPathPatterns',
+    '-t', 'annotation', '--testNamePattern=a b', '--testNamePattern=x --setupFiles=y',
+    '--testPathPatterns=a;b', '--testPathPatterns=(a|b)', '--testPathPatterns=a&b',
+  ])
+    assert.equal(checkJestArgs([arg]).length, 1, arg);
+  const runEnv = { CHILDBEX_81_DISPOSABLE: '1' };
+  const fakeIdentity = { database: guard.DATABASE, address: '127.0.0.1', port: 5432, version: '17.4', user: guard.TEST_ROLE };
+  const goodReport = {
+    success: true, numTotalTestSuites: 1, numFailedTests: 0, numFailedTestSuites: 0, numRuntimeErrorTestSuites: 0,
+    numPassedTests: 1, numPendingTests: 0,
+    testResults: [{ name: path.join(ROOT, 'apps', 'be', 'src', 'x.spec.ts'), status: 'passed', assertionResults: [{ status: 'passed' }] }],
+  };
+  const installedLine = JSON.stringify({ suite: 'apps/be/src/x.spec.ts', kind: 'installed', allowed: true });
+  const writes = (status, report, { signal = null, error } = {}) => ({ reportFile, guardLog }) => {
+    if (report) fs.writeFileSync(reportFile, JSON.stringify(report));
+    fs.writeFileSync(guardLog, `${installedLine}\n`);
+    return { status, signal, error };
+  };
+  const harness = (spawn, overrides = {}) => {
+    const calls = [];
+    return {
+      calls,
+      deps: {
+        quiet: true,
+        acquireRunLock: async () => {
+          calls.push('lock');
+          return { release: async () => calls.push('release') };
+        },
+        prepare: async () => {
+          calls.push('enable');
+          return { password: 'pw', identity: fakeIdentity };
+        },
+        disableTestRole: async () => {
+          calls.push('disable');
+          return [];
+        },
+        spawnJest: (args, files) => {
+          calls.push('jest');
+          return spawn(files);
+        },
+        ...overrides(calls),
+      },
+    };
+  };
+  const noOverrides = () => ({});
+  // Control: a passing run passes, under the lock, and disables the role.
+  {
+    const h = harness(writes(0, goodReport), noOverrides);
+    assert.equal((await runTests(runEnv, [], null, h.deps)).result, 'PASS');
+    assert.deepEqual(h.calls, ['lock', 'enable', 'jest', 'disable', 'release']);
+  }
+  // Every Jest failure fails the run although the guard log is clean.
+  for (const [label, spawn, pattern] of [
+    ['nonzero exit', writes(1, goodReport), /exited with status 1/],
+    ['failed test with exit 0', writes(0, { ...goodReport, success: false, numFailedTests: 1, numFailedTestSuites: 1 }), /1 test\(s\) failed/],
+    ['unsuccessful report with exit 0', writes(0, { ...goodReport, success: false }), /unsuccessful/],
+    ['suite that could not run', writes(0, { ...goodReport, success: false, numRuntimeErrorTestSuites: 1 }), /could not run/],
+    ['killed by a signal', writes(null, null, { signal: 'SIGKILL' }), /terminated by SIGKILL/],
+    ['timeout / spawn error', writes(null, null, { error: new Error('spawnSync node ETIMEDOUT') }), /did not finish/],
+    ['no report', writes(0, null), /no report/],
+    ['no suite ran', writes(0, { ...goodReport, numTotalTestSuites: 0, testResults: [] }), /No test suite ran/],
+  ]) {
+    const h = harness(spawn, noOverrides);
+    await assert.rejects(runTests(runEnv, [], null, h.deps), (e) => e instanceof Stop && pattern.test(e.message), label);
+    assert.deepEqual(h.calls, ['lock', 'enable', 'jest', 'disable', 'release'], label);
+  }
+  // Cleanup after every failure once the role may be enabled.
+  for (const [label, overrides, pattern] of [
+    ['verification of the test role fails', (calls) => ({ prepare: async () => { calls.push('enable'); throw new Stop(['Connected as "postgres"']); } }), /Connected as "postgres"/],
+    ['pre-launch failure', () => ({ spawnJest: () => { throw new Error('spawn ENOENT'); } }), /spawn ENOENT/],
+  ]) {
+    const h = harness(writes(0, goodReport), overrides);
+    await assert.rejects(runTests(runEnv, [], null, h.deps), pattern, label);
+    assert.deepEqual(h.calls.slice(-2), ['disable', 'release'], label);
+  }
+  // A cleanup failure is reported together with the original failure.
+  {
+    const h = harness(writes(1, goodReport), () => ({ disableTestRole: async () => { throw new Error('server gone'); } }));
+    await assert.rejects(runTests(runEnv, [], null, h.deps), (e) => /status 1/.test(e.message) && /Cleanup failed: server gone/.test(e.message));
+    const ok2 = harness(writes(0, goodReport), () => ({ disableTestRole: async () => { throw new Error('server gone'); } }));
+    await assert.rejects(runTests(runEnv, [], null, ok2.deps), /Cleanup failed: server gone/);
+  }
+  // A refused Jest argument stops before the lock: nothing is enabled.
+  {
+    const h = harness(writes(0, goodReport), noOverrides);
+    await assert.rejects(runTests(runEnv, ['--setupFilesAfterEnv=noop.js'], null, h.deps), /not allowed/);
+    assert.deepEqual(h.calls, []);
+  }
+  // The real flow against a fake server: role enabled, verification fails, role disabled again.
+  const statements = [];
+  const recordingServer = ({ locked = true, tester = {} } = {}) => async (config) => ({
+    query: async (sql, params) => {
+      statements.push(`${config.user}: ${sql.replace(/\s+/g, ' ').trim()}`);
+      if (/current_database\(\)/.test(sql))
+        return { rows: [config.user === guard.TEST_ROLE ? { ...server, ...tester } : { ...server, user: 'admin', superuser: true }] };
+      if (/pg_try_advisory_lock/.test(sql)) {
+        assert.deepEqual(params, [RUN_LOCK_KEY]);
+        return { rows: [{ locked }] };
+      }
+      return { rows: [] };
+    },
+    escapeLiteral: (text) => `'${text.replace(/'/g, "''")}'`,
+    end: async () => undefined,
+  });
+  const adminEnv = { CHILDBEX_81_DISPOSABLE: '1', CHILDBEX_81_ADMIN_USER: 'admin', CHILDBEX_81_ADMIN_PASSWORD: 'pw' };
+  await assert.rejects(
+    runTests(adminEnv, [], null, { quiet: true, connect: recordingServer({ tester: { superuser: true } }), spawnJest: () => assert.fail('must not launch') }),
+    /superuser/
+  );
+  const enableAt = statements.findIndex((s) => /^admin: ALTER ROLE childbex_81_tester LOGIN/.test(s));
+  const disableAt = statements.findIndex((s) => /^admin: ALTER ROLE childbex_81_tester NOLOGIN PASSWORD NULL/.test(s));
+  assert.ok(enableAt >= 0 && disableAt > enableAt, 'the role is disabled after a failed verification');
+  assert.ok(statements.findIndex((s) => /pg_try_advisory_lock/.test(s)) < enableAt, 'the run lock is taken first');
+  // Another runner holds the lock: stop (exit 3) before any change, no cleanup of the other run.
+  statements.length = 0;
+  await assert.rejects(
+    runTests(adminEnv, [], null, { quiet: true, connect: recordingServer({ locked: false }), spawnJest: () => assert.fail('must not launch') }),
+    (e) => e instanceof Stop && e.exitCode === 3 && /Another #81 runner/.test(e.message)
+  );
+  assert.ok(!statements.some((s) => /ALTER ROLE|pg_terminate_backend|DROP SCHEMA/.test(s)), 'a refused runner changes nothing');
+  statements.length = 0;
+  await assert.rejects(withTestRole(adminEnv, { connect: recordingServer({ locked: false }) }, async () => assert.fail('must not run')), /Another #81 runner/);
+  assert.ok(!statements.some((s) => /ALTER ROLE|pg_terminate_backend|DROP SCHEMA/.test(s)), '--cleanup/--check refuse during a run');
   console.log('issue81-postgres-runner self-test: OK');
 };
 
@@ -497,16 +743,18 @@ const main = async () => {
   if (own.includes('--self-test')) return selfTest();
   if (own.includes('--create')) return create(process.env);
   if (own.includes('--check')) {
-    const { identity } = await prepare(process.env);
-    const leftovers = await disableTestRole(process.env);
-    console.log(JSON.stringify({ verified: { ...identity }, leftoverScratchSchemas: leftovers }, null, 2));
+    const optIn = guard.checkOptIn(process.env);
+    if (optIn.length) throw new Stop(optIn);
+    const { outcome, leftovers } = await withTestRoleStrict(process.env, {}, () => prepare(process.env));
+    console.log(JSON.stringify({ verified: { ...outcome.identity }, leftoverScratchSchemas: leftovers }, null, 2));
     return;
   }
   if (own.includes('--run')) return runTests(process.env, jestArgs, evidenceDir);
   if (own.includes('--cleanup')) {
     const optIn = guard.checkOptIn(process.env);
     if (optIn.length) throw new Stop(optIn);
-    const leftovers = await disableTestRole(process.env);
+    // Under the run lock: never while another run is in progress.
+    const { leftovers } = await withTestRoleStrict(process.env, {}, async () => undefined);
     console.log(JSON.stringify({ testRole: 'NOLOGIN', droppedScratchSchemas: leftovers }, null, 2));
     return;
   }
@@ -521,4 +769,15 @@ if (require.main === module) {
   });
 }
 
-module.exports = { adminCredentials, scramVerifier, evaluateGuardLog, prepare, create };
+module.exports = {
+  adminCredentials,
+  scramVerifier,
+  evaluateGuardLog,
+  prepare,
+  create,
+  runTests,
+  withTestRole,
+  acquireRunLock,
+  checkJestArgs,
+  jestProblems,
+};
