@@ -33,6 +33,7 @@ import {
   withProjectMutation,
   type ProjectWriteContext,
 } from '../project-review.service';
+import { REVIEW_FREEZE_LOCK_KEY, ReviewError } from '../review.service';
 import {
   canonicalJson,
   requestHash,
@@ -50,9 +51,15 @@ export type AnnotationErrorCode =
   | 'ANNOTATION_PURGED'
   | 'IMAGE_NOT_ANNOTATABLE'
   | 'IMAGE_IDENTITY_MISMATCH'
+  | 'MUTATION_OUTCOME_UNKNOWN'
   | `INVALID_ANNOTATION:${string}`;
 
-/** A refusal. Every code except NOT_FOUND proves that nothing was committed. */
+/**
+ * A refusal. Every code except NOT_FOUND and MUTATION_OUTCOME_UNKNOWN proves
+ * that nothing was committed. MUTATION_OUTCOME_UNKNOWN (409, 81.2c F14): this
+ * request was refused, but an earlier request with the same key may still be
+ * in flight; the client keeps the key and retries it unchanged.
+ */
 export class AnnotationError extends Error {
   constructor(
     readonly status: 404 | 409 | 410 | 422,
@@ -213,6 +220,58 @@ const replayBeforeMutation = (
     if (chain.studyId !== scope.studyId) throw notFound();
     return findReplay(transaction, annotationId, mutationId, owner, scope, hash);
   });
+
+/**
+ * True while another transaction holds the review-mutation lock in shared
+ * mode, i.e. a guarded clinical write (possibly an earlier request with this
+ * key) is between its freeze check and its commit. Read outside any
+ * transaction and before the ledger is read again: a writer that is not seen
+ * here has already ended, so a fresh snapshot taken afterwards sees its rows.
+ */
+const reviewWritersInFlight = async () => {
+  const [{ inFlight }] = await sequelize.query<{ inFlight: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+       WHERE l.locktype = 'advisory' AND d.datname = current_database()
+         AND l.classid::bigint = (:key::bigint >> 32)
+         AND l.objid::bigint = (:key::bigint & 4294967295)
+         AND l.objsubid = 1 AND l.mode = 'ShareLock' AND l.granted
+         AND l.pid <> pg_backend_pid()
+     ) AS "inFlight"`,
+    { replacements: { key: REVIEW_FREEZE_LOCK_KEY }, type: QueryTypes.SELECT }
+  );
+  return inFlight;
+};
+
+/**
+ * 81.2c (F14). The #99 guard refused this request (REVIEW_FROZEN /
+ * REVIEW_LOCKED) after its first replay lookup. A request with the same key
+ * may have committed since, or may still be in flight. Reconcile, with the
+ * current authorization and scope checks and without any write:
+ * - committed: answer its replay (never "not committed");
+ * - a guarded write may still commit: MUTATION_OUTCOME_UNKNOWN (keep the key);
+ * - otherwise the refusal stands: nothing with this key was or will be
+ *   committed by a request that had reached the guard.
+ */
+const reconcileRefusal = async (
+  error: unknown,
+  scope: ProjectWriteContext,
+  annotationId: string,
+  mutationId: string,
+  owner: string,
+  hash: string
+): Promise<AnnotationWriteResult> => {
+  if (
+    !(error instanceof ReviewError) ||
+    (error.code !== 'REVIEW_FROZEN' && error.code !== 'REVIEW_LOCKED')
+  )
+    throw error;
+  const inFlight = await reviewWritersInFlight();
+  const replay = await replayBeforeMutation(scope, annotationId, mutationId, owner, hash);
+  if (replay) return replay;
+  if (inFlight) throw new AnnotationError(409, 'MUTATION_OUTCOME_UNKNOWN');
+  throw error;
+};
 
 const appendLedger = (
   transaction: Transaction,
@@ -446,7 +505,7 @@ export const putAnnotation = async (
     });
   } catch (error) {
     if (error instanceof UniqueConstraintError) throw notFound();
-    throw error;
+    return reconcileRefusal(error, scope, annotationId, mutationId, owner, hash);
   }
 };
 
@@ -462,31 +521,35 @@ export const deleteAnnotation = async (
   const hash = requestHash({ op: 'delete', expectedRevision });
   const early = await replayBeforeMutation(scope, annotationId, mutationId, owner, hash);
   if (early) return early;
-  return withProjectMutation(ctx, scope, async (transaction, reviewer) => {
-    if (reviewer.id !== owner) throw notFound();
-    const replay = await findReplay(transaction, annotationId, mutationId, owner, scope, hash);
-    if (replay) return replay;
-    const row = await readRow(annotationId, transaction, true);
-    if (!row || !isOwn(row, owner, scope)) throw notFound();
-    if (row.revision !== expectedRevision)
-      throw new AnnotationError(409, 'REVISION_CONFLICT', view(row));
-    if (row.deleted) {
+  try {
+    return await withProjectMutation(ctx, scope, async (transaction, reviewer) => {
+      if (reviewer.id !== owner) throw notFound();
+      const replay = await findReplay(transaction, annotationId, mutationId, owner, scope, hash);
+      if (replay) return replay;
+      const row = await readRow(annotationId, transaction, true);
+      if (!row || !isOwn(row, owner, scope)) throw notFound();
+      if (row.revision !== expectedRevision)
+        throw new AnnotationError(409, 'REVISION_CONFLICT', view(row));
+      if (row.deleted) {
+        await appendLedger(transaction, row, {
+          mutationId, action: 'unchanged', revisionBefore: row.revision,
+          revisionAfter: row.revision, resultDeleted: true, hash, status: 200,
+        });
+        return applied(transaction, annotationId, 200, 'unchanged');
+      }
+      await sequelize.query(
+        `UPDATE project_image_annotations
+         SET revision = revision + 1, deleted = true, "deletedAt" = now(), "updatedAt" = now()
+         WHERE id = :id AND "ownerId" = :owner AND revision = :expected`,
+        { replacements: { id: annotationId, owner, expected: expectedRevision }, transaction }
+      );
       await appendLedger(transaction, row, {
-        mutationId, action: 'unchanged', revisionBefore: row.revision,
-        revisionAfter: row.revision, resultDeleted: true, hash, status: 200,
+        mutationId, action: 'deleted', revisionBefore: row.revision,
+        revisionAfter: row.revision + 1, resultDeleted: true, hash, status: 200,
       });
-      return applied(transaction, annotationId, 200, 'unchanged');
-    }
-    await sequelize.query(
-      `UPDATE project_image_annotations
-       SET revision = revision + 1, deleted = true, "deletedAt" = now(), "updatedAt" = now()
-       WHERE id = :id AND "ownerId" = :owner AND revision = :expected`,
-      { replacements: { id: annotationId, owner, expected: expectedRevision }, transaction }
-    );
-    await appendLedger(transaction, row, {
-      mutationId, action: 'deleted', revisionBefore: row.revision,
-      revisionAfter: row.revision + 1, resultDeleted: true, hash, status: 200,
+      return applied(transaction, annotationId, 200, 'deleted');
     });
-    return applied(transaction, annotationId, 200, 'deleted');
-  });
+  } catch (error) {
+    return reconcileRefusal(error, scope, annotationId, mutationId, owner, hash);
+  }
 };
