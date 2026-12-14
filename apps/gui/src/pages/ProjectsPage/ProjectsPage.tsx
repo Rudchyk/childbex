@@ -16,7 +16,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { generatePath, Link as RouteLink, useParams } from 'react-router-dom';
+import { generatePath, Link as RouteLink } from 'react-router-dom';
 import { guiRoutes } from '@libs/constants';
 import {
   CreateResearchProjectBodySchema,
@@ -27,7 +27,6 @@ import { DefaultLayout } from '../../layouts';
 import {
   useArchiveProjectMutation,
   useCreateProjectMutation,
-  useGetProjectQuery,
   useListArchivedProjectsQuery,
   useListProjectsQuery,
   useRestoreProjectMutation,
@@ -35,8 +34,6 @@ import {
   type ProjectScope,
 } from '../../store/apis/lib/projectApi';
 import { isFetchBaseQueryError } from '../../utils';
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const ProjectError = ({ error }: { error: unknown }) => {
   const status = isFetchBaseQueryError(error) ? error.status : undefined;
@@ -388,59 +385,6 @@ export const Component = () => {
 export const ArchivedProjectsPage = () => {
   const { sessionKey } = useAuth();
   return <ProjectCards key={sessionKey ?? 'signed-out'} archived />;
-};
-
-/** Phase 100.2 creates the route and verifies context; clinical hierarchy follows in 100.3. */
-export const ProjectClinicalUnavailable = () => {
-  const { projectId = '' } = useParams<{ projectId: string }>();
-  const { userId, sessionKey, canReadProjects } = useAuth();
-  const valid = UUID.test(projectId);
-  const {
-    currentData: project,
-    isFetching,
-    isError,
-    error,
-  } = useGetProjectQuery(
-    { projectId, subject: userId ?? '', sessionKey: sessionKey ?? '' },
-    { skip: !valid || !userId || !sessionKey || !canReadProjects }
-  );
-  const current = project?.id === projectId ? project : undefined;
-  return (
-    <DefaultLayout
-      breadcrumbs={[
-        { label: 'Projects', to: guiRoutes.projects },
-        { label: current?.name ?? 'Project' },
-      ]}
-    >
-      <Stack spacing={2}>
-        <Typography variant="h4" component="h1">
-          {current?.name ?? 'Research Project'}
-        </Typography>
-        {!valid ? (
-          <Alert severity="error">Project unavailable.</Alert>
-        ) : !canReadProjects ? (
-          <Alert severity="warning">
-            You do not have access to this project.
-          </Alert>
-        ) : isFetching && !current ? (
-          <LinearProgress aria-label="Loading project" />
-        ) : isError ? (
-          <ProjectError error={error} />
-        ) : current?.status !== 'ACTIVE' ? (
-          <Alert severity="warning">Project unavailable.</Alert>
-        ) : (
-          <Alert severity="info">
-            <AlertTitle>Clinical screens unavailable</AlertTitle>
-            Patient, Study, Series and review screens will be available in a
-            later phase.
-          </Alert>
-        )}
-        <Button component={RouteLink} to={guiRoutes.projects}>
-          Choose another project
-        </Button>
-      </Stack>
-    </DefaultLayout>
-  );
 };
 
 export const LegacyClinicalUnavailable = () => (

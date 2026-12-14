@@ -10,9 +10,9 @@ mode. HTTP 410 means the deployments are incompatible or the operation is
 retired; the GUI presents an unavailable state and does not retry a legacy
 clinical route.
 
-Phase 100.2 registers UUID project routes and management screens in scoped
-mode. Patient, Study, Series, file and clinical review screens on those routes
-show an explicit unavailable state until later Issue #100 phases. Legacy
+Phase 100.2 registered UUID project routes and management screens in scoped
+mode. Phase 100.3 fills the Patient → Study → Series routes with scoped reads
+and a read-only private Viewer. Clinical mutations remain unavailable. Legacy
 `/patients` and `/llm` GUI screens are unavailable in scoped mode. The public
 `/dwv` Viewer remains available in both modes. Project selection comes from
 the URL of each tab; no default project or clinical data is seeded.
@@ -51,3 +51,34 @@ The project-management screens use the existing `/api/v1/projects` family and
 shared project schemas. A 410 from these APIs is shown as a deployment
 compatibility error. Archive preserves membership, review history and files.
 No clinical backfill or API mode switch is part of this phase.
+
+## Phase 100.3 read-only hierarchy
+
+The GUI calls `GET /projects/:projectId/patients`,
+`GET /projects/:projectId/patients/:patientId`,
+`GET /projects/:projectId/patients/:patientId/studies`,
+`GET /projects/:projectId/patients/:patientId/studies/:studyId/series`, and
+`GET /projects/:projectId/patients/:patientId/series/:seriesId` through the
+configured `/api/v1` base URL. Every query key and tag carries the
+authorization generation and project UUID. No route chooses a project for the
+user. The Series route verifies the returned project, patient, Study and
+Series identifiers before displaying detail or mounting the Viewer.
+
+The private Viewer loads only the nonbroken `fileUrl` values supplied by the
+scoped Series response. Each must exactly match the expected protected
+`/api/v1/projects/.../images/:imageId/file` path; the URL is resolved against
+the configured API origin without adding another `/api/v1`. The Viewer is
+remounted when generation, subject, project, patient, Series or current image
+set revision changes. Header preparation checks the live session again after
+token refresh, and DWV checks it immediately before issuing its URL load.
+Delayed load callbacks from an obsolete context are ignored. A failed or
+partial DICOM load never authorizes a clinical review action; those controls
+are absent in this phase. A file request already accepted by the backend may
+still finish after client cancellation.
+
+Only doctor and principle users without technical administrator capability
+see their own votes, comments and completion status returned by the scoped
+API. The current image-set revision is shown separately from a historical
+stored completion revision when they differ. Technical administrators and
+ordinary archive users see physical hierarchy only. Clinical writes,
+peer review, membership management and dataset actions are deferred.

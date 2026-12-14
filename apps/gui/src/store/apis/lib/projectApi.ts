@@ -1,6 +1,11 @@
 import { generatePath } from 'react-router-dom';
 import { apiRoutes } from '@libs/constants';
 import {
+  ProjectPatientSchema,
+  ProjectPatientsSchema,
+  ProjectSeriesDetailSchema,
+  ProjectSeriesListSchema,
+  ProjectStudiesSchema,
   type CreateResearchProjectBody,
   type ResearchProjectRecord,
   type UpdateResearchProjectBody,
@@ -10,6 +15,14 @@ import type { SubjectBoundArgs } from '../../../auth/reauth';
 
 export type ProjectScope = { subject: string; sessionKey: string };
 export type ProjectContext = ProjectScope & { projectId: string };
+export type ProjectPatientContext = ProjectContext & { patientId: string };
+export type ProjectStudyContext = ProjectPatientContext & { studyId: string };
+export type ProjectSeriesContext = ProjectPatientContext & { seriesId: string };
+export type ProjectPatient = typeof ProjectPatientSchema.static;
+export type ProjectPatients = typeof ProjectPatientsSchema.static;
+export type ProjectStudies = typeof ProjectStudiesSchema.static;
+export type ProjectSeriesList = typeof ProjectSeriesListSchema.static;
+export type ProjectSeriesDetail = typeof ProjectSeriesDetailSchema.static;
 type CreateBody = CreateResearchProjectBody;
 type UpdateBody = UpdateResearchProjectBody;
 
@@ -43,6 +56,88 @@ export const projectApi = apiStore.injectEndpoints({
     getProject: builder.query<ResearchProjectRecord, ProjectContext>({
       query: ({ projectId, subject, sessionKey }): SubjectBoundArgs => ({
         url: generatePath(apiRoutes.project, { projectId }),
+        subject,
+        sessionKey,
+      }),
+      providesTags: (_result, _error, scope) => [projectTag(scope)],
+    }),
+    getProjectPatients: builder.query<ProjectPatients, ProjectContext>({
+      query: ({ projectId, subject, sessionKey }): SubjectBoundArgs => ({
+        url: generatePath(apiRoutes.projectPatients, { projectId }),
+        subject,
+        sessionKey,
+      }),
+      providesTags: (_result, _error, scope) => [projectTag(scope)],
+    }),
+    getProjectPatient: builder.query<ProjectPatient, ProjectPatientContext>({
+      query: ({
+        projectId,
+        patientId,
+        subject,
+        sessionKey,
+      }): SubjectBoundArgs => ({
+        url: generatePath(apiRoutes.projectPatient, { projectId, patientId }),
+        subject,
+        sessionKey,
+      }),
+      providesTags: (_result, _error, scope) => [projectTag(scope)],
+    }),
+    getProjectPatientStudies: builder.query<
+      ProjectStudies,
+      ProjectPatientContext
+    >({
+      query: ({
+        projectId,
+        patientId,
+        subject,
+        sessionKey,
+      }): SubjectBoundArgs => ({
+        url: generatePath(apiRoutes.projectPatientStudies, {
+          projectId,
+          patientId,
+        }),
+        subject,
+        sessionKey,
+      }),
+      providesTags: (_result, _error, scope) => [projectTag(scope)],
+    }),
+    getProjectStudySeries: builder.query<
+      ProjectSeriesList,
+      ProjectStudyContext
+    >({
+      query: ({
+        projectId,
+        patientId,
+        studyId,
+        subject,
+        sessionKey,
+      }): SubjectBoundArgs => ({
+        url: generatePath(apiRoutes.projectStudySeries, {
+          projectId,
+          patientId,
+          studyId,
+        }),
+        subject,
+        sessionKey,
+      }),
+      providesTags: (_result, _error, scope) => [projectTag(scope)],
+    }),
+    getProjectSeriesDetail: builder.query<
+      ProjectSeriesDetail,
+      ProjectSeriesContext
+    >({
+      query: ({
+        projectId,
+        patientId,
+        seriesId,
+        subject,
+        sessionKey,
+      }): SubjectBoundArgs => ({
+        url: generatePath(apiRoutes.projectSeries, {
+          projectId,
+          patientId,
+          seriesId,
+        }),
         subject,
         sessionKey,
       }),
@@ -108,6 +203,11 @@ export const {
   useListProjectsQuery,
   useListArchivedProjectsQuery,
   useGetProjectQuery,
+  useGetProjectPatientsQuery,
+  useGetProjectPatientQuery,
+  useGetProjectPatientStudiesQuery,
+  useGetProjectStudySeriesQuery,
+  useGetProjectSeriesDetailQuery,
   useCreateProjectMutation,
   useUpdateProjectMutation,
   useArchiveProjectMutation,

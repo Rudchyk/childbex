@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import {
   ResearchProjectStatus,
   type ResearchProjectRecord,
@@ -7,7 +7,6 @@ import {
 import {
   ArchivedProjectsPage,
   Component as ProjectsPage,
-  ProjectClinicalUnavailable,
 } from './ProjectsPage';
 
 const mockProject: ResearchProjectRecord = {
@@ -29,7 +28,6 @@ const mockUpdate = jest.fn();
 const mockArchive = jest.fn();
 const mockRestore = jest.fn();
 const mockArchivedQuery = jest.fn();
-const mockGetProject = jest.fn();
 
 jest.mock('../../auth/useAuth', () => ({
   useAuth: () => ({
@@ -53,7 +51,6 @@ jest.mock('../../store/apis/lib/projectApi', () => ({
     mockArchivedQuery(options);
     return { currentData: mockArchived, isFetching: false, isError: false };
   },
-  useGetProjectQuery: (...args: unknown[]) => mockGetProject(...args),
   useCreateProjectMutation: () => [mockCreate, { isLoading: false }],
   useUpdateProjectMutation: () => [mockUpdate, { isLoading: false }],
   useArchiveProjectMutation: () => [mockArchive, { isLoading: false }],
@@ -74,11 +71,6 @@ beforeEach(() => {
   mockArchive.mockReset().mockImplementation(resolves);
   mockRestore.mockReset().mockImplementation(resolves);
   mockArchivedQuery.mockReset();
-  mockGetProject.mockReset().mockReturnValue({
-    currentData: mockProject,
-    isFetching: false,
-    isError: false,
-  });
 });
 
 describe('Research Project management', () => {
@@ -212,44 +204,5 @@ describe('Research Project management', () => {
     expect(mockArchivedQuery).toHaveBeenCalledWith({ skip: true });
     expect(screen.queryByText('Synthetic Project')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
-  });
-
-  it('verifies UUID context and keeps clinical hierarchy unavailable', () => {
-    const renderPath = (path: string) =>
-      render(
-        <MemoryRouter initialEntries={[path]}>
-          <Routes>
-            <Route
-              path="/projects/:projectId/patients"
-              element={<ProjectClinicalUnavailable />}
-            />
-          </Routes>
-        </MemoryRouter>
-      );
-    const view = renderPath(`/projects/${mockProject.id}/patients`);
-    expect(
-      screen.getByRole('heading', { name: 'Synthetic Project' })
-    ).toBeTruthy();
-    expect(screen.getByText('Clinical screens unavailable')).toBeTruthy();
-    expect(mockGetProject).toHaveBeenCalledWith(
-      {
-        projectId: mockProject.id,
-        subject: 'synthetic-admin',
-        sessionKey: 'scope-admin',
-      },
-      { skip: false }
-    );
-    view.unmount();
-    mockGetProject.mockClear();
-    renderPath('/projects/not-a-uuid/patients');
-    expect(screen.getByText('Project unavailable.')).toBeTruthy();
-    expect(mockGetProject).toHaveBeenCalledWith(
-      {
-        projectId: 'not-a-uuid',
-        subject: 'synthetic-admin',
-        sessionKey: 'scope-admin',
-      },
-      { skip: true }
-    );
   });
 });

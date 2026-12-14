@@ -98,17 +98,19 @@ export const appRoutes: RouteObject[] = [
                     ).ArchivedProjectsPage,
                   }),
                 },
-                ...[
-                  guiRoutes.projectPatients,
-                  guiRoutes.projectPatient,
-                  guiRoutes.projectStudy,
-                  guiRoutes.projectSeries,
-                ].map((path) => ({
+                ...(
+                  [
+                    [guiRoutes.projectPatients, 'ProjectPatientsPage'],
+                    [guiRoutes.projectPatient, 'ProjectPatientPage'],
+                    [guiRoutes.projectStudy, 'ProjectStudyPage'],
+                    [guiRoutes.projectSeries, 'ProjectSeriesPage'],
+                  ] as const
+                ).map(([path, component]) => ({
                   path,
                   lazy: async () => ({
                     Component: (
-                      await import('../pages/ProjectsPage/ProjectsPage')
-                    ).ProjectClinicalUnavailable,
+                      await import('../pages/ProjectsPage/ProjectClinicalPages')
+                    )[component],
                   }),
                 })),
                 {

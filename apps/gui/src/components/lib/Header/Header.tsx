@@ -20,9 +20,9 @@ export const Header = () => {
   const matches = useMediaQuery(theme.breakpoints.down('sm'));
   return (
     <AppBar position="static">
-      <Toolbar>
+      <Toolbar sx={{ flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
         <Stack
-          sx={{ flexGrow: 1, minWidth: 0 }}
+          sx={{ flexGrow: 1, minWidth: 0, order: 0 }}
           direction="row"
           alignItems="center"
         >
@@ -37,8 +37,13 @@ export const Header = () => {
             <img alt={title} src="/logo-white.svg" width={139} height={30} />
           </Link>
         </Stack>
-        <Stack direction="row" spacing={matches ? 0.5 : 2} alignItems="center">
-          <ProjectContextHeader />
+        <ProjectContextHeader />
+        <Stack
+          direction="row"
+          spacing={matches ? 0.5 : 2}
+          alignItems="center"
+          sx={{ order: 2 }}
+        >
           <NavMenu />
           <ThemeSwitcher />
           <HeaderAuth />

@@ -242,4 +242,113 @@ describe('scoped project RTK Query cache', () => {
       delete process.env.VITE_PUBLIC_API;
     }
   });
+
+  it('uses scoped read paths and keeps a shared Series separate in two project caches', async () => {
+    process.env.VITE_PUBLIC_API = 'https://example.invalid/api/v1';
+    const { apiStore } = require('./apiStore') as typeof import('./apiStore');
+    const { projectApi } =
+      require('./projectApi') as typeof import('./projectApi');
+    const store = configureStore({
+      reducer: { [apiStore.reducerPath]: apiStore.reducer },
+      middleware: (getDefault) => getDefault().concat(apiStore.middleware),
+    });
+    const originalWindow = (globalThis as { window?: unknown }).window;
+    const originalFetch = globalThis.fetch;
+    const token = jwt('synthetic-reader');
+    (globalThis as { window?: unknown }).window = {
+      keycloak: {
+        token,
+        clientId: 'dashboard',
+        updateToken: async () => false,
+      },
+    };
+    const patientId = '00000000-0000-4000-8000-000000000002';
+    const studyId = '00000000-0000-4000-8000-000000000003';
+    const seriesId = '00000000-0000-4000-8000-000000000004';
+    const secondProjectId = '00000000-0000-4000-8000-000000000005';
+    const requested: string[] = [];
+    globalThis.fetch = jest.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      requested.push(path);
+      const body = path.endsWith(`/series/${seriesId}`)
+        ? {
+            projectId: path.includes(secondProjectId)
+              ? secondProjectId
+              : project.id,
+            patientId,
+            studyId,
+            ownCompletion: null,
+            images: [
+              {
+                ownVote: path.includes(secondProjectId)
+                  ? { vote: 'normal' }
+                  : { vote: 'abnormal' },
+              },
+            ],
+          }
+        : path.endsWith(`/patients/${patientId}`)
+        ? {
+            id: patientId,
+            name: 'Synthetic Patient',
+            studyCount: 1,
+            seriesCount: 1,
+            imageCount: 1,
+          }
+        : [];
+      return new Response(JSON.stringify(body), {
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    try {
+      const scope = { subject: 'synthetic-reader', sessionKey: scopeOf(token) };
+      const first = {
+        ...scope,
+        projectId: project.id,
+        patientId,
+        studyId,
+        seriesId,
+      };
+      const second = { ...first, projectId: secondProjectId };
+      await store
+        .dispatch(projectApi.endpoints.getProjectPatients.initiate(first))
+        .unwrap();
+      await store
+        .dispatch(projectApi.endpoints.getProjectPatient.initiate(first))
+        .unwrap();
+      await store
+        .dispatch(projectApi.endpoints.getProjectPatientStudies.initiate(first))
+        .unwrap();
+      await store
+        .dispatch(projectApi.endpoints.getProjectStudySeries.initiate(first))
+        .unwrap();
+      await store
+        .dispatch(projectApi.endpoints.getProjectSeriesDetail.initiate(first))
+        .unwrap();
+      await store
+        .dispatch(projectApi.endpoints.getProjectSeriesDetail.initiate(second))
+        .unwrap();
+      expect(requested).toEqual([
+        `/api/v1/projects/${project.id}/patients`,
+        `/api/v1/projects/${project.id}/patients/${patientId}`,
+        `/api/v1/projects/${project.id}/patients/${patientId}/studies`,
+        `/api/v1/projects/${project.id}/patients/${patientId}/studies/${studyId}/series`,
+        `/api/v1/projects/${project.id}/patients/${patientId}/series/${seriesId}`,
+        `/api/v1/projects/${secondProjectId}/patients/${patientId}/series/${seriesId}`,
+      ]);
+      expect(
+        projectApi.endpoints.getProjectSeriesDetail.select(first)(
+          store.getState()
+        ).data?.images[0].ownVote?.vote
+      ).toBe('abnormal');
+      expect(
+        projectApi.endpoints.getProjectSeriesDetail.select(second)(
+          store.getState()
+        ).data?.images[0].ownVote?.vote
+      ).toBe('normal');
+    } finally {
+      globalThis.fetch = originalFetch;
+      (globalThis as { window?: unknown }).window = originalWindow;
+      delete process.env.VITE_PUBLIC_API;
+    }
+  });
 });

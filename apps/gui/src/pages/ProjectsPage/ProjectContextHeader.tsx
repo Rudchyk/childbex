@@ -42,7 +42,10 @@ export const ProjectContextHeader = () => {
         display: 'flex',
         alignItems: 'center',
         gap: 1,
-        maxWidth: { xs: 125, sm: 280 },
+        order: { xs: 3, sm: 1 },
+        width: { xs: '100%', sm: 'auto' },
+        maxWidth: { xs: 'none', sm: 280 },
+        pb: { xs: 1, sm: 0 },
       }}
     >
       <Typography
@@ -69,8 +72,9 @@ export const ProjectContextHeader = () => {
         }
         sx={{
           color: 'inherit',
-          minWidth: { xs: 110, sm: 175 },
-          maxWidth: 230,
+          minWidth: { xs: 0, sm: 175 },
+          width: { xs: '100%', sm: 'auto' },
+          maxWidth: { xs: 'none', sm: 230 },
           '& .MuiSvgIcon-root': { color: 'inherit' },
         }}
       >
