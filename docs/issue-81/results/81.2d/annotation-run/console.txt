@@ -22,84 +22,84 @@ libs-helpers: ✓ built in 1.56s
 be: > jest --passWithNoTests=true --ci --runInBand --json --outputFile=<tmp>\jest-report.json --setupFilesAfterEnv=<repo>\scripts\issue81-jest-db-guard.js --testPathPatterns=annotation.integration
 be:   console.warn
 be:     Committing transaction e542e48e-30e6-47da-9df9-23e7922dad7c failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1087:5)
 be:   console.warn
 be:     Committing transaction 3fa1ab16-63bb-45ca-890b-2c4d74ccc234 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1111:5)
 be:   console.warn
 be:     Committing transaction 1acea39d-85d1-427f-be25-5e73b4ab9642 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1115:5)
 be:   console.warn
 be:     Committing transaction 0f3576fb-69a4-46f1-9d85-3ddc17526a15 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1122:5)
 be:   console.warn
 be:     Committing transaction 14690c1f-dcaf-4d7a-9eb5-bca3cdcb8810 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1130:5)
 be:   console.warn
 be:     Committing transaction 4beea458-702f-4c94-8504-116772a3e124 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1230:5)
 be:   console.warn
 be:     Committing transaction f1c32ad6-6cbb-4efb-b6b7-40f83d594d83 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1232:5)
 be:   console.warn
 be:     Committing transaction e37045b5-b6d4-46e5-b4c6-3b90c8c4eb63 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1244:5)
 be:   console.warn
 be:     Committing transaction f237955c-45ac-4300-8c79-0ed60f613332 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1256:5)
 be:   console.warn
 be:     Committing transaction 14ad9cba-57cd-45df-bec6-05088993d3f4 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1261:5)
 be:   console.warn
 be:     Committing transaction deaa696e-164c-4929-b09f-475ff69b91c0 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1268:5)
 be:   console.warn
 be:     Committing transaction 0aed668a-63e4-48f0-9105-85b15ab61e96 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)

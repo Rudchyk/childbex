@@ -25,7 +25,7 @@ be: > jest --passWithNoTests=true --ci --runInBand --json --outputFile=<tmp>\jes
 be:  FAIL   be  src/services/review.integration.spec.ts (78.141 s)
 be:   ● review semantics (PostgreSQL) › migration 202610050000-series-review-completions › reverts only while no reviewer opinion would be lost; re-applies cleanly
 be:     MigrationError: Migration 202612130000-project-archive-race-hardening (down) failed: Original error: Migration "202612130000-project-archive-race-hardening" cannot be reverted (it would lose data).
-be: 
+be:
 be:       1050 |       await completeSeries();
 be:       1051 |       // The later migration (vote revisions) is reverted first.
 be:     > 1052 |       expect((await migrator.migrateDown(sequelize)).map(({ name }) => name)).toEqual([
@@ -33,13 +33,13 @@ be:            |               ^
 be:       1053 |         '202611300000-review-vote-revision',
 be:       1054 |       ]);
 be:       1055 |       await expect(migrator.migrateDown(sequelize)).rejects.toThrow(/revert/i);
-be: 
+be:
 be:       at ../../node_modules/umzug/src/umzug.ts:321:17
 be:       at async Umzug.runCommand (../../node_modules/umzug/src/umzug.ts:210:14)
 be:       at async Object.<anonymous> (src/services/review.integration.spec.ts:1052:15)
 be:     Cause:
 be:     IrreversibleMigrationError: Migration "202612130000-project-archive-race-hardening" cannot be reverted (it would lose data).
-be: 
+be:
 be:       42 |       down: ({ context }) => {
 be:       43 |         if (!migration.down) {
 be:     > 44 |           throw new IrreversibleMigrationError(migration.name);
@@ -47,14 +47,14 @@ be:          |                 ^
 be:       45 |         }
 be:       46 |         return migration.down(context);
 be:       47 |       },
-be: 
+be:
 be:       at Object.down (src/db/migrator.ts:44:17)
 be:       at ../../node_modules/umzug/src/umzug.ts:319:23
 be:       at async Umzug.runCommand (../../node_modules/umzug/src/umzug.ts:210:14)
 be:       at async Object.<anonymous> (src/services/review.integration.spec.ts:1052:15)
 be:   ● review semantics (PostgreSQL) › migration 202611300000-review-vote-revision › gives existing votes revision 1 and changes nothing else; reverts without losing a vote; re-applies
 be:     MigrationError: Migration 202612130000-project-archive-race-hardening (down) failed: Original error: Migration "202612130000-project-archive-race-hardening" cannot be reverted (it would lose data).
-be: 
+be:
 be:       1087 |     it('gives existing votes revision 1 and changes nothing else; reverts without losing a vote; re-applies', async () => {
 be:       1088 |       // Votes written before the migration (schema without the column).
 be:     > 1089 |       expect((await migrator.migrateDown(sequelize)).map(({ name }) => name)).toEqual([REVISION]);
@@ -62,13 +62,13 @@ be:            |               ^
 be:       1090 |       expect(
 be:       1091 |         await rows(`SELECT column_name FROM information_schema.columns
 be:       1092 |                     WHERE table_name = 'patient_image_review_votes' AND column_name = 'revision'`)
-be: 
+be:
 be:       at ../../node_modules/umzug/src/umzug.ts:321:17
 be:       at async Umzug.runCommand (../../node_modules/umzug/src/umzug.ts:210:14)
 be:       at async Object.<anonymous> (src/services/review.integration.spec.ts:1089:15)
 be:     Cause:
 be:     IrreversibleMigrationError: Migration "202612130000-project-archive-race-hardening" cannot be reverted (it would lose data).
-be: 
+be:
 be:       42 |       down: ({ context }) => {
 be:       43 |         if (!migration.down) {
 be:     > 44 |           throw new IrreversibleMigrationError(migration.name);
@@ -76,7 +76,7 @@ be:          |                 ^
 be:       45 |         }
 be:       46 |         return migration.down(context);
 be:       47 |       },
-be: 
+be:
 be:       at Object.down (src/db/migrator.ts:44:17)
 be:       at ../../node_modules/umzug/src/umzug.ts:319:23
 be:       at async Umzug.runCommand (../../node_modules/umzug/src/umzug.ts:210:14)
@@ -172,7 +172,7 @@ be:           },
 be:           Object {
 be:             "columns": Array [
 be:               "patientImageId",
-be: 
+be:
 be:       241 |       ),
 be:       242 |     });
 be:     > 243 |     expect(normalize(migrated)).toEqual(normalize(synced));
@@ -180,17 +180,17 @@ be:           |                                 ^
 be:       244 |   });
 be:       245 |
 be:       246 |   it('rolls back only the latest migration', async () => {
-be: 
+be:
 be:       at Object.<anonymous> (src/db/migrations.integration.spec.ts:243:33)
 be:  PASS   be  src/services/dataset-snapshot/dataset-snapshot.integration.spec.ts (60.366 s)
 be:   ● Console
 be:     console.info
 be:       [capture-timing] lock-acquisition timeout: REVIEW_FREEZE_CHANGING after 15093 ms (CAPTURE_LOCK_TIMEOUT=15s); concurrent vote refused in 3 ms
-be: 
+be:
 be:       at Object.<anonymous> (src/services/dataset-snapshot/dataset-snapshot.integration.spec.ts:801:15)
 be:     console.info
 be:       [capture-timing] uncontended capture window (lock held, label mutations refused): 5.0 ms; whole finalization: 111 ms
-be: 
+be:
 be:       at Object.<anonymous> (src/services/dataset-snapshot/dataset-snapshot.integration.spec.ts:843:13)
 be:  PASS   be  src/services/hierarchy.integration.spec.ts (32.526 s)
 be:  PASS   be  src/db/project-archive-race.integration.spec.ts (18.494 s)
@@ -210,7 +210,7 @@ be:           at async <repo>\apps\be\src\services\project-review.service.ts:339
 be:           at async <repo>\node_modules\sequelize\src\sequelize.js:1197:18
 be:           at async runReviewAction (<repo>\apps\be\src\api\v1\lib\review.helpers.ts:82:12)
 be:           at async Object.handler (<repo>\apps\be\src\api\v1\routes\project-review.api.routes.ts:69:9)
-be: 
+be:
 be:       at defaultErrorHandler (../../node_modules/@whatwg-node/server/cjs/plugins/useErrorHandling.js:16:17)
 be:       at ../../node_modules/@whatwg-node/server/cjs/plugins/useErrorHandling.js:47:139
 be:     console.error
@@ -225,7 +225,7 @@ be:           at async <repo>\apps\be\src\services\project-review.service.ts:566
 be:           at async <repo>\node_modules\sequelize\src\sequelize.js:1197:18
 be:           at async runReviewAction (<repo>\apps\be\src\api\v1\lib\review.helpers.ts:82:12)
 be:           at async Object.handler (<repo>\apps\be\src\api\v1\routes\project-review.api.routes.ts:144:9)
-be: 
+be:
 be:       at defaultErrorHandler (../../node_modules/@whatwg-node/server/cjs/plugins/useErrorHandling.js:16:17)
 be:       at ../../node_modules/@whatwg-node/server/cjs/plugins/useErrorHandling.js:47:139
 be:  PASS   be  src/db/backfill/dicom-metadata.integration.spec.ts (8.186 s)

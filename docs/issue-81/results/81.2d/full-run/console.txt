@@ -29,7 +29,7 @@ be:       Array [
 be:     -   "202611300000-review-vote-revision",
 be:     +   "202612140000-project-image-annotations",
 be:       ]
-be: 
+be:
 be:       1051 |       await completeSeries();
 be:       1052 |       // The later migration (vote revisions) is reverted first.
 be:     > 1053 |       expect((await migrator.migrateDown(sequelize)).map(({ name }) => name)).toEqual([
@@ -37,7 +37,7 @@ be:            |                                                                
 be:       1054 |         '202611300000-review-vote-revision',
 be:       1055 |       ]);
 be:       1056 |       await expect(migrator.migrateDown(sequelize)).rejects.toThrow(/revert/i);
-be: 
+be:
 be:       at Object.<anonymous> (src/services/review.integration.spec.ts:1053:79)
 be:   ● review semantics (PostgreSQL) › migration 202611300000-review-vote-revision › gives existing votes revision 1 and changes nothing else; reverts without losing a vote; re-applies
 be:     expect(received).toEqual(expected) // deep equality
@@ -47,7 +47,7 @@ be:       Array [
 be:     -   "202611300000-review-vote-revision",
 be:     +   "202612140000-project-image-annotations",
 be:       ]
-be: 
+be:
 be:       1088 |     it('gives existing votes revision 1 and changes nothing else; reverts without losing a vote; re-applies', async () => {
 be:       1089 |       // Votes written before the migration (schema without the column).
 be:     > 1090 |       expect((await migrator.migrateDown(sequelize)).map(({ name }) => name)).toEqual([REVISION]);
@@ -55,7 +55,7 @@ be:            |                                                                
 be:       1091 |       expect(
 be:       1092 |         await rows(`SELECT column_name FROM information_schema.columns
 be:       1093 |                     WHERE table_name = 'patient_image_review_votes' AND column_name = 'revision'`)
-be: 
+be:
 be:       at Object.<anonymous> (src/services/review.integration.spec.ts:1090:79)
 be:  FAIL   be  src/db/migrations.integration.spec.ts (8.39 s)
 be:   ● database migrations (PostgreSQL) › keeps the legacy model schema unchanged by the project foundation
@@ -148,7 +148,7 @@ be:           },
 be:           Object {
 be:             "columns": Array [
 be:               "patientImageId",
-be: 
+be:
 be:       242 |       ),
 be:       243 |     });
 be:     > 244 |     expect(normalize(migrated)).toEqual(normalize(synced));
@@ -156,101 +156,101 @@ be:           |                                 ^
 be:       245 |   });
 be:       246 |
 be:       247 |   it('rolls back only the latest migration', async () => {
-be: 
+be:
 be:       at Object.<anonymous> (src/db/migrations.integration.spec.ts:244:33)
 be:  PASS   be  src/services/dataset-snapshot/dataset-snapshot.integration.spec.ts (63.289 s)
 be:   ● Console
 be:     console.info
 be:       [capture-timing] lock-acquisition timeout: REVIEW_FREEZE_CHANGING after 15086 ms (CAPTURE_LOCK_TIMEOUT=15s); concurrent vote refused in 3 ms
-be: 
+be:
 be:       at Object.<anonymous> (src/services/dataset-snapshot/dataset-snapshot.integration.spec.ts:802:15)
 be:     console.info
 be:       [capture-timing] uncontended capture window (lock held, label mutations refused): 8.0 ms; whole finalization: 110 ms
-be: 
+be:
 be:       at Object.<anonymous> (src/services/dataset-snapshot/dataset-snapshot.integration.spec.ts:844:13)
 be:  PASS   be  src/services/hierarchy.integration.spec.ts (35.611 s)
 be:  PASS   be  src/services/annotations/annotation.integration.spec.ts (27.845 s)
 be:   ● Console
 be:     console.warn
 be:       Committing transaction e1fcec69-7403-4701-9015-61f359999b89 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1087:5)
 be:     console.warn
 be:       Committing transaction 1c88dc7c-5cc4-464f-b796-482efdb3b597 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1111:5)
 be:     console.warn
 be:       Committing transaction c2cb7419-da0b-48de-995b-76e068b6a70c failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1115:5)
 be:     console.warn
 be:       Committing transaction 45d909d2-8670-49d9-9dd3-42ab50cc93b0 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1122:5)
 be:     console.warn
 be:       Committing transaction 5941cfae-ae06-433d-9960-501d96a600f8 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1130:5)
 be:     console.warn
 be:       Committing transaction 055e08a4-1d33-46b4-857f-fcb7cc204278 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1230:5)
 be:     console.warn
 be:       Committing transaction 4917459e-28b4-4088-897d-6c1c5e2afc38 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1232:5)
 be:     console.warn
 be:       Committing transaction 2c1da594-cd82-4b66-9f30-625ff177ad36 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1244:5)
 be:     console.warn
 be:       Committing transaction d922c133-1ab0-4089-8221-ce4defc806ba failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1256:5)
 be:     console.warn
 be:       Committing transaction 20c30a8b-8de1-4676-992b-1b4d3e06fa1d failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1261:5)
 be:     console.warn
 be:       Committing transaction 89fdcdf2-9579-49d2-b48a-5e3e948c17db failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
 be:       at async Object.<anonymous> (src/services/annotations/annotation.integration.spec.ts:1268:5)
 be:     console.warn
 be:       Committing transaction ad3a6ebc-cdfd-4d2b-9aed-8a1ca7e029f0 failed with error "Annotation revision and mutation ledger are inconsistent". We are killing its connection as it is now in an undetermined state.
-be: 
+be:
 be:       at Transaction.commit (../../node_modules/sequelize/src/transaction.js:64:15)
 be:       at async <repo>/apps/be/src/services/annotations/annotation.integration.spec.ts:520:9
 be:       at async unchanged (src/services/annotations/annotation.integration.spec.ts:502:20)
@@ -278,7 +278,7 @@ be:           at async <repo>\apps\be\src\services\project-review.service.ts:341
 be:           at async <repo>\node_modules\sequelize\src\sequelize.js:1197:18
 be:           at async runReviewAction (<repo>\apps\be\src\api\v1\lib\review.helpers.ts:82:12)
 be:           at async Object.handler (<repo>\apps\be\src\api\v1\routes\project-review.api.routes.ts:69:9)
-be: 
+be:
 be:       at defaultErrorHandler (../../node_modules/@whatwg-node/server/cjs/plugins/useErrorHandling.js:16:17)
 be:       at ../../node_modules/@whatwg-node/server/cjs/plugins/useErrorHandling.js:47:139
 be:     console.error
@@ -293,7 +293,7 @@ be:           at async <repo>\apps\be\src\services\project-review.service.ts:568
 be:           at async <repo>\node_modules\sequelize\src\sequelize.js:1197:18
 be:           at async runReviewAction (<repo>\apps\be\src\api\v1\lib\review.helpers.ts:82:12)
 be:           at async Object.handler (<repo>\apps\be\src\api\v1\routes\project-review.api.routes.ts:144:9)
-be: 
+be:
 be:       at defaultErrorHandler (../../node_modules/@whatwg-node/server/cjs/plugins/useErrorHandling.js:16:17)
 be:       at ../../node_modules/@whatwg-node/server/cjs/plugins/useErrorHandling.js:47:139
 be:  PASS   be  src/services/patients.service.spec.ts
@@ -333,20 +333,20 @@ be:  PASS   be  src/utils/lib/removePath.spec.ts
 be:  PASS   be  src/services/series-stack.spec.ts
 be:  PASS   be  src/services/annotations/annotation-representation.spec.ts
 be: Summary of all failing tests
-be: [31
-be: m FAIL [
-be: 22m 
+be: [31
+be: m FAIL [
+be: 22m
 be: src/serv
-be: ices/[1
+be: ices/[1
 be: mreview.integr
 be: ation.spec.ts
-be:  ([
+be:  ([
 be: 1m8
-be: 2.222 s
-be: [22m)
-be: 
-be: 
-be: [31m  ● review s
+be: 2.222 s
+be: )
+be:
+be:
+be:   ● review s
 be: emantics (PostgreSQL) ›
 be:  migration 202610050000-series-
 be: review-completions ›
@@ -355,125 +355,125 @@ be: y while no re
 be: viewer opinion
 be:  would be lost; re-ap
 be: plies cl
-be: eanly[39
+be: eanly[39
 be: m
-be:     expect(
-be: [22mreceived).toEq
+be:     expect(
+be: received).toEq
 be: ual
 be: (
 be: expec
 be: ted
-be: [
+be: [
 be: 2m) // deep eq
 be: uali
 be: ty
-be:   
+be:
 be:   - E
-be: xpected  - 1[
+be: xpected  - 1[
 be: 39m
 be:     +
 be:  Receiv
 be: ed  + 1
-be:       Array [[2
+be:       Array [[2
 be: 2m
 be:     -   "20
 be: 261130000
 be: 0-review-vot
-be: e-revision",[3
+be: e-revision",[3
 be: 9m
-be:     [3
+be:     [3
 be: 1m+   "202
 be: 612140000-
 be: proje
 be: ct-image-annotati
 be: ons",
-be:       
+be:
 be: ]
-be: 
-be: 
-be:     [
-be: 0m  1051 |       
+be:
+be:
+be:     [
+be: 0m  1051 |
 be: await c
 be: ompleteSeries()
-be: ;[3
+be: ;[3
 be: 9m
 be:       1
-be: 052 |  
-be:      
+be: 052 |
+be:
 be: // The late
 be: r migration (v
 be: ote re
 be: vision
-be: s) is 
+be: s) is
 be: reverted first
 be: .
-be:   
+be:
 be:   >
-be: 
-be: [90m 1053 |       expect((await migrator.migrateDown(sequelize)
+be:
+be:  1053 |       expect((await migrator.migrateDown(sequelize)
 be: ).map(
-be: ({ name }) =>
-be: [39m name))
-be: [33m.[
+be: ({ name }) =>
+be:  name))
+be: .[
 be: 39mtoEqual([
-be:     
-be:       
-be:  |   
-be:              
-be:                   
-be:        
-be:                     
-be:        
-be:            
+be:
+be:
+be:  |
+be:
+be:
+be:
+be:
+be:
+be:
 be: [
 be: 31m^
-be:      
-be:  1054 |   
+be:
+be:  1054 |
 be:       '
 be: 2026113
 be: 00000-r
 be: ev
-be: iew-vote-revision',[3
+be: iew-vote-revision',[3
 be: 9
 be: m
 be:       1055 |
 be:        ]);
-be:    
-be:    1056 |   
-be:     [
+be:
+be:    1056 |
+be:     [
 be: 36mawait ex
-be: pect(migrator.
+be: pect(migrator.
 be: [
 be: 39mmigrateDown(sequelize
-be: )).[39
-be: mrejects.toThrow(/revert/i)
-be: [33m;
-be: 
-be: [
+be: )).[39
+be: mrejects.toThrow(/revert/i)
+be: ;
+be:
+be: [
 be: 2m
-be:       [2
+be:       [2
 be: mat Object.<anonymous
-be: > ([
-be: 0m[36
+be: > ([
+be: 0m[36
 be: msrc/s
 be: ervices
 be: /r
 be: eview.integra
 be: tion.
 be: spec
-be: .ts[3
+be: .ts[3
 be: 9m:10
-be: 53:79)
-be: [22m
-be: [2m[22
+be: 53:79)
+be:
+be: [22
 be: m
-be:   
-be: ● 
+be:
+be: ●
 be: re
 be: view sem
 be: antics (Pos
 be: tgreS
-be: QL) › 
+be: QL) ›
 be: migration
 be:  202611300000-
 be: review-
@@ -487,51 +487,51 @@ be: hanges nothing else;
 be:  r
 be: everts witho
 be: ut los
-be: ing a 
+be: ing a
 be: vote; re-ap
-be: plies
-be: [39m
-be:     
-be: [2mexp
-be: ect([31
+be: plies
+be:
+be:
+be: exp
+be: ect([31
 be: mrecei
-be: ved[3
+be: ved[3
 be: 9m).
 be: toEqual
-be: (
-be: [22mexp
-be: ected
-be: [39m) //
+be: (
+be: exp
+be: ected
+be: ) //
 be:  d
 be: eep equali
 be: ty
 be:     - Exp
 be: ected  - 1
-be:  
+be:
 be:    + Received  + 1
-be:  
+be:
 be:      Ar
 be: ray [
-be:     
-be: [32m-   "202611300000-
+be:
+be: -   "202611300000-
 be: review-vote-
 be: revisi
 be: on",
-be:     [
-be: 31m+  
+be:     [
+be: 31m+
 be:  "2026121
 be: 40000-projec
 be: t-imag
 be: e-annotations",
-be:     
-be: [2m  ][2
+be:
+be:   ][2
 be: 2m
-be: 
-be:     [0
-be: m [90
+be:
+be:     [0
+be: m [90
 be: m 1088
-be:  |[39
-be: m     it([
+be:  |[39
+be: m     it([
 be: 32m'gi
 be: ves existing v
 be: otes revision
@@ -541,20 +541,20 @@ be: thing else;
 be:  rever
 be: ts wit
 be: hout losin
-be: g 
+be: g
 be: a vote;
 be:  re-appl
-be: ies'[3
-be: 3m, [3
+be: ies'[3
+be: 3m, [3
 be: 6masy
-be: nc () 
+be: nc ()
 be: =>
 be:  {
-be:     
+be:
 be:   1
-be: 089 |[
-be: 39m   
-be:     // 
+be: 089 |[
+be: 39m
+be:     //
 be: Votes writt
 be: en be
 be: fore t
@@ -562,23 +562,23 @@ be: he mi
 be: gration (sc
 be: hema w
 be: ithou
-be: t the 
-be: column).[3
-be: 9m[22
+be: t the
+be: column).[3
+be: 9m[22
 be: m
-be: [2
-be: m    [31
+be: [2
+be: m    [31
 be: m
 be: >
-be: 
-be:  1090 
-be: |[39
+be:
+be:  1090
+be: |[39
 be: m       expe
-be: ct(([
+be: ct(([
 be: 36mawa
-be: it[39
+be: it[39
 be: m migra
-be: tor.[3
+be: tor.[3
 be: 9mmigr
 be: ateDown(sequ
 be: elize)
@@ -586,18 +586,18 @@ be: )
 be: .ma
 be: p(({ nam
 be: e }) => name)).toEqual([REVISI
-be: ON]);[3
+be: ON]);[3
 be: 9m
-be:            |          
-be:               
-be:   
-be:                          
-be:                  
-be:           
-be:  
-be: ^[2
+be:            |
+be:
+be:
+be:
+be:
+be:
+be:
+be: ^[2
 be: 2m
-be:       1091 |    
+be:       1091 |
 be:    expect(
 be:       1092 |         awai
 be: t rows(`SELECT column_nam
@@ -605,47 +605,47 @@ be: e FROM inform
 be: ation_
 be: schema
 be: .colu
-be: mns[
+be: mns[
 be: 39m
-be:  
-be:     [90
+be:
+be:     [90
 be: m 1093 |                     WHERE table_name = 'patient_image_review_votes' AND co
 be: lumn_name = 'rev
-be: ision'`)
-be: [22m
-be: 
-be: 
-be: [2m      at 
+be: ision'`)
+be:
+be:
+be:
+be:       at
 be: Object.<a
 be: n
 be: onymous> (
-be: 
-be: [0m
+be:
+be:
 be: s
 be: rc/services/revi
 be: ew.
 be: integration.spec.ts:10
 be: 9
-be: 0:79)[
-be: 2m[2
+be: 0:79)[
+be: 2m[2
 be: 2m
-be: 
-be: [0m F
-be: AIL 
-be: [2
+be:
+be:  F
+be: AIL
+be: [2
 be: 7
-be: m src/db/[
+be: m src/db/[
 be: 1mmigrations.integr
 be: ation.spec
-be: .ts ([0
-be: m[
-be: 1m8.39 
-be: s[
-be: 22m
-be: [0m)
-be: [
-be: 31m  ● 
-be: [1md
+be: .ts ([0
+be: m[
+be: 1m8.39
+be: s[
+be: 22m
+be: )
+be: [
+be: 31m  ●
+be: d
 be: atabase m
 be: igration
 be: s (Postg
@@ -655,61 +655,61 @@ be: gacy mod
 be: el schem
 be: a un
 be: changed
-be:  by the 
-be: project 
+be:  by the
+be: project
 be: foundat
 be: ion
-be: 
-be:     [2
+be:
+be:     [2
 be: mexpect
-be: ([
+be: ([
 be: 31mrec
-be: eived[3
+be: eived[3
 be: 9m).
 be: to
-be: Equal[
+be: Equal[
 be: 2m(
 be: expe
 be: cted
-be: [2
+be: [2
 be: m) /
 be: / deep equa
 be: lity
-be:   
+be:
 be:   -
 be:  Expect
 be: ed  -  0
-be: 
-be:   
+be:
+be:
 be:   + Received  + 53
-be:     @@ -278,10 +278,36 @@[3
+be:     @@ -278,10 +278,36 @@[3
 be: 9m
-be:          
+be:
 be:    "updatedAt":
-be:  Object 
+be:  Object
 be: {
-be:     [
+be:     [
 be: 2m          "nu
 be: llable": fal
 be: se,
-be:   
-be:  
-be:  [2
-be: m        
+be:
+be:
+be:  [2
+be: m
 be:   "ty
 be: pe": "ti
 be: mest
-be: amptz",[
+be: amptz",[
 be: 22m
-be:   
-be:         
+be:
+be:
 be:   },
-be: 
-be:   
-be:         
+be:
+be:
+be:
 be: },
-be:    
-be:  +   
+be:
+be:  +
 be:   "legac
 be: y_da
 be: taset_sn
@@ -717,22 +717,22 @@ be: apshot_a
 be: ttributi
 be: ons": Ob
 be: ject {
-be: 
-be:  
-be:    
+be:
+be:
+be:
 be: +       "
 be: assessedAt
-be: ": Object 
+be: ": Object
 be: {
-be:     [3
-be: 1m+     
+be:     [3
+be: 1m+
 be:     "n
 be: ulla
 be: ble": f
-be: alse,[3
+be: alse,[3
 be: 9m
-be:     
-be: [31m+   
+be:
+be: +
 be:       "t
 be: ype":
 be:  "timest
@@ -740,177 +740,177 @@ be: amptz"
 be: ,
 be:     +       }
 be: ,
-be:     
-be: [31m+       
+be:
+be: +
 be: "disposi
-be: tion": 
+be: tion":
 be: Obje
 be: ct {
 be:     +
-be:         
+be:
 be:  "nullabl
 be: e": false
 be: ,
-be:   
-be:   [
-be: 31m+         
+be:
+be:   [
+be: 31m+
 be: "type
 be: ": "
 be: varchar",
-be:     
-be: +     
+be:
+be: +
 be:   },
-be: 
+be:
 be:     +       "e
 be: videnceSha25
 be: 6": Obje
-be: ct {[39
+be: ct {[39
 be: m
-be:     
-be: [31m+      
+be:
+be: +
 be:    "null
-be: able": 
-be: false,[
+be: able":
+be: false,[
 be: 39m
-be:     +  
+be:     +
 be:        "
 be: type": "bpc
-be: har",[
+be: har",[
 be: 39m
-be:    
-be:  +  
-be:      },
-be: [39m
-be:    
-be:  +     
+be:
+be:  +
+be:      },
+be:
+be:
+be:  +
 be:   "proje
 be: ctI
 be: d
-be: ": Object {
-be: [39m
+be: ": Object {
+be:
 be:     +
 be:          "null
 be: able": t
 be: rue,
-be: 
-be:  
-be:    
-be: +      
+be:
+be:
+be:
+be: +
 be:    "type": "u
 be: ui
 be: d",
-be:     [31
+be:     [31
 be: m+       },
-be:     [
-be: 31m+   
+be:     [
+be: 31m+
 be:     "
 be: reason": Ob
-be: ject {[
+be: ject {[
 be: 39m
-be:     [3
+be:     [3
 be: 1m+         "nullab
-be: le": false,
-be: [39m
-be:    
-be:  +    
+be: le": false,
+be:
+be:
+be:  +
 be:      "type":
-be:  "varchar",
-be: [39m
-be:   
-be:   +    
-be:    },[
+be:  "varchar",
+be:
+be:
+be:   +
+be:    },[
 be: 39m
-be:     
+be:
 be: +       "s
 be: napshotI
 be: d": Obj
 be: ect
 be:  {
-be:    
-be:  [
-be: 31m+    
+be:
+be:  [
+be: 31m+
 be:      "nullable"
 be: : false,
-be: 
-be:   
-be:   
-be: [31m+
+be:
+be:
+be:
+be: +
 be:          "
 be: type": "
-be: uuid",[
+be: uuid",[
 be: 39m
-be:    
-be:  +    
-be:    },[3
+be:
+be:  +
+be:    },[3
 be: 9m
-be:     
-be: [31m+     },
-be:  
-be:       
+be:
+be: +     },
+be:
+be:
 be:    "patient_i
 be: mage_rev
 be: iew_comp
 be: letions"
-be: : Object {[
+be: : Object {[
 be: 22m
-be:    
+be:
 be:          "
 be: complet
 be: edBy
 be: Id": Obj
-be: ect {[
+be: ect {[
 be: 22m
-be:     
-be:       
+be:
+be:
 be:     "nullable": fal
 be: se,
-be:    
-be:     
+be:
+be:
 be:        "
-be: type": 
+be: type":
 be: "varchar
-be: ",[
+be: ",[
 be: 22m
-be:     
-be:         
-be: },[
+be:
+be:
+be: },[
 be: 22m
-be:     
+be:
 be: @@ -887
 be: ,10
 be:  +913,28
 be:  @@
-be:     [2
-be: m       
+be:     [2
+be: m
 be:  "re
 be: ferences"
 be: : "r
 be: eview_fre
 be: ezes
 be: ",
-be:     
-be:         
+be:
+be:
 be: "t
 be: able": "datas
 be: et_s
 be: napshots"
 be: ,
-be:  
-be:          },
-be: [22m
-be:    
+be:
+be:          },
+be:
+be:
 be:        O
 be: bject
 be:  {
-be:     
-be:     
+be:
+be:
 be:     "col
 be: umns": A
-be: rray [[
+be: rray [[
 be: 22m
 be:     +         "projectId",
 be:     +       ],
-be:     
+be:
 be: +       "name
 be: ": "legacy_d
 be: ataset_s
@@ -918,18 +918,18 @@ be: naps
 be: hot_attr
 be: ibutions_project_fk"
 be: ,
-be:     
-be: +      
+be:
+be: +
 be:  "onDele
 be: te": "RESTRICT"
 be: ,
 be:     +       "
 be: references": "research
 be: _projects",
-be: 
-be:  
-be:    +  
-be:    
+be:
+be:
+be:    +
+be:
 be:   "table
 be: ": "leg
 be: acy_
@@ -938,31 +938,31 @@ be: snapsho
 be: t_at
 be: tributi
 be: ons",
-be:     [
-be: 31m+   
+be:     [
+be: 31m+
 be:   },
-be:     [
+be:     [
 be: 31m+     Ob
-be: ject 
+be: ject
 be: {
-be:     [3
+be:     [3
 be: 1m+
-be:        
+be:
 be: "colum
 be: ns": Ar
-be: ray [[
+be: ray [[
 be: 39m
-be:     +     
+be:     +
 be:     "snaps
 be: hotId",
-be: 
-be:     [3
-be: 1m+    
-be:    ],
-be: [39m
-be:     
-be: [31m+  
-be:     
+be:
+be:     [3
+be: 1m+
+be:    ],
+be:
+be:
+be: +
+be:
 be:  "name"
 be: : "lega
 be: cy_data
@@ -972,24 +972,24 @@ be: ot_attr
 be: ibution
 be: s_sn
 be: apshot_
-be: fk",[
+be: fk",[
 be: 39m
-be:   
-be:   +       
+be:
+be:   +
 be: "onDele
 be: te": "R
 be: ESTRIC
 be: T",
-be:     
-be: [31m
-be: +      
+be:
+be:
+be: +
 be:  "reference
 be: s": "dataset_sn
 be: apshots
-be: ",
-be: [39m
-be:   
-be:   +  
+be: ",
+be:
+be:
+be:   +
 be:      "table
 be: ": "legacy_datase
 be: t_snapsh
@@ -1001,16 +1001,16 @@ be:     +     },
 be:     +     Object {
 be:     +       "co
 be: lumns": Array [
-be:       
+be:
 be:         "patien
 be: tImageId"
-be: ,[2
+be: ,[2
 be: 2m
-be:           
-be:   ],[22
+be:
+be:   ],[22
 be: m
-be:  
-be:           
+be:
+be:
 be:  "n
 be: ame
 be: ": "pati
@@ -1021,38 +1021,38 @@ be: w_completi
 be: ons_pati
 be: entImag
 be: eId_fkey
-be: ",
-be: [22m
-be:    
-be:       
-be:    
+be: ",
+be:
+be:
+be:
+be:
 be: "onDelet
 be: e": "CA
 be: SCADE",
-be: [22
+be: [22
 be: m
-be:             
+be:
 be: "references
 be: ": "pa
 be: tien
 be: ts_imag
-be: es",[2
+be: es",[2
 be: 2m
-be:    
+be:
 be:  @@
 be:  -1025,
 be: 10 +106
 be: 9,19
-be:  @@[39
+be:  @@[39
 be: m
-be:        
+be:
 be:        "id",
-be:     
-be:        
-be:  ],[22
+be:
+be:
+be:  ],[22
 be: m
-be:  
-be:        
+be:
+be:
 be:     "na
 be: me":
 be:  "datas
@@ -1060,72 +1060,72 @@ be: et_snap
 be: shots_p
 be: key
 be: ",
-be:     [2
-be: m      
+be:     [2
+be: m
 be:   "p
 be: rimary": t
 be: rue
 be: ,
-be:     [2
-be: m   
+be:     [2
+be: m
 be:      "t
 be: able":
 be:  "da
 be: taset_s
 be: napshot
-be: s",[22
+be: s",[22
 be: m
-be:     
-be: [31m+  
+be:
+be: +
 be:      "w
-be: here": 
+be: here":
 be: null
 be: ,
-be:     [31
-be: m+     
+be:     [31
+be: m+
 be: },
-be:    
-be:  [31
-be: m+    
+be:
+be:  [31
+be: m+
 be:  Obje
-be: ct {[3
+be: ct {[3
 be: 9m
-be:     
-be: + 
+be:
+be: +
 be:       "
 be: columns"
 be: : A
-be: rray [
-be: [39m
-be:     [3
-be: 1m+     
-be:    
+be: rray [
+be:
+be:     [3
+be: 1m+
+be:
 be:  "snap
 be: shotId",
-be: [3
+be: [3
 be: 9m
-be:     
-be: [31m+  
+be:
+be: +
 be:      ],
-be: 
-be:     [
-be: 31m+    
+be:
+be:     [
+be: 31m+
 be:    "nam
 be: e": "le
 be: gacy_d
 be: ataset_s
 be: napsh
 be: ot_attributions
-be: _pkey",
-be: [39m
-be:     [3
+be: _pkey",
+be:
+be:     [3
 be: 1m+       "
 be: primary
 be: ": t
-be: rue,[39
+be: rue,[39
 be: m
-be:     [
-be: 31m+    
+be:     [
+be: 31m+
 be:    "tabl
 be: e": "le
 be: gacy_da
@@ -1133,122 +1133,122 @@ be: tase
 be: t_snaps
 be: hot_att
 be: ribution
-be: s",
-be: [39m
-be:    
-be:        
+be: s",
+be:
+be:
+be:
 be:   "wher
 be: e": null
-be: ,[2
+be: ,[2
 be: 2m
-be:     
-be: [2m     
-be:  },[22
+be:
+be:
+be:  },[22
 be: m
-be:     
-be:    
+be:
+be:
 be:    Obje
-be: ct {[22
+be: ct {[22
 be: m
-be:   
-be:         
+be:
+be:
 be:   "colu
 be: mns"
-be: : Array 
-be: [[22
+be: : Array
+be: [[22
 be: m
-be:   
-be:            
+be:
+be:
 be:  "patien
 be: tImageI
-be: d",
-be: [22m
-be: [
+be: d",
+be:
+be: [
 be: 2m
-be: 
-be: [2m    
-be: [0m [9
+be:
+be:
+be:  [9
 be: 0m 242 |
-be: [3
-be: 9m      
+be: [3
+be: 9m
 be:  )
-be: ,
+be: ,
 be: [2
 be: 2m
-be:  
-be:      243 |[3
-be: 9m    
-be:  })
-be: [33m;[3
+be:
+be:      243 |[3
 be: 9m
-be: 
-be: [2m    [
-be: 31m>[
-be: 2m 244 
-be: |  
+be:  })
+be: ;[3
+be: 9m
+be:
+be:     [
+be: 31m>[
+be: 2m 244
+be: |
 be:    expe
 be: ct(norma
 be: lize(migra
 be: ted
-be: )).[3
+be: )).[3
 be: 9mtoEqua
 be: l(no
 be: rmalize(
 be: synced))
-be: [33
-be: m;
-be: [22m
-be:    
-be:   [
-be: 90m     
-be: |[3
-be: 9m     
-be:     
-be:         
-be:     
-be:          
-be:    [31
-be: m^[
-be: 22m
-be: [2
-be: 2m
-be: 
-be:       245 
-be: | 
-be:   })[33
+be: [33
 be: m;
-be: [22
+be:
+be:
+be:   [
+be: 90m
+be: |[3
+be: 9m
+be:
+be:
+be:
+be:
+be:    [31
+be: m^[
+be: 22m
+be: [2
+be: 2m
+be:
+be:       245
+be: |
+be:   })[33
+be: m;
+be: [22
 be: m
-be:  
-be:     
-be:  246 |
-be: [39m[22
+be:
+be:
+be:  246 |
+be: [22
 be: m
-be: 
-be:       247 |   it([
+be:
+be:       247 |   it([
 be: 32m'roll
-be: s back 
+be: s back
 be: onl
 be: y the latest migration', async () =
-be: > {[2
+be: > {[2
 be: 2m
-be: 
-be: 
-be:      
+be:
+be:
+be:
 be:  at Obje
 be: ct.<
 be: anonymous
-be: > (
-be: [2m[36
+be: > (
+be: [36
 be: msrc/db/migrat
 be: ions.in
 be: tegratio
 be: n.sp
-be: ec.ts[3
-be: 9m[
-be: 2m:244:33)[
-be: 22m
-be: [22m
+be: ec.ts[3
+be: 9m[
+be: 2m:244:33)[
+be: 22m
+be:
 be: Test Suites: 2 failed, 48 passed, 50 total
 be: Tests:       3 failed, 804 passed, 807 total
 be: Snapshots:   0 total
