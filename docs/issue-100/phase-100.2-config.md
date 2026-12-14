@@ -64,6 +64,23 @@ authorization generation and project UUID. No route chooses a project for the
 user. The Series route verifies the returned project, patient, Study and
 Series identifiers before displaying detail or mounting the Viewer.
 
+Each clinical route entry adds a fresh local entry key to the RTK Query
+identity for project metadata and every hierarchy read. This includes browser
+back/forward and a return to a previously visited project or resource. An
+earlier cached ACTIVE project, patient, Study or Series cannot authorize the
+new entry: the page waits for fresh project access and then fresh resource
+responses before displaying clinical metadata, own review evidence or the
+Viewer. The project selector also revalidates its list and current project.
+Archived projects and 401, 403, 404 or 410 responses leave the clinical view
+unavailable without a legacy request. The entry key does not go to the API;
+the authorization generation and project UUID remain in query identity.
+Within the same route entry, ordinary metadata refetches retain the Viewer
+when the protected load identity and image-set revision are unchanged. There
+is no polling or promise of instantaneous revocation in another tab. Data
+already loaded before an external access change remains visible until that
+tab navigates or otherwise receives a fresh access result; the backend
+continues to authorize each new request.
+
 The private Viewer loads only the nonbroken `fileUrl` values supplied by the
 scoped Series response. Each must exactly match the expected protected
 `/api/v1/projects/.../images/:imageId/file` path; the URL is resolved against

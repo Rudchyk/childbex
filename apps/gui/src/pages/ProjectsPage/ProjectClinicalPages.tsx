@@ -34,6 +34,7 @@ import {
 } from '../../store/apis/lib/projectApi';
 import { isFetchBaseQueryError } from '../../utils';
 import { ProjectReadOnlyViewer } from './ProjectReadOnlyViewer';
+import { useProjectClinicalEntry } from './projectClinicalEntry';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validId = (id: string) => UUID.test(id);
@@ -67,10 +68,12 @@ const ReadState = ({
 
 const useProjectAccess = (projectId: string) => {
   const { userId, sessionKey, canReadProjects, canReviewProjects } = useAuth();
+  const entryKey = useProjectClinicalEntry(userId, sessionKey);
   const scope: ProjectContext = {
     projectId,
     subject: userId ?? '',
     sessionKey: sessionKey ?? '',
+    entryKey,
   };
   const enabled =
     validId(projectId) && !!userId && !!sessionKey && canReadProjects;

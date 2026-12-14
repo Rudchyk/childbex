@@ -14,7 +14,12 @@ import { apiStore, TagTypesEnum } from './apiStore';
 import type { SubjectBoundArgs } from '../../../auth/reauth';
 
 export type ProjectScope = { subject: string; sessionKey: string };
-export type ProjectContext = ProjectScope & { projectId: string };
+// Clinical entry keys distinguish a fresh route visit from earlier cached reads.
+// They are part of RTK Query identity and are never sent to the server.
+export type ProjectContext = ProjectScope & {
+  projectId: string;
+  entryKey?: string;
+};
 export type ProjectPatientContext = ProjectContext & { patientId: string };
 export type ProjectStudyContext = ProjectPatientContext & { studyId: string };
 export type ProjectSeriesContext = ProjectPatientContext & { seriesId: string };

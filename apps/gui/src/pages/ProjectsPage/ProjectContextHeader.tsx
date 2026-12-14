@@ -7,6 +7,7 @@ import {
   useGetProjectQuery,
   useListProjectsQuery,
 } from '../../store/apis/lib/projectApi';
+import { useProjectClinicalEntry } from './projectClinicalEntry';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -15,6 +16,7 @@ export const ProjectContextHeader = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { userId, sessionKey, canReadProjects } = useAuth();
+  const entryKey = useProjectClinicalEntry(userId, sessionKey);
   const match = /^\/projects\/([^/]+)\/patients(?:\/|$)/.exec(
     location.pathname
   );
@@ -26,7 +28,11 @@ export const ProjectContextHeader = () => {
     !!userId &&
     !!sessionKey &&
     canReadProjects;
-  const scope = { subject: userId ?? '', sessionKey: sessionKey ?? '' };
+  const scope = {
+    subject: userId ?? '',
+    sessionKey: sessionKey ?? '',
+    entryKey,
+  };
   const { currentData: project } = useGetProjectQuery(
     { ...scope, projectId: projectId ?? '' },
     { skip: !enabled }
@@ -35,7 +41,10 @@ export const ProjectContextHeader = () => {
     skip: !enabled,
   });
   if (!enabled) return null;
-  const active = project?.id === projectId ? project : undefined;
+  const active =
+    project?.id === projectId && project.status === 'ACTIVE'
+      ? project
+      : undefined;
   return (
     <Box
       sx={{
