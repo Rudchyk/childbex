@@ -29,9 +29,15 @@ Normal refresh of an unchanged session preserves its generation. Scoped requests
 check the generation before send, before retry and after responses; a stale
 mutation is never replayed under a successor session. RTK Query cache keys,
 invalidation tags and mounted project forms use that generation. Cache state is
-reset on transitions. A Keycloak refresh started in an obsolete generation
-cannot clear a newer session's still-current token, including Keycloak's own
-HTTP 400 clear-token path. A request already accepted by the backend can still
+reset on transitions. Keycloak 26.2.1 replaces all adapter tokens before its
+refresh-success callback and can clear tokens from refresh failure or its
+session-check iframe. Refresh operations carry their Keycloak adapter identity
+and the generation that started them. If a new authentication on the same
+adapter overlaps an earlier refresh, the GUI invalidates
+the ambiguous session and clears the adapter token bundle. Only callbacks
+owned by the current generation may publish refreshed credentials. Logout and
+session invalidation retain Keycloak's normal `clearToken` behavior. A request
+already accepted by the backend can still
 commit after client cancellation, so the GUI does not treat cancellation as
 rollback. These are GUI safety measures; the backend independently authorizes
 every request.

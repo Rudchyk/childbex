@@ -8,9 +8,10 @@ import {
 } from './projectCapabilities';
 import {
   beginProjectSession,
+  currentProjectSession,
   endProjectSession,
-  hasObsoleteProjectRefresh,
-  protectProjectSessionToken,
+  hasPendingProjectRefresh,
+  ownsProjectRefresh,
   trackProjectRefresh,
 } from './projectSession';
 import { apiStore } from '../store/apis';
@@ -51,11 +52,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     let cancelled = false;
-    let restoreClearToken: (() => void) | undefined;
     (async () => {
       const keycloak = await initKeycloak();
       if (cancelled) return;
-      restoreClearToken = protectProjectSessionToken(keycloak);
 
       const publish = (newAuthentication = false) => {
         const claims =
@@ -65,7 +64,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         const capability = projectCapabilities(claims, keycloak.clientId);
         const signature = projectCapabilitySignature(claims, keycloak.clientId);
         const sessionKey = signature
-          ? beginProjectSession(signature, newAuthentication, keycloak.token)
+          ? beginProjectSession(
+              signature,
+              newAuthentication,
+              keycloak.token,
+              keycloak
+            )
           : undefined;
         if (!sessionKey) endProjectSession();
         // Preserve the legacy UI's realm/all-client role hints. Project controls
@@ -105,38 +109,72 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       };
 
       const expire = () => {
+        if (cancelled) return;
         endProjectSession();
         if (currentKey.current) dispatch(apiStore.util.resetApiState());
         currentKey.current = undefined;
         setSession(emptySession);
       };
-      keycloak.onAuthSuccess = () => publish(true);
+      const failClosed = () => {
+        if (cancelled) {
+          keycloak.clearToken();
+          return;
+        }
+        expire();
+        // The adapter may already have overwritten all three token types.
+        // Clear through its own method so parsed state and timers are cleared too.
+        keycloak.clearToken();
+      };
+      keycloak.onAuthSuccess = () => {
+        if (cancelled) return;
+        if (hasPendingProjectRefresh(keycloak)) failClosed();
+        else publish(true);
+      };
       keycloak.onAuthRefreshSuccess = () => {
-        if (!hasObsoleteProjectRefresh()) publish();
+        if (cancelled) {
+          keycloak.clearToken();
+          return;
+        }
+        const generation = currentKey.current;
+        if (
+          !generation ||
+          currentProjectSession()?.generation !== generation ||
+          currentProjectSession()?.adapter !== keycloak ||
+          !ownsProjectRefresh(generation, keycloak)
+        )
+          failClosed();
+        else publish();
       };
       keycloak.onAuthLogout = expire;
-      keycloak.onAuthError = expire;
-      keycloak.onAuthRefreshError = () => {
-        if (!keycloak.token || !hasObsoleteProjectRefresh()) expire();
-      };
+      keycloak.onAuthError = failClosed;
+      keycloak.onAuthRefreshError = failClosed;
       keycloak.onTokenExpired = async () => {
+        if (cancelled) return;
         const generation = currentKey.current;
+        if (
+          !generation ||
+          currentProjectSession()?.generation !== generation ||
+          currentProjectSession()?.token !== keycloak.token ||
+          currentProjectSession()?.adapter !== keycloak
+        )
+          return;
         try {
-          await trackProjectRefresh(() => keycloak.updateToken(60));
-          if (currentKey.current === generation) publish();
+          await trackProjectRefresh(keycloak, () => keycloak.updateToken(60));
         } catch {
-          if (currentKey.current === generation) {
-            expire();
-            keycloak.clearToken();
-          }
+          if (
+            !cancelled &&
+            currentProjectSession()?.generation === generation &&
+            currentProjectSession()?.adapter === keycloak
+          )
+            failClosed();
         }
       };
-      publish(true);
+      if (hasPendingProjectRefresh(keycloak)) failClosed();
+      else publish(true);
       setReady(true);
     })();
     return () => {
       cancelled = true;
-      restoreClearToken?.();
     };
   }, [dispatch]);
 

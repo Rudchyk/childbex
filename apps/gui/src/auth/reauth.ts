@@ -32,7 +32,7 @@ export const ensureFreshToken = async (
 ) => {
   if (!auth?.token) return;
   try {
-    await trackProjectRefresh(() => auth.updateToken(minValidity));
+    await trackProjectRefresh(auth, () => auth.updateToken(minValidity));
   } catch {
     // Handled when the API answers 401.
   }
@@ -61,7 +61,7 @@ export const createTokenRefresher = (
     try {
       // Forced: the server rejected the token even if the client
       // considers it valid (e.g. clock difference).
-      await trackProjectRefresh(() => auth.updateToken(-1));
+      await trackProjectRefresh(auth, () => auth.updateToken(-1));
       return !!auth.token;
     } catch {
       return false;
@@ -185,6 +185,7 @@ export const createReauthBaseQuery = (
       const active = currentProjectSession();
       return (
         active?.generation === sessionKey &&
+        (active.adapter === undefined || active.adapter === auth) &&
         (active.token === undefined || active.token === auth?.token) &&
         active.signature ===
           projectCapabilitySignature(
