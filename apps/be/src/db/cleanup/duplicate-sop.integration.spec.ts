@@ -23,8 +23,9 @@ import { QueryTypes, Sequelize } from 'sequelize';
 import type * as MigratorModule from '../migrator';
 import type * as CleanupModule from './duplicate-sop.cleanup';
 import type * as DedupModule from '../../services/instance-dedup.service';
-import * as scratchTarget from '../../../../../scripts/issue81-scratch-target';
-import type { ScratchTarget } from '../../../../../scripts/issue81-scratch-target';
+// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+const scratchTarget: typeof import('../../../../../scripts/issue81-scratch-target') = require('../../../../../scripts/issue81-scratch-target');
+type ScratchTarget = import('../../../../../scripts/issue81-scratch-target').ScratchTarget;
 
 jest.mock('../../services/logger.service', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },

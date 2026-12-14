@@ -3,8 +3,9 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { QueryTypes, Sequelize, Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
-import * as scratchTarget from '../../../../scripts/issue81-scratch-target';
-import type { ScratchTarget } from '../../../../scripts/issue81-scratch-target';
+// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+const scratchTarget: typeof import('../../../../scripts/issue81-scratch-target') = require('../../../../scripts/issue81-scratch-target');
+type ScratchTarget = import('../../../../scripts/issue81-scratch-target').ScratchTarget;
 
 /**
  * Issue #81 Phase 81.2d: under scripts/issue81-postgres-runner.js this suite

@@ -14,8 +14,9 @@ import { ReviewResolutionLabel } from '@libs/schemas';
 import type * as MigratorModule from '../migrator';
 import type * as BackfillModule from './review-state.backfill';
 import type * as CliModule from './review-state.cli';
-import * as scratchTarget from '../../../../../scripts/issue81-scratch-target';
-import type { ScratchTarget } from '../../../../../scripts/issue81-scratch-target';
+// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+const scratchTarget: typeof import('../../../../../scripts/issue81-scratch-target') = require('../../../../../scripts/issue81-scratch-target');
+type ScratchTarget = import('../../../../../scripts/issue81-scratch-target').ScratchTarget;
 
 jest.mock('../../services/logger.service', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), fatal: jest.fn() },

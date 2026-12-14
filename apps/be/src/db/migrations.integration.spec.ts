@@ -10,8 +10,9 @@ import { QueryTypes, type Sequelize } from 'sequelize';
 import type * as MigratorModule from './migrator';
 import type { Migration } from './migrations';
 import type * as PatientImageModel from './models/PatientImage.model';
-import * as scratchTarget from '../../../../scripts/issue81-scratch-target';
-import type { ScratchTarget } from '../../../../scripts/issue81-scratch-target';
+// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+const scratchTarget: typeof import('../../../../scripts/issue81-scratch-target') = require('../../../../scripts/issue81-scratch-target');
+type ScratchTarget = import('../../../../scripts/issue81-scratch-target').ScratchTarget;
 
 jest.mock('../services/logger.service', () => ({
   logger: {

@@ -19,8 +19,9 @@ import {
 } from './archive/__fixtures__/synthetic';
 import type * as MigratorModule from '../db/migrator';
 import type * as PatientsServiceModule from './patients.service';
-import * as scratchTarget from '../../../../scripts/issue81-scratch-target';
-import type { ScratchTarget } from '../../../../scripts/issue81-scratch-target';
+// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+const scratchTarget: typeof import('../../../../scripts/issue81-scratch-target') = require('../../../../scripts/issue81-scratch-target');
+type ScratchTarget = import('../../../../scripts/issue81-scratch-target').ScratchTarget;
 
 const mockLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
 jest.mock('./logger.service', () => ({ logger: mockLogger }));

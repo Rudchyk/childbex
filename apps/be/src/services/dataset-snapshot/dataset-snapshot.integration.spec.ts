@@ -26,8 +26,9 @@ import type * as MigratorModule from '../../db/migrator';
 import type * as ReviewModule from '../review.service';
 import type * as SnapshotModule from './snapshot.service';
 import type * as ApiModule from '../../api/v1/api';
-import * as scratchTarget from '../../../../../scripts/issue81-scratch-target';
-import type { ScratchTarget } from '../../../../../scripts/issue81-scratch-target';
+// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+const scratchTarget: typeof import('../../../../../scripts/issue81-scratch-target') = require('../../../../../scripts/issue81-scratch-target');
+type ScratchTarget = import('../../../../../scripts/issue81-scratch-target').ScratchTarget;
 
 jest.mock('../logger.service', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), fatal: jest.fn() },

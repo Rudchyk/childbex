@@ -5,8 +5,9 @@ import { readFileSync } from 'node:fs';
 import { release } from 'node:os';
 import { QueryTypes, Sequelize } from 'sequelize';
 import { migrateUp } from '../migrator';
-import * as scratchTarget from '../../../../../scripts/issue81-scratch-target';
-import type { ScratchTarget } from '../../../../../scripts/issue81-scratch-target';
+// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+const scratchTarget: typeof import('../../../../../scripts/issue81-scratch-target') = require('../../../../../scripts/issue81-scratch-target');
+type ScratchTarget = import('../../../../../scripts/issue81-scratch-target').ScratchTarget;
 import {
   applyProjectBackfill,
   PEDIATRIC_BRONCHIECTASIS_ID,
