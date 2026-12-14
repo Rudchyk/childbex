@@ -14,19 +14,25 @@
  *   only request ever sent for that id until a definite answer to that same
  *   key arrives (F3, 81.2d).
  * - Never sent while the signed-in user is not the queue's subject.
- * - A disposed (discarded) queue sends nothing and ignores late responses (F9).
+ * - A disposed (discarded) queue sends nothing and ignores late responses (F9);
+ *   the transport checks its liveness before every actual fetch (F16). A
+ *   request already dispatched is not recalled and may still commit.
  *
  * Status per annotation: saved | pending | saving | error | conflict |
  * blocked | notSaved.
  */
 import {
   parseAnnotationView,
+  payloadOfView,
+  samePayload,
+  viewMatchesPayload,
   type AnnotationPayload,
   type AnnotationScope,
   type AnnotationView,
   type Attempt,
   type SendResult,
 } from './apiContract';
+import type { UnpersistableBinding } from './imageIdentity';
 import { validateRepresentation, type AnnotationRepresentation } from './representation';
 import {
   CALIBRATION_BASIS,
@@ -36,7 +42,6 @@ import {
   isObject,
   isSha256,
   isUuid,
-  sameJson,
 } from './util';
 
 export type AnnotationStatus =
@@ -58,10 +63,16 @@ export interface Unpersistable {
   readonly code: string;
   /** The local representation, kept in memory only to show it as "not saved". */
   readonly local: AnnotationRepresentation | null;
+  /**
+   * F17: the image `local` was drawn on (id, SOP identity, fingerprint,
+   * SHA-256). Without it, `local` is never shown on another load.
+   */
+  readonly binding: UnpersistableBinding | null;
 }
 
 export interface SaveTransport {
-  send(attempt: Attempt): Promise<SendResult>;
+  /** `isLive` (F16): false once the queue is discarded; checked before every fetch. */
+  send(attempt: Attempt, isLive?: () => boolean): Promise<SendResult>;
 }
 
 export interface QueueEvent {
@@ -106,8 +117,16 @@ export interface SaveQueue {
   readonly scope: AnnotationScope;
   /** A completed dwv command's resulting state of annotation `id`. */
   submit(id: string, desired: DesiredState): Promise<void>;
-  /** OD-14: the latest local state of `id` cannot be stored (`local`: what it was, F8). */
-  markUnpersistable(id: string, code: string, local?: AnnotationRepresentation | null): void;
+  /**
+   * OD-14: the latest local state of `id` cannot be stored (`local`: what it
+   * was, F8; `binding`: the image it was drawn on, F17).
+   */
+  markUnpersistable(
+    id: string,
+    code: string,
+    local?: AnnotationRepresentation | null,
+    binding?: UnpersistableBinding | null
+  ): void;
   /** Explicit retry: the unknown attempt itself if there is one, else a fresh attempt. */
   retry(id: string): Promise<void>;
   /** Conflict: keep the local draft, written over the server's current revision. */
@@ -120,6 +139,15 @@ export interface SaveQueue {
   takeServer(id: string, verify: (server: AnnotationView) => string | null): TakeServerResult;
   /** A restored server record is "saved" at its revision; false if it would replace local state. */
   adopt(record: AnnotationView): boolean;
+  /** Whether `adopt` would accept the record now (nothing changes). */
+  canAdopt(record: AnnotationView): boolean;
+  /** F18: the state the server last acknowledged for `id` (revision 0: never on the server). */
+  acknowledged(id: string): AcknowledgedState | undefined;
+  /**
+   * Ids with a request started and not answered. Such a request may already
+   * have reached the server: discarding the queue does not cancel it (F16).
+   */
+  inFlightIds(): string[];
   drafts(): Draft[];
   status(id: string): AnnotationStatus | undefined;
   snapshot(): QueueEntrySnapshot[];
@@ -130,6 +158,13 @@ export interface SaveQueue {
   /** F9: sends nothing more and ignores late responses. Irreversible. */
   dispose(): void;
   isDisposed(): boolean;
+}
+
+/** The last state the server acknowledged for one annotation. */
+export interface AcknowledgedState {
+  readonly revision: number;
+  readonly deleted: boolean;
+  readonly payload: AnnotationPayload | null;
 }
 
 interface Acked {
@@ -179,15 +214,24 @@ const putBody = (payload: AnnotationPayload) =>
     representation: payload.representation,
   });
 
-const payloadOf = (view: AnnotationView): AnnotationPayload | null =>
-  view.deleted || !view.representation
-    ? null
-    : {
-        patientImageId: view.patientImageId,
-        imageSha256: view.imageSha256,
-        imageFingerprint: view.imageFingerprint,
-        representation: view.representation,
-      };
+/** F17: a binding is kept only when every part of it is well formed. */
+const validBinding = (value: unknown): UnpersistableBinding | null =>
+  isObject(value) &&
+  isUuid(value.patientImageId) &&
+  isSha256(value.imageSha256) &&
+  isFingerprint(value.imageFingerprint) &&
+  typeof value.sopInstanceUid === 'string' &&
+  value.sopInstanceUid !== '' &&
+  typeof value.sopClassUid === 'string' &&
+  value.sopClassUid !== ''
+    ? deepFreeze({
+        patientImageId: value.patientImageId,
+        imageSha256: value.imageSha256,
+        imageFingerprint: value.imageFingerprint,
+        sopInstanceUid: value.sopInstanceUid,
+        sopClassUid: value.sopClassUid,
+      })
+    : null;
 
 const HELD: readonly AnnotationStatus[] = ['error', 'conflict', 'blocked'];
 
@@ -260,14 +304,10 @@ export const createSaveQueue = ({
     (e.desired === null ||
       (e.desired.deleted
         ? e.acked.deleted
-        : !e.acked.deleted && sameJson(e.acked.payload, e.desired.payload)));
+        : !e.acked.deleted && samePayload(e.acked.payload, e.desired.payload)));
+  /** F19: the same equality as the response validation (`viewMatchesPayload`). */
   const desiredEquals = (desired: DesiredState, view: AnnotationView) =>
-    desired.deleted
-      ? view.deleted
-      : !view.deleted &&
-        view.patientImageId === desired.payload.patientImageId &&
-        view.imageSha256 === desired.payload.imageSha256 &&
-        sameJson(view.representation, desired.payload.representation);
+    desired.deleted ? view.deleted : viewMatchesPayload(view, desired.payload);
 
   const buildAttempt = (e: Entry, desired: DesiredState): Attempt => {
     const mutationId = newId();
@@ -311,6 +351,7 @@ export const createSaveQueue = ({
   };
 
   const send = async (e: Entry, attempt: Attempt): Promise<void> => {
+    if (disposed) return;
     if (currentSubject() !== subject) {
       // Never sent with another user's session. An unknown attempt stays as it is.
       settle(e, 'blocked', 'SESSION_CHANGED');
@@ -320,7 +361,7 @@ export const createSaveQueue = ({
     settle(e, 'saving');
     let result: SendResult;
     try {
-      result = await transport.send(attempt);
+      result = await transport.send(attempt, () => !disposed);
     } catch {
       result = { kind: 'unknown', status: null, code: 'NETWORK' };
     }
@@ -381,6 +422,33 @@ export const createSaveQueue = ({
     settle(e, 'error', result.code);
   };
 
+  /**
+   * The validated view if adopting it replaces no local state: no draft,
+   * unknown attempt, request in flight or "not saved" state, never an older
+   * revision, and (F18) never different content at the same revision.
+   */
+  const adoptable = (record: AnnotationView): AnnotationView | null => {
+    const view = parseAnnotationView(record);
+    if (disposed || !view || view.deleted) return null;
+    const existing = entries.get(view.id);
+    if (!existing) return view;
+    if (
+      existing.status !== 'saved' ||
+      existing.unknown ||
+      existing.inflight ||
+      existing.unpersistable ||
+      (existing.desired !== null && !isSynced(existing)) ||
+      existing.acked.revision > view.revision
+    )
+      return null;
+    if (
+      existing.acked.revision === view.revision &&
+      (existing.acked.deleted || !samePayload(existing.acked.payload, payloadOfView(view)))
+    )
+      return null;
+    return view;
+  };
+
   const api: SaveQueue = {
     subject,
     scope: frozenScope,
@@ -397,10 +465,14 @@ export const createSaveQueue = ({
       if (e.status === 'saved' || e.status === 'notSaved') settle(e, 'pending');
       return pump(e);
     },
-    markUnpersistable(id, code, local = null) {
+    markUnpersistable(id, code, local = null, binding = null) {
       if (disposed || !isUuid(id)) return;
       const e = entry(id);
-      e.unpersistable = deepFreeze({ code, local: local ? structuredClone(local) : null });
+      e.unpersistable = deepFreeze({
+        code,
+        local: local ? structuredClone(local) : null,
+        binding: local ? validBinding(binding) : null,
+      });
       if (['saved', 'pending', 'notSaved'].includes(e.status) && !e.inflight) settle(e, 'notSaved', code);
     },
     retry(id) {
@@ -415,7 +487,7 @@ export const createSaveQueue = ({
       e.acked = {
         revision: e.conflict.revision,
         deleted: e.conflict.deleted,
-        payload: payloadOf(e.conflict),
+        payload: payloadOfView(e.conflict),
       };
       e.conflict = null;
       e.resolutionRefused = null;
@@ -438,7 +510,7 @@ export const createSaveQueue = ({
         emit(e);
         return { ok: false, code: refusal };
       }
-      e.acked = { revision: server.revision, deleted: server.deleted, payload: payloadOf(server) };
+      e.acked = { revision: server.revision, deleted: server.deleted, payload: payloadOfView(server) };
       e.desired = null;
       e.conflict = null;
       e.resolutionRefused = null;
@@ -448,25 +520,20 @@ export const createSaveQueue = ({
       return { ok: true, server };
     },
     adopt(record) {
-      const view = parseAnnotationView(record);
-      if (disposed || !view || view.deleted) return false;
-      const existing = entries.get(view.id);
-      if (
-        existing &&
-        (existing.status !== 'saved' ||
-          existing.unknown ||
-          existing.inflight ||
-          existing.unpersistable ||
-          (existing.desired !== null && !isSynced(existing)) ||
-          existing.acked.revision > view.revision)
-      )
-        return false;
+      const view = adoptable(record);
+      if (!view) return false;
       const e = entry(view.id);
-      e.acked = { revision: view.revision, deleted: false, payload: payloadOf(view) };
+      e.acked = { revision: view.revision, deleted: false, payload: payloadOfView(view) };
       e.desired = null;
       settle(e, 'saved');
       return true;
     },
+    canAdopt: (record) => adoptable(record) !== null,
+    acknowledged(id) {
+      const e = entries.get(id);
+      return e ? deepFreeze({ revision: e.acked.revision, deleted: e.acked.deleted, payload: e.acked.payload }) : undefined;
+    },
+    inFlightIds: () => [...entries.values()].filter((e) => e.inflight).map((e) => e.id),
     drafts: () =>
       [...entries.values()]
         .filter((e) => e.status !== 'saved' || e.unknown)

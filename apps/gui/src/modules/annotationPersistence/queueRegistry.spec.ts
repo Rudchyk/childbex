@@ -75,7 +75,7 @@ describe('queue registry: explicit discard disposes the queue (gate F9)', () => 
     void rig.queue.submit(id, put(rig, 'v2')); // would follow the response
     const dropped = rig.registry.discard(DOCTOR_A);
     expect(dropped).toEqual([
-      { subject: DOCTOR_A, scope: rig.server.scope, unknown: [], unsaved: [id] },
+      { subject: DOCTOR_A, scope: rig.server.scope, unknown: [], inFlight: [id], unsaved: [id] },
     ]);
     const eventsBefore = rig.events.length;
     const statusBefore = rig.queue.snapshot();

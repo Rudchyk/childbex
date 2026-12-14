@@ -181,12 +181,43 @@ export const parseAnnotationView = (value: unknown): AnnotationView | null => {
   });
 };
 
-/** True when the server state is exactly the payload (image binding and representation). */
+/** The server stores an absent calibration basis as null. */
+export const normalizedCalibrationBasis = (value: unknown) => (value === undefined ? null : value);
+
+/**
+ * F19: the one payload equality, used for the applied response, the later
+ * current state, acknowledged states and hydration: the image id, the file
+ * SHA-256, the image fingerprint, the normalized calibration basis and the
+ * representation (canonical JSON), exactly as the server compares them.
+ */
+export const samePayload = (
+  a: Partial<Record<keyof AnnotationPayload, unknown>> | null | undefined,
+  b: Partial<Record<keyof AnnotationPayload, unknown>> | null | undefined
+) =>
+  !!a &&
+  !!b &&
+  a.patientImageId === b.patientImageId &&
+  a.imageSha256 === b.imageSha256 &&
+  a.imageFingerprint === b.imageFingerprint &&
+  normalizedCalibrationBasis(a.calibrationBasis) === normalizedCalibrationBasis(b.calibrationBasis) &&
+  a.representation !== undefined &&
+  sameJson(a.representation, b.representation);
+
+/** The payload a live server view stands for (null for a tombstone). */
+export const payloadOfView = (view: AnnotationView): AnnotationPayload | null =>
+  view.deleted || !view.representation
+    ? null
+    : {
+        patientImageId: view.patientImageId,
+        imageSha256: view.imageSha256,
+        imageFingerprint: view.imageFingerprint,
+        calibrationBasis: view.calibrationBasis,
+        representation: view.representation,
+      };
+
+/** True when the server state is exactly the payload (every field of `samePayload`). */
 export const viewMatchesPayload = (view: AnnotationView, payload: AnnotationPayload) =>
-  !view.deleted &&
-  view.patientImageId === payload.patientImageId &&
-  view.imageSha256 === payload.imageSha256 &&
-  sameJson(view.representation, payload.representation);
+  !view.deleted && samePayload(payloadOfView(view), payload);
 
 /**
  * Validates a 2xx body against the attempt it answers. The APPLIED revision
@@ -246,8 +277,11 @@ export type SendResult =
   | { kind: 'committed'; status: 200 | 201; response: WriteResponse }
   | { kind: 'notCommitted'; status: number; code: string; current: AnnotationView | null }
   | { kind: 'unknown'; status: number | null; code: string }
-  /** Never left the client: the signed-in user is not the attempt's (81.3 safety rule). */
-  | { kind: 'notSent'; code: 'SESSION_CHANGED' };
+  /**
+   * Never left the client: the signed-in user is not the attempt's (81.3
+   * safety rule), or the queue was discarded before the request started (F16).
+   */
+  | { kind: 'notSent'; code: 'SESSION_CHANGED' | 'QUEUE_DISCARDED' };
 
 /** The raw result of one HTTP exchange. */
 export type HttpResult =

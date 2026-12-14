@@ -16,14 +16,20 @@
  *    through dwv's SR factory (no undo entry) and verifies the exact rebuild.
  * 3. Each completed dwv command: `encodeForSave(annotation, load,
  *    measurementKind)`; ok → `queue.submit(id, { deleted: false, payload })`,
- *    otherwise `queue.markUnpersistable(id, code, local)`; a removed
+ *    otherwise `queue.markUnpersistable(id, code, local, binding)` (F17: the
+ *    binding is what lets a later load show it again); a removed
  *    annotation → `queue.submit(id, { deleted: true })`.
  * 4. Conflicts: `queue.keepMine(id)` or `queue.takeServer(id,
  *    createServerStateCheck({ load, rebuild }))` (F7), then re-apply the
  *    server state to dwv without undo history.
- * 5. Status: `seriesSaveState(…)` and `annotationSaveState(…)`; guards:
- *    `guardSummary(registry.unsaved())`; logout: `settleForLogout`, then an
- *    explicit `discard(subject)` (F9).
+ * 5. Status: `seriesSaveState(…)` and `annotationSaveState(…)` (with
+ *    `notShown` from hydration, F17); guards: `guardSummary(registry.unsaved())`;
+ *    logout: `settleForLogout`, then an explicit `discard(subject)` (F9). A
+ *    discard never starts another request (F16) but cannot recall one already
+ *    dispatched: its report lists them as `inFlight` ("may still be saved").
+ * 6. Hydration results (F18): draw `restored` only as restored; `notAdopted`
+ *    keeps its queue status; `superseded` records were drawn from the newer
+ *    acknowledged state; `revisionContradiction` refusals are not drawn.
  */
 export {
   IMAGE_VERSION_CODES,
@@ -32,8 +38,12 @@ export {
   PAUSED_CODES,
   SAME_ATTEMPT_CODES,
   classifyWriteResult,
+  normalizedCalibrationBasis,
   parseAnnotationView,
   parseWriteResponse,
+  payloadOfView,
+  samePayload,
+  viewMatchesPayload,
   type AnnotationPayload,
   type AnnotationScope,
   type AnnotationView,
@@ -48,6 +58,7 @@ export {
   mergeForHydration,
   planHydration,
   recordRefusal,
+  unsavedBindingRefusal,
   type AcceptedRecord,
   type BuildResult,
   type HydrationLoad,
@@ -62,10 +73,12 @@ export {
   imageFactsFromHeader,
   imageFingerprint,
   sha256Hex,
+  unpersistableBindingIn,
   type ImageBinding,
   type LoadIndex,
   type LoadedImage,
   type SaveCandidate,
+  type UnpersistableBinding,
 } from './imageIdentity';
 export { createQueueRegistry, type QueueRegistry, type UnsavedQueue, type DiscardedQueue } from './queueRegistry';
 export {
@@ -81,6 +94,7 @@ export {
 } from './representation';
 export {
   createSaveQueue,
+  type AcknowledgedState,
   type AnnotationStatus,
   type DesiredState,
   type QueueEntrySnapshot,

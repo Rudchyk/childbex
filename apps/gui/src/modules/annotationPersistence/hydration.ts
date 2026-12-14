@@ -12,20 +12,27 @@
  *   row, a local create the server does not list yet is drawn.
  * - A local state that cannot be stored ("not saved", OD-14) is never
  *   silently dropped (F8): it is returned to be drawn again as "not saved",
- *   or listed as not kept so the user is told.
+ *   or listed as not kept so the user is told. It is drawn again only on
+ *   the same image it was drawn on (F17: image id, SOP identity, fingerprint,
+ *   SHA-256); otherwise it stays in memory and is reported as not shown.
+ * - A listed record is reconciled with the state the queue last had
+ *   acknowledged (F18): an older listed revision is never drawn over it, an
+ *   acknowledged deletion is never resurrected, and the same revision with
+ *   other content fails closed.
  */
 import {
   parseAnnotationView,
+  samePayload,
   type AnnotationScope,
   type AnnotationView,
 } from './apiContract';
-import type { LoadIndex } from './imageIdentity';
+import type { LoadIndex, UnpersistableBinding } from './imageIdentity';
 import {
   trackingUidFor,
   validateRepresentation,
   type AnnotationRepresentation,
 } from './representation';
-import type { Draft, SaveQueue } from './saveQueue';
+import type { AcknowledgedState, Draft, SaveQueue } from './saveQueue';
 import { isFingerprint, isObject, isSha256, isUuid } from './util';
 
 /** A load as hydration sees it: the load index and the ids already shown in it. */
@@ -80,7 +87,30 @@ export interface UnsavedLocal {
   readonly id: string;
   readonly code: string;
   readonly representation: AnnotationRepresentation;
+  /** F17: the image it was drawn on (null: unknown, never shown on another load). */
+  readonly binding: UnpersistableBinding | null;
 }
+
+/**
+ * F17: why a "not saved" local geometry cannot be shown on this load, or
+ * null when this load shows exactly the image it was drawn on. A matching
+ * SOP Instance UID alone is never enough: the image id, the SOP Class, the
+ * fingerprint and the SHA-256 of the bytes must all be the same.
+ */
+export const unsavedBindingRefusal = (unsaved: UnsavedLocal, load: LoadIndex): string | null => {
+  const b = unsaved.binding;
+  if (!b) return 'bindingMissing';
+  if (unsaved.representation.image.sopInstanceUid !== b.sopInstanceUid) return 'imageIdentityMismatch';
+  const now = load.binding(b.sopInstanceUid);
+  if (!now.ok) return now.code;
+  if (now.value.patientImageId !== b.patientImageId) return 'imageIdMismatch';
+  const facts = load.imageFacts(b.sopInstanceUid);
+  if (!facts || facts.sopClassUid !== b.sopClassUid || unsaved.representation.image.sopClassUid !== b.sopClassUid)
+    return 'imageIdentityMismatch';
+  if (now.value.imageFingerprint !== b.imageFingerprint) return 'fingerprintMismatch';
+  if (now.value.imageSha256 !== b.imageSha256) return 'imageVersionMismatch';
+  return null;
+};
 
 const reportId = (record: unknown) =>
   isObject(record) && isUuid(record.id) ? record.id : null;
@@ -192,25 +222,67 @@ export interface HydrationMerge {
   readonly unsaved: UnsavedLocal[];
   /** "Not saved" local states that cannot be drawn: the user is told (F8). */
   readonly notKept: { id: string; code: string }[];
+  /** F18: listed records older than the acknowledged state (drawn from it, or hidden if deleted). */
+  readonly superseded: string[];
+  /** F18: listed records that contradict the acknowledged state at the same revision. */
+  readonly contradicted: { id: string; code: 'revisionContradiction' }[];
 }
 
 /**
- * What to draw for one load, given the server's list and the queue's drafts
- * for the same (subject, scope). The server's copy never overwrites a draft.
+ * F18: what to do with a listed record given the queue's acknowledged state.
+ * 'server': plan the listed record (newer, equal and identical, or unknown).
  */
-export const mergeForHydration = (serverItems: readonly unknown[], drafts: readonly Draft[]): HydrationMerge => {
+const reconcileListed = (
+  item: unknown,
+  ack: AcknowledgedState | undefined
+): 'server' | 'superseded' | 'contradicted' => {
+  if (!ack || ack.revision < 1 || !isObject(item) || !Number.isInteger(item.revision)) return 'server';
+  const revision = item.revision as number;
+  if (revision > ack.revision) return 'server';
+  if (revision < ack.revision) return 'superseded';
+  const consistent = ack.deleted
+    ? item.deleted === true
+    : item.deleted === false &&
+      samePayload(ack.payload, {
+        patientImageId: item.patientImageId,
+        imageSha256: item.imageSha256,
+        imageFingerprint: item.imageFingerprint,
+        calibrationBasis: item.calibrationBasis,
+        representation: item.representation,
+      });
+  return consistent ? 'server' : 'contradicted';
+};
+
+/**
+ * What to draw for one load, given the server's list, the queue's drafts
+ * for the same (subject, scope) and (F18) the states the queue last had
+ * acknowledged. The server's copy never overwrites a draft or a newer
+ * acknowledged state.
+ */
+export const mergeForHydration = (
+  serverItems: readonly unknown[],
+  drafts: readonly Draft[],
+  acknowledged: (id: string) => AcknowledgedState | undefined = () => undefined
+): HydrationMerge => {
   const byId = new Map(drafts.map((d) => [d.id, d]));
   const candidates: HydrationCandidate[] = [];
   const local: string[] = [];
   const hidden: string[] = [];
   const unsaved: UnsavedLocal[] = [];
   const notKept: { id: string; code: string }[] = [];
+  const superseded: string[] = [];
+  const contradicted: { id: string; code: 'revisionContradiction' }[] = [];
   const fromDraft = (d: Draft, listed: boolean) => {
     if (d.unpersistable) {
       // F8: the latest local state could not be stored; it is newer than the server's.
       if (listed) hidden.push(d.id);
       if (d.unpersistable.local) {
-        unsaved.push({ id: d.id, code: d.unpersistable.code, representation: d.unpersistable.local });
+        unsaved.push({
+          id: d.id,
+          code: d.unpersistable.code,
+          representation: d.unpersistable.local,
+          binding: d.unpersistable.binding,
+        });
       } else {
         notKept.push({ id: d.id, code: d.unpersistable.code });
       }
@@ -225,18 +297,28 @@ export const mergeForHydration = (serverItems: readonly unknown[], drafts: reado
     local.push(d.id);
     return true;
   };
+  const fromServer = (item: unknown, id: string | null) => {
+    const ack = id ? acknowledged(id) : undefined;
+    const decision = reconcileListed(item, ack);
+    if (!id || !ack || decision === 'server') {
+      candidates.push({ origin: 'server', record: item });
+    } else if (decision === 'contradicted') {
+      contradicted.push({ id, code: 'revisionContradiction' });
+    } else {
+      // An older listed revision: the acknowledged state is drawn, or nothing if deleted.
+      superseded.push(id);
+      if (ack.deleted || !ack.payload) hidden.push(id);
+      else candidates.push({ origin: 'local', record: { id, ...ack.payload } });
+    }
+  };
   for (const item of serverItems) {
     const id = reportId(item);
     const d = id ? byId.get(id) : undefined;
-    if (!d) {
-      candidates.push({ origin: 'server', record: item });
-      continue;
-    }
-    byId.delete(d.id);
-    if (!fromDraft(d, true)) candidates.push({ origin: 'server', record: item });
+    if (d) byId.delete(d.id);
+    if (!d || !fromDraft(d, true)) fromServer(item, id);
   }
   for (const d of byId.values()) fromDraft(d, false);
-  return { candidates, local, hidden, unsaved, notKept };
+  return { candidates, local, hidden, unsaved, notKept, superseded, contradicted };
 };
 
 /**
@@ -277,19 +359,30 @@ export type HydrationResult =
       refused: RefusedRecord[];
       local: string[];
       hidden: string[];
+      /** "Not saved" local states drawn again on the same image (F8, F17). */
       unsaved: UnsavedLocal[];
       notKept: { id: string; code: string }[];
+      /** F17: "not saved" local states kept in memory that this load cannot show. */
+      notShown: { id: string; code: string }[];
+      /** F18: listed records older than the acknowledged state. */
+      superseded: string[];
       /** Server records now "saved" in the queue at their revision. */
       adopted: string[];
+      /**
+       * F18: drawn by the viewer but not adopted (local state appeared during
+       * the draw step): never reported as restored; shown with their queue status.
+       */
+      notAdopted: { id: string; code: 'adoptRefused' }[];
     };
 
 export type ListResult =
   | { kind: 'ok'; items: unknown[] }
   | { kind: 'failed'; code: string }
-  | { kind: 'notSent'; code: 'SESSION_CHANGED' };
+  | { kind: 'notSent'; code: 'SESSION_CHANGED' | 'QUEUE_DISCARDED' };
 
 export interface ListTransport {
-  list(scope: AnnotationScope, subject: string): Promise<ListResult>;
+  /** `isLive` (F16): false once the queue is discarded; checked before the fetch. */
+  list(scope: AnnotationScope, subject: string, isLive?: () => boolean): Promise<ListResult>;
 }
 
 /**
@@ -314,41 +407,66 @@ export const hydrateSeries = async ({
   if (queue.isDisposed() || !isCurrent()) return { status: 'stale' };
   let listed: ListResult;
   try {
-    listed = await transport.list(queue.scope, queue.subject);
+    listed = await transport.list(queue.scope, queue.subject, () => !queue.isDisposed());
   } catch {
     listed = { kind: 'failed', code: 'NETWORK' };
   }
   if (queue.isDisposed() || !isCurrent()) return { status: 'stale' };
   if (listed.kind !== 'ok') return { status: 'listFailed', code: listed.code };
-  const merged = mergeForHydration(listed.items, queue.drafts());
+  // Everything below is synchronous: the queue cannot change between the
+  // reconciliation with its acknowledged states and the adoption (F18).
+  const merged = mergeForHydration(listed.items, queue.drafts(), (id) => queue.acknowledged(id));
   const plan = planHydration(merged.candidates, load);
-  const acceptedIds = new Set(plan.accepted.map((a) => a.id));
+  const refused: RefusedRecord[] = [
+    ...merged.contradicted.map((c) => ({ id: c.id, code: c.code, origin: 'server' as const })),
+    ...plan.refused,
+  ];
+  // A server record the queue would not adopt is not drawn (it would replace local state).
+  const toDraw = plan.accepted.filter((a) => {
+    if (a.origin !== 'server' || (a.view && queue.canAdopt(a.view))) return true;
+    refused.push({ id: a.id, code: 'adoptRefused', origin: a.origin });
+    return false;
+  });
+  const drawIds = new Set(toDraw.map((a) => a.id));
   let built: BuildResult;
   try {
-    built = build(plan.accepted);
+    built = build(toDraw);
   } catch {
-    built = { restored: [], refused: plan.accepted.map((a) => ({ id: a.id, code: 'dwvMismatch' })) };
+    built = { restored: [], refused: toDraw.map((a) => ({ id: a.id, code: 'dwvMismatch' })) };
   }
-  const restored = [...new Set(built.restored)].filter((id) => acceptedIds.has(id));
-  const refused = [...plan.refused];
-  const restoredSet = new Set(restored);
-  for (const a of plan.accepted) {
-    if (restoredSet.has(a.id)) continue;
+  const drawn = new Set([...new Set(built.restored)].filter((id) => drawIds.has(id)));
+  for (const a of toDraw) {
+    if (drawn.has(a.id)) continue;
     const code = built.refused.find((r) => r.id === a.id)?.code ?? 'dwvMismatch';
     refused.push({ id: a.id, code, origin: a.origin });
   }
   const adopted: string[] = [];
-  for (const a of plan.accepted) {
-    if (a.origin === 'server' && a.view && restoredSet.has(a.id) && queue.adopt(a.view)) adopted.push(a.id);
+  const notAdopted: { id: string; code: 'adoptRefused' }[] = [];
+  for (const a of toDraw) {
+    if (a.origin !== 'server' || !a.view || !drawn.has(a.id)) continue;
+    if (queue.adopt(a.view)) adopted.push(a.id);
+    else notAdopted.push({ id: a.id, code: 'adoptRefused' });
+  }
+  const notAdoptedIds = new Set(notAdopted.map((n) => n.id));
+  // F17: a "not saved" geometry is drawn again only on the image it was drawn on.
+  const unsaved: UnsavedLocal[] = [];
+  const notShown: { id: string; code: string }[] = [];
+  for (const u of merged.unsaved) {
+    const code = unsavedBindingRefusal(u, load);
+    if (code) notShown.push({ id: u.id, code });
+    else unsaved.push(u);
   }
   return {
     status: 'hydrated',
-    restored,
+    restored: toDraw.map((a) => a.id).filter((id) => drawn.has(id) && !notAdoptedIds.has(id)),
     refused,
     local: merged.local,
     hidden: merged.hidden,
-    unsaved: merged.unsaved,
+    unsaved,
     notKept: merged.notKept,
+    notShown,
+    superseded: merged.superseded,
     adopted,
+    notAdopted,
   };
 };

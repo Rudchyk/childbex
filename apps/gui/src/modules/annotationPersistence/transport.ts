@@ -10,6 +10,9 @@
  *   asynchronous refresh replaced the session.
  * - On 401: one shared token refresh and a single resend of the SAME attempt
  *   (same key and body bytes), only while the token is still the subject's.
+ * - F16: a request whose queue was discarded is never started: liveness is
+ *   checked before every actual fetch, including after asynchronous token
+ *   steps. A request already dispatched is not recalled and may still commit.
  * - A network error, a timeout or an unreadable body is an unknown outcome.
  */
 import { apiRoute, apiRoutes } from '@libs/constants';
@@ -109,15 +112,23 @@ export const createAnnotationTransport = ({
 
   /**
    * Sends one subject-bound request (and, after a 401, the same request once
-   * more). `notSent` only when nothing left the client.
+   * more). `notSent` / `discarded` only when nothing left the client.
+   *
+   * F16: `isLive` (the caller's queue was not discarded) is checked
+   * immediately before every actual fetch, in the same synchronous step as
+   * the token read: after the proactive refresh and after 401 recovery. A
+   * request already handed to `fetch` is never recalled: it may still commit.
    */
   const exchange = async (
     subject: string,
     url: string,
-    init: { method: string; headers: Record<string, string>; body?: string }
-  ): Promise<HttpResult | 'notSent'> => {
+    init: { method: string; headers: Record<string, string>; body?: string },
+    isLive: () => boolean
+  ): Promise<HttpResult | 'notSent' | 'discarded'> => {
+    if (!isLive()) return 'discarded';
     await ensureFreshToken(getAuth());
     // Read after the await, put in the header in the same synchronous step.
+    if (!isLive()) return 'discarded';
     const token = tokenFor(subject);
     if (!token) return 'notSent';
     const first = await request(url, {
@@ -125,15 +136,19 @@ export const createAnnotationTransport = ({
       headers: { ...init.headers, authorization: `Bearer ${token}` },
     });
     if (first.kind !== 'response' || first.status !== 401) return first;
+    // Discarded meanwhile: no recovery and no resend; the first answer (401) stands.
+    if (!isLive()) return first;
     if (!(await refresher.recover(token))) return first;
+    if (!isLive()) return first;
     const again = tokenFor(subject);
     // The session now belongs to someone else: the first answer (401) stands.
     if (!again) return first;
     return request(url, { ...init, headers: { ...init.headers, authorization: `Bearer ${again}` } });
   };
+  const always = () => true;
 
   return {
-    async send(attempt: Attempt): Promise<SendResult> {
+    async send(attempt: Attempt, isLive: () => boolean = always): Promise<SendResult> {
       const headers: Record<string, string> = {
         accept: 'application/json',
         'idempotency-key': attempt.mutationId,
@@ -151,19 +166,21 @@ export const createAnnotationTransport = ({
         method: attempt.op === 'put' ? 'PUT' : 'DELETE',
         headers,
         ...(attempt.op === 'put' && attempt.body !== null ? { body: attempt.body } : {}),
-      });
+      }, isLive);
       if (result === 'notSent') return { kind: 'notSent', code: 'SESSION_CHANGED' };
+      if (result === 'discarded') return { kind: 'notSent', code: 'QUEUE_DISCARDED' };
       return classifyWriteResult(attempt, result);
     },
-    async list(scope: AnnotationScope, subject: string): Promise<ListResult> {
+    async list(scope: AnnotationScope, subject: string, isLive: () => boolean = always): Promise<ListResult> {
       let url: string;
       try {
         url = listUrl(baseUrl, scope);
       } catch {
         return { kind: 'failed', code: 'INVALID_SCOPE' };
       }
-      const result = await exchange(subject, url, { method: 'GET', headers: { accept: 'application/json' } });
+      const result = await exchange(subject, url, { method: 'GET', headers: { accept: 'application/json' } }, isLive);
       if (result === 'notSent') return { kind: 'notSent', code: 'SESSION_CHANGED' };
+      if (result === 'discarded') return { kind: 'notSent', code: 'QUEUE_DISCARDED' };
       if (result.kind === 'failed') return { kind: 'failed', code: result.code };
       if (result.status !== 200) return { kind: 'failed', code: `HTTP_${result.status}` };
       if (!isObject(result.body) || !Array.isArray(result.body.items))

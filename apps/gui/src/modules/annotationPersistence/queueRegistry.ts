@@ -6,7 +6,8 @@
  * drafts and unknown attempts survive a Series reload within the page
  * lifetime (not a full browser reload: memory only). A Series, project or
  * user switch never discards another queue; only an explicit discard does,
- * and a discarded queue is disposed (F9).
+ * and a discarded queue is disposed (F9): it never starts another request
+ * (F16), but a request already dispatched may still commit.
  */
 import type { AnnotationScope } from './apiContract';
 import {
@@ -22,6 +23,8 @@ export interface UnsavedQueue {
   readonly scope: AnnotationScope;
   /** Ids whose attempt's outcome is unknown ("may or may not be saved"). */
   readonly unknown: readonly string[];
+  /** Ids with a request in progress: it may already have reached the server (F16). */
+  readonly inFlight: readonly string[];
   readonly entries: readonly QueueEntrySnapshot[];
 }
 
@@ -30,6 +33,12 @@ export interface DiscardedQueue {
   readonly scope: AnnotationScope;
   /** Unknown attempts given up (if they were committed, the next load shows them). */
   readonly unknown: readonly string[];
+  /**
+   * F16: requests in progress when the queue was discarded. They are NOT
+   * cancelled: one that already left the client may still be committed by
+   * the server (the next load shows it). Nothing more is sent for them.
+   */
+  readonly inFlight: readonly string[];
   /** Every id that was not cleanly saved. */
   readonly unsaved: readonly string[];
 }
@@ -74,6 +83,7 @@ export const createQueueRegistry = ({
     subject: q.subject,
     scope: q.scope,
     unknown: q.unknownIds(),
+    inFlight: q.inFlightIds(),
     entries: q.snapshot().filter((e) => e.status !== 'saved' || e.unknown),
   });
 
@@ -115,6 +125,7 @@ export const createQueueRegistry = ({
           subject: q.subject,
           scope: q.scope,
           unknown: q.unknownIds(),
+          inFlight: q.inFlightIds(),
           unsaved: unsaved.map((e) => e.id),
         });
         q.dispose();

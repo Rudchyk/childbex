@@ -307,7 +307,14 @@ export const createFakeAnnotationServer = () => {
       return record(sub, p, s, created, key, hash, 201, 'created');
     }
     if (row.revision !== expected) return err(409, 'REVISION_CONFLICT', { current: view(row) });
-    if (!row.deleted && canonicalJson(row.representation) === canonicalJson(rep) && row.imageFingerprint === body.imageFingerprint)
+    const calibrationBasis = (body.calibrationBasis as string | null | undefined) ?? null;
+    // As the backend: "unchanged" also compares the calibration basis.
+    if (
+      !row.deleted &&
+      canonicalJson(row.representation) === canonicalJson(rep) &&
+      row.imageFingerprint === body.imageFingerprint &&
+      row.calibrationBasis === calibrationBasis
+    )
       return record(sub, p, s, row, key, hash, 200, 'unchanged');
     const action = row.deleted ? 'restored' : 'updated';
     Object.assign(row, {
@@ -315,6 +322,7 @@ export const createFakeAnnotationServer = () => {
       deleted: false,
       representation: JSON.parse(JSON.stringify(rep)),
       imageFingerprint: body.imageFingerprint,
+      calibrationBasis,
       updatedAt: at,
     });
     return record(sub, p, s, row, key, hash, 200, action);

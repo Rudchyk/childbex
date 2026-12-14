@@ -144,16 +144,16 @@ describe('mergeForHydration: local drafts are never overwritten (F3, port)', () 
     const listed = item();
     const local = ruler(sop, 'moved', { geometry: { points: [[1, 1], [900, 10]] } });
     const m = mergeForHydration([listed], [
-      draft(listed.id, { status: 'notSaved', unpersistable: { code: 'outOfBounds', local: local as never } }),
+      draft(listed.id, { status: 'notSaved', unpersistable: { code: 'outOfBounds', local: local as never, binding: null } }),
     ]);
     expect(m.hidden).toEqual([listed.id]);
-    expect(m.unsaved).toEqual([{ id: listed.id, code: 'outOfBounds', representation: local }]);
+    expect(m.unsaved).toEqual([{ id: listed.id, code: 'outOfBounds', representation: local, binding: null }]);
     expect(m.candidates).toEqual([]);
   });
 
   it('F8: a "not saved" state without a readable local representation is reported as not kept, never dropped silently', () => {
     const id = randomUUID();
-    const m = mergeForHydration([], [draft(id, { status: 'notSaved', unpersistable: { code: 'unsupportedFrame', local: null } })]);
+    const m = mergeForHydration([], [draft(id, { status: 'notSaved', unpersistable: { code: 'unsupportedFrame', local: null, binding: null } })]);
     expect(m.notKept).toEqual([{ id, code: 'unsupportedFrame' }]);
     expect(m.unsaved).toEqual([]);
   });
@@ -308,7 +308,14 @@ describe('gate F8: unpersistable local geometry survives reopening the Series wi
     const id = randomUUID();
     await rig.queue.submit(id, { deleted: false, payload: rig.payload('saved') });
     const moved = ruler(rig.image.sopInstanceUid, 'saved', { geometry: { points: [[1, 1], [900, 10]] } });
-    rig.queue.markUnpersistable(id, 'outOfBounds', moved as never);
+    // 81.3a.1 (F17): with the binding of the image it was drawn on, as encodeForSave returns it.
+    rig.queue.markUnpersistable(id, 'outOfBounds', moved as never, {
+      patientImageId: rig.image.id,
+      imageSha256: rig.image.fileSha256 as string,
+      imageFingerprint: FP,
+      sopInstanceUid: rig.image.sopInstanceUid,
+      sopClassUid: rig.image.sopClassUid,
+    });
     // Close the Series; reopen it: the same queue (page lifetime), a new load.
     const reopened = rig.registry.queueFor(DOCTOR_A, { ...rig.server.scope });
     expect(reopened).toBe(rig.queue);

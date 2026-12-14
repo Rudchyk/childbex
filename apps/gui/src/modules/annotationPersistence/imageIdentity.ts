@@ -174,6 +174,31 @@ export const createLoadIndex = ({
   });
 };
 
+/**
+ * F17: the image a "not saved" local geometry was drawn on: the image id,
+ * the SOP identity, the fingerprint and the SHA-256 of the exact bytes of
+ * that load. A later load shows the geometry again only on this same image.
+ */
+export interface UnpersistableBinding {
+  readonly patientImageId: string;
+  readonly imageSha256: string;
+  readonly imageFingerprint: string;
+  readonly sopInstanceUid: string;
+  readonly sopClassUid: string;
+}
+
+/** The complete binding of `local` in this load, or null when any part is unknown. */
+export const unpersistableBindingIn = (
+  load: LoadIndex,
+  local: AnnotationRepresentation
+): UnpersistableBinding | null => {
+  const sop = local.image.sopInstanceUid;
+  const binding = load.binding(sop);
+  const facts = load.imageFacts(sop);
+  if (!binding.ok || !facts || facts.sopClassUid !== local.image.sopClassUid) return null;
+  return Object.freeze({ ...binding.value, sopInstanceUid: sop, sopClassUid: facts.sopClassUid });
+};
+
 /** What one completed dwv command leaves for annotation `id`, ready for the save queue. */
 export type SaveCandidate =
   | {
@@ -190,12 +215,15 @@ export type SaveCandidate =
       code: EncodeCode | ImageRefusal;
       /** The local representation, for the "not saved" display only (F8). */
       local: AnnotationRepresentation | null;
+      /** F17: the image `local` was drawn on, when completely known in this load. */
+      binding: UnpersistableBinding | null;
     };
 
 /**
  * Encodes a live annotation and binds it to the image and file version of
  * this load. Fails closed: an unknown, ambiguous or unverified image, or a
- * representation that cannot be stored, gives a code (OD-14 "not saved").
+ * representation that cannot be stored, gives a code (OD-14 "not saved"),
+ * with the local geometry and (F17) its binding whenever they are known.
  */
 export const encodeForSave = (
   annotation: EncodableAnnotation,
@@ -207,11 +235,17 @@ export const encodeForSave = (
   if (typeof sop === 'string' && !facts) {
     // Say why the image cannot carry it (ambiguous, multi-frame, not loaded).
     const binding = load.binding(sop);
-    if (!binding.ok) return { ok: false, code: binding.code, local: null };
+    if (!binding.ok) return { ok: false, code: binding.code, local: null, binding: null };
   }
   const encoded = encodeAnnotation(annotation, { kindOf, image: facts });
-  if (!encoded.ok) return encoded;
+  if (!encoded.ok)
+    return {
+      ok: false,
+      code: encoded.code,
+      local: encoded.local,
+      binding: encoded.local ? unpersistableBindingIn(load, encoded.local) : null,
+    };
   const binding = load.binding(encoded.value.image.sopInstanceUid);
-  if (!binding.ok) return { ok: false, code: binding.code, local: encoded.value };
+  if (!binding.ok) return { ok: false, code: binding.code, local: encoded.value, binding: null };
   return { ok: true, payload: { ...binding.value, representation: encoded.value } };
 };
