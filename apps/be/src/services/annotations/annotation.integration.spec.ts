@@ -157,6 +157,82 @@ const insertAnnotationSql = (
   ];
 };
 
+/** One ledger row by direct SQL (a well-formed row; the history may still be wrong). */
+const ledgerStepSql = (
+  annotation: string,
+  action: string,
+  before: number,
+  after: number,
+  deleted: boolean,
+  opts: { project?: string; series?: string; status?: number } = {}
+) => {
+  const { project = A, series = SERIES, status = action === 'created' ? 201 : 200 } = opts;
+  return `INSERT INTO project_image_annotation_mutations ("annotationId", "mutationId", "ownerId", "projectId",
+       "seriesId", "actorId", action, "revisionBefore", "revisionAfter", "resultDeleted", "requestHash",
+       "responseStatus", "createdAt")
+     VALUES ('${annotation}', '${randomUUID()}', 'sub-r1', '${project}', '${series}', 'sub-r1', '${action}', ${before},
+       ${after}, ${deleted}, '${'e'.repeat(64)}', ${status}, now())`;
+};
+
+/**
+ * TEST FIXTURE ONLY (81.2c, F12). A purge needs the role
+ * childbex_annotation_purger, which this environment does not have (creating
+ * it is a cluster-level change outside the authorization), so every real purge
+ * fails closed here. To test what must hold *after* a purge, the test acts as
+ * the tables' owner and switches the purge checks off for one transaction:
+ * the owner bypass that REPORT-81.2c §F12 documents (only role separation can
+ * remove it). No application path does this. `extra` statements run in the
+ * same transaction, before the checks are switched on again.
+ * Works on the 792160f schema too (baseline run): it then has no
+ * authorization table and no authorization column.
+ */
+const purgeChecksOff = `DO $$ BEGIN
+  ALTER TABLE project_image_annotations DISABLE TRIGGER project_image_annotations_update_guard;
+  ALTER TABLE project_image_annotation_mutations DISABLE TRIGGER project_image_annotation_mutations_scope;
+  IF to_regclass('project_image_annotation_purge_authorizations') IS NOT NULL THEN
+    ALTER TABLE project_image_annotation_purge_authorizations DISABLE TRIGGER project_image_annotation_purge_authorizations_guard;
+  END IF;
+END $$`;
+// Deferred checks fire first (a table with pending trigger events cannot be altered).
+const purgeChecksOn = `SET CONSTRAINTS ALL IMMEDIATE; ${purgeChecksOff.replace(/DISABLE TRIGGER/g, 'ENABLE TRIGGER')}`;
+const purgeEvidenceSql = (annotation: string, reference = 'SYNTHETIC-PURGE-81', approver = 'Synthetic Approver') =>
+  `DO $$ BEGIN
+    IF to_regclass('project_image_annotation_purge_authorizations') IS NOT NULL THEN
+      INSERT INTO project_image_annotation_purge_authorizations ("annotationId", reference, approver)
+      VALUES ('${annotation}', '${reference}', '${approver}');
+    END IF;
+  END $$`;
+const purgeLedgerSql = (annotation: string, revision: number) =>
+  `DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+               AND table_name = 'project_image_annotation_mutations' AND column_name = 'purgeAuthorizationId') THEN
+      EXECUTE format($q$INSERT INTO project_image_annotation_mutations ("annotationId", "mutationId", "ownerId",
+        "projectId", "seriesId", "actorId", action, "revisionBefore", "revisionAfter", "resultDeleted",
+        "requestHash", "responseStatus", "createdAt", "purgeAuthorizationId")
+        SELECT a.id, NULL, a."ownerId", a."projectId", a."seriesId", 'system:purge:SYNTHETIC-TEST', 'purged',
+          %1$s, %1$s, true, NULL, 200, now(), p.id
+        FROM project_image_annotations a JOIN project_image_annotation_purge_authorizations p ON p."annotationId" = a.id
+        WHERE a.id = %2$L$q$, ${revision}, '${annotation}');
+    ELSE
+      INSERT INTO project_image_annotation_mutations ("annotationId", "mutationId", "ownerId", "projectId", "seriesId",
+        "actorId", action, "revisionBefore", "revisionAfter", "resultDeleted", "requestHash", "responseStatus", "createdAt")
+      SELECT id, NULL, "ownerId", "projectId", "seriesId", 'system:purge:SYNTHETIC-TEST', 'purged',
+        ${revision}, ${revision}, true, NULL, 200, now()
+      FROM project_image_annotations WHERE id = '${annotation}';
+    END IF;
+  END $$`;
+const purgeRowSql = (annotation: string) =>
+  `UPDATE project_image_annotations SET purged = true, "purgedAt" = now(), representation = NULL, "updatedAt" = now()
+   WHERE id = '${annotation}'`;
+/** The owner-fixture purge of a tombstone at `revision` (row, evidence, ledger). */
+const fixturePurgeSql = (annotation: string, revision: number, ledgerRevision = revision) => [
+  purgeChecksOff,
+  purgeEvidenceSql(annotation),
+  purgeRowSql(annotation),
+  purgeLedgerSql(annotation, ledgerRevision),
+  purgeChecksOn,
+];
+
 /** Every object of the current schema, for exact before/after comparisons. */
 const catalog = async (s: Sequelize) => ({
   relations: await select(
@@ -453,8 +529,29 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
     expect(response.status).toBe(404);
     expect(response.text).toBe(NOT_FOUND);
   };
-  const authorizedPurge = async (t: Transaction) => {
+  /** The former purge "authorization" (81.2b). Since 81.2c (F12) this setting authorizes nothing. */
+  const purgeSetting = async (t: Transaction) => {
     await db.query("SET LOCAL childbex.annotation_purge = 'authorized'", { transaction: t });
+  };
+  /** Like `refused`, and the refusal's DETAIL (the missing purge conditions). */
+  const refusedDetail = async (statements: string[], constraint: string, setup?: (t: Transaction) => Promise<void>) => {
+    let detail: string | undefined;
+    await unchanged(async () => {
+      const t = await db.transaction();
+      let failure: unknown;
+      try {
+        if (setup) await setup(t);
+        for (const sql of statements) await db.query(sql, { transaction: t });
+        await t.commit();
+      } catch (error) {
+        failure = error;
+        await t.rollback().catch(() => undefined);
+      }
+      expect(failure).toBeDefined();
+      expect(pgError(failure).constraint).toBe(constraint);
+      detail = (pgError(failure) as { detail?: string }).detail;
+    });
+    return detail;
   };
 
   // ----------------------------------------------------------- the matrix
@@ -483,6 +580,7 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
     expect(JSON.stringify(steps)).not.toMatch(/synthetic note|points|geometry|label|colour/);
     expect(Object.keys(steps[0]).sort()).toEqual([
       'action', 'actorId', 'annotationId', 'createdAt', 'id', 'mutationId', 'ownerId', 'projectId',
+      'purgeAuthorizationId', // 81.2c (F12): the purge's recorded authorization (an id, no content)
       'requestHash', 'responseStatus', 'resultDeleted', 'revisionAfter', 'revisionBefore', 'seriesId',
     ]);
   });
@@ -1083,30 +1181,20 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
   it('retention: tombstones are kept (no purge job); an unauthorized purge is refused; an authorized purge is final (410, SQL cannot revive)', async () => {
     const annotation = await created();
     const purge = `UPDATE project_image_annotations SET purged = true, "purgedAt" = now(), representation = NULL WHERE id = '${annotation}'`;
-    await refused([purge], 'pia_purge_authorized', authorizedPurge); // not a tombstone
+    await refused([purge], 'pia_purge_authorized', purgeSetting); // not a tombstone
     expect((await del(annotation, randomUUID(), 1)).status).toBe(200);
     const tombstone = await row(annotation);
     expect(tombstone).toMatchObject({ deleted: true, purged: false, revision: 2 });
     expect(tombstone.representation).not.toBeNull(); // kept for the approved 90 days; nothing clears it automatically
     await refused([purge], 'pia_purge_authorized'); // not authorized
-    await refused([purge.replace('representation = NULL', 'representation = NULL, revision = 3')], 'pia_purge_authorized', authorizedPurge);
-    // Authorized, but without its 'purged' ledger row: refused at COMMIT.
-    await refused([purge], 'piam_consistent', authorizedPurge);
+    await refused([purge.replace('representation = NULL', 'representation = NULL, revision = 3')], 'pia_purge_authorized', purgeSetting);
+    // 81.2c (F12): the former setting authorizes nothing.
+    await refused([purge], 'pia_purge_authorized', purgeSetting);
+    // Purged, but without its 'purged' ledger row: refused at COMMIT (owner fixture, purge checks off).
+    await refused([purgeChecksOff, purgeEvidenceSql(annotation), purgeRowSql(annotation), purgeChecksOn], 'piam_consistent');
+    // The purge itself: an owner fixture (no purge role exists here; see fixturePurgeSql).
     await db.transaction(async (t) => {
-      await authorizedPurge(t);
-      await db.query(
-        `UPDATE project_image_annotations SET purged = true, "purgedAt" = now(), representation = NULL, "updatedAt" = now()
-         WHERE id = :annotation`,
-        { replacements: { annotation }, transaction: t }
-      );
-      await db.query(
-        `INSERT INTO project_image_annotation_mutations ("annotationId", "mutationId", "ownerId", "projectId",
-           "seriesId", "actorId", action, "revisionBefore", "revisionAfter", "resultDeleted", "requestHash",
-           "responseStatus", "createdAt")
-         VALUES (:annotation, NULL, 'sub-r1', :project, :series, 'system:purge:SYNTHETIC-TEST', 'purged', 2, 2, true,
-           NULL, 200, now())`,
-        { replacements: { annotation, project: A, series: SERIES }, transaction: t }
-      );
+      for (const sql of fixturePurgeSql(annotation, 2)) await db.query(sql, { transaction: t });
     });
     expect(await row(annotation)).toMatchObject({ purged: true, deleted: true, revision: 2, representation: null });
     const gone = await unchanged(() => put(annotation, randomUUID(), 2, body()));
@@ -1117,6 +1205,369 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
     // History survives the purge.
     expect((await ledger(annotation)).map((s) => s.action)).toEqual(['created', 'deleted', 'purged']);
   });
+
+  // ------------------------------------------------ Phase 81.2c (F11–F14)
+  /** A content edit by direct SQL with its correct ledger step (rev -> rev + 1). */
+  const editSql = (annotation: string, revision: number, representation: unknown, action = 'updated') => [
+    `UPDATE project_image_annotations SET revision = ${revision + 1}, representation = '${JSON.stringify(representation)}'::jsonb,
+       "updatedAt" = now() WHERE id = '${annotation}'`,
+    ledgerStepSql(annotation, action, revision, revision + 1, false),
+  ];
+  const commitSql = (statements: string[]) =>
+    db.transaction(async (t) => {
+      for (const sql of statements) await db.query(sql, { transaction: t });
+    });
+
+  it('F11 ledger consistency: contradicting, impossible or out-of-order history is refused; valid no-ops and replays still work', async () => {
+    const moved = rep(1, { geometry: { points: [[12, 22], [102, 122]] } });
+    // Control: a correct direct-SQL edit with its step commits.
+    const control = await created();
+    await commitSql(editSql(control, 1, moved));
+    expect(await row(control)).toMatchObject({ revision: 2, deleted: false });
+
+    const live = await created();
+    // An 'unchanged' entry whose resultDeleted contradicts the (live) revision it names.
+    await refused([ledgerStepSql(live, 'unchanged', 1, 1, true)], 'piam_consistent');
+    // 'restored' on an annotation that is live.
+    await refused(editSql(live, 1, moved, 'restored'), 'piam_consistent');
+    // Creation at a revision greater than 1 (with a fabricated, self-consistent history).
+    const born = randomUUID();
+    await refused(
+      [
+        insertAnnotationSql(born)[0].replace(`'sub-r1', '${SHA('1')}', 1, 1,`, `'sub-r1', '${SHA('1')}', 2, 1,`),
+        ledgerStepSql(born, 'created', 0, 1, false),
+        ledgerStepSql(born, 'updated', 1, 2, false),
+      ],
+      'pia_initial'
+    );
+    // Steps recorded out of revision order.
+    await refused(
+      [
+        `UPDATE project_image_annotations SET revision = 2, representation = '${JSON.stringify(moved)}'::jsonb WHERE id = '${live}'`,
+        `UPDATE project_image_annotations SET revision = 3, representation = '${JSON.stringify(rep(1))}'::jsonb WHERE id = '${live}'`,
+        ledgerStepSql(live, 'updated', 2, 3, false),
+        ledgerStepSql(live, 'updated', 1, 2, false),
+      ],
+      'piam_consistent'
+    );
+    // An 'unchanged' entry naming an older revision, appended later.
+    const edited = await created();
+    expect((await put(edited, randomUUID(), 1, body(I1, 1, SHA('1'), { style: { colour: '#010203' } }))).status).toBe(200);
+    await refused([ledgerStepSql(edited, 'unchanged', 1, 1, false)], 'piam_consistent');
+
+    // Transitions from a tombstone: 'updated' and 'deleted' are impossible there.
+    const gone = await created();
+    expect((await del(gone, randomUUID(), 1)).status).toBe(200);
+    await refused(
+      [
+        `UPDATE project_image_annotations SET revision = 3, deleted = false, "deletedAt" = NULL, "updatedAt" = now() WHERE id = '${gone}'`,
+        ledgerStepSql(gone, 'updated', 2, 3, false),
+      ],
+      'piam_consistent'
+    );
+    await refused(
+      [`UPDATE project_image_annotations SET revision = 3, "updatedAt" = now() WHERE id = '${gone}'`, ledgerStepSql(gone, 'deleted', 2, 3, true)],
+      'piam_consistent'
+    );
+    // A 'purged' entry naming a wrong revision (the tombstone is revision 2).
+    await refused(fixturePurgeSql(gone, 2, 1), 'piam_consistent');
+    // Duplicate purge entries (after one owner-fixture purge).
+    await commitSql(fixturePurgeSql(gone, 2));
+    await refused([purgeChecksOff, purgeLedgerSql(gone, 2), purgeChecksOn], 'piam_purge_once');
+    // Nothing may follow a purge in the ledger.
+    await refused([ledgerStepSql(gone, 'unchanged', 2, 2, true)], 'piam_consistent');
+
+    // Valid no-ops and idempotent replays are preserved.
+    const noop = await created();
+    const putKey = randomUUID();
+    expect((await put(noop, putKey, 1, body())).json).toMatchObject({ action: 'unchanged', revision: 1, replayed: false });
+    expect((await put(noop, putKey, 1, body())).json).toMatchObject({ action: 'unchanged', revision: 1, replayed: true });
+    expect((await del(noop, randomUUID(), 1)).json).toMatchObject({ action: 'deleted', revision: 2 });
+    const delKey = randomUUID();
+    expect((await del(noop, delKey, 2)).json).toMatchObject({ action: 'unchanged', revision: 2, deleted: true, replayed: false });
+    expect((await del(noop, delKey, 2)).json).toMatchObject({ action: 'unchanged', revision: 2, deleted: true, replayed: true });
+    expect((await put(noop, randomUUID(), 2, body())).json).toMatchObject({ action: 'restored', revision: 3 });
+    expect((await ledger(noop)).map((step) => [step.action, step.revisionAfter, step.resultDeleted])).toEqual([
+      ['created', 1, false],
+      ['unchanged', 1, false],
+      ['deleted', 2, true],
+      ['unchanged', 2, true],
+      ['restored', 3, false],
+    ]);
+  });
+
+  it('F12 purge authorization: a session setting is not enough; role, retention and a recorded authorization are required (fail closed)', async () => {
+    const purge = (annotation: string) => purgeRowSql(annotation);
+    // A recent tombstone, with the former setting: refused, and every missing condition is named.
+    const recent = await created();
+    expect((await del(recent, randomUUID(), 1)).status).toBe(200);
+    const recentDetail = await refusedDetail([purge(recent)], 'pia_purge_authorized', purgeSetting);
+    expect(recentDetail).toBe('missing: purger-role, retention-90-days, authorization-record');
+    // An old tombstone (deleted 91 days ago, through a correct ledger step): retention met, still refused.
+    const old = await created();
+    await commitSql([
+      `UPDATE project_image_annotations SET revision = 2, deleted = true, "deletedAt" = now() - interval '91 days',
+         "updatedAt" = now() WHERE id = '${old}'`,
+      ledgerStepSql(old, 'deleted', 1, 2, true),
+    ]);
+    expect(await refusedDetail([purge(old)], 'pia_purge_authorized', purgeSetting)).toBe('missing: purger-role, authorization-record');
+    // The authorization record itself can only be written by the purge role.
+    await refused(
+      [`INSERT INTO project_image_annotation_purge_authorizations ("annotationId", reference, approver) VALUES ('${old}', 'CHG-81-1', 'Dr Synthetic')`],
+      'piapa_purger'
+    );
+    // Evidence must name a reference and an approver (owner fixture, purge-role check off).
+    await refused([purgeChecksOff, purgeEvidenceSql(old, '', 'Dr Synthetic'), purgeChecksOn], 'piapa_reference');
+    await refused([purgeChecksOff, purgeEvidenceSql(old, 'CHG-81-1', '   '), purgeChecksOn], 'piapa_approver');
+    // Even with a (forged) authorization record and the setting, the role is still missing.
+    await commitSql([purgeChecksOff, purgeEvidenceSql(old, 'CHG-81-1', 'Dr Synthetic'), purgeChecksOn]);
+    expect(await refusedDetail([purge(old)], 'pia_purge_authorized', purgeSetting)).toBe('missing: purger-role');
+    // A 'purged' ledger row is refused without the role, and the record is append-only.
+    await refused([purgeLedgerSql(old, 2)], 'piam_purge_authorized');
+    await refused([`UPDATE project_image_annotation_purge_authorizations SET approver = 'x' WHERE "annotationId" = '${old}'`], 'piapa_append_only');
+    await refused([`DELETE FROM project_image_annotation_purge_authorizations WHERE "annotationId" = '${old}'`], 'piapa_append_only');
+    // No authorization for an annotation that does not exist (refused before the foreign key).
+    await refused(
+      [`INSERT INTO project_image_annotation_purge_authorizations ("annotationId", reference, approver) VALUES ('${randomUUID()}', 'CHG-81-2', 'Dr Synthetic')`],
+      ['piapa_purger', 'piapa_annotation_fk']
+    );
+    // Nothing was purged: both tombstones keep their content.
+    for (const annotation of [recent, old]) expect(await row(annotation)).toMatchObject({ purged: false, deleted: true });
+    expect((await row(old)).representation).not.toBeNull();
+    // Finality and one purge only (owner fixture: no purge role exists here).
+    await commitSql([purgeChecksOff, purgeRowSql(old), purgeLedgerSql(old, 2), purgeChecksOn]);
+    await refused([purge(old)], 'pia_purged_final', purgeSetting);
+    await refused([purgeChecksOff, purgeLedgerSql(old, 2), purgeChecksOn], 'piam_purge_once');
+    const gone = await unchanged(() => put(old, randomUUID(), 2, body()));
+    expect([gone.status, gone.json.code]).toEqual([410, 'ANNOTATION_PURGED']);
+  });
+
+  it('F13 live SQL writes: on-image geometry, OD-12 label bounds, the bound image identity and an annotatable image; a tombstone keeps its content', async () => {
+    const annotation = await created();
+    const valid = rep(1);
+    // Each refusal has its correct ledger step: the representation or image is the only defect.
+    for (const [patch, constraint] of [
+      [{ geometry: { points: [[0, 0], [256.5, 1]] } }, 'pia_geometry_bounds'],
+      [{ geometry: { points: [[-0.5, 0], [1, 1]] } }, 'pia_geometry_bounds'],
+      [{ geometry: { points: [[0, 0], [1, 300]] } }, 'pia_geometry_bounds'],
+      [{ label: { expression: 'x', position: [512.5, 0] } }, 'pia_geometry_bounds'],
+      [{ label: { expression: 'x', position: [0, -256.5] } }, 'pia_geometry_bounds'],
+      [{ image: { ...valid.image, sopInstanceUid: sop(2) } }, 'pia_image_identity'],
+      [{ image: { ...valid.image, sopClassUid: '1.2.840.10008.5.1.4.1.1.2' } }, 'pia_image_identity'],
+    ] as const)
+      await refused(editSql(annotation, 1, { ...valid, ...patch }), constraint);
+    // OD-12 boundary values are accepted (points on the image edge, label one image size outside).
+    await commitSql(editSql(annotation, 1, { ...valid, geometry: { points: [[0, 0], [256, 256]] }, label: { expression: 'x', position: [512, -256] } }));
+    // Unannotatable images: multiframe, broken, missing metadata (correct sha, UIDs and ledger).
+    await refused(insertAnnotationSql(randomUUID(), { image: I_MULTI, n: 4, sha: SHA('4') }), 'pia_image_annotatable');
+    await refused(insertAnnotationSql(randomUUID(), { image: I_BROKEN, n: 5, sha: SHA('5') }), 'pia_image_annotatable');
+    // (Earlier tests replace I_SWAP's file: its current values are kept and restored.)
+    const [saved] = await select(db, 'SELECT "fileSha256", columns, rows, "sopClassUid" FROM patients_images WHERE id = :id', { id: I_SWAP });
+    for (const set of ['columns = NULL', 'rows = 0', '"sopClassUid" = NULL']) {
+      await db.query(`UPDATE patients_images SET "fileSha256" = :sha, ${set} WHERE id = :id`, { replacements: { sha: SHA('9'), id: I_SWAP } });
+      try {
+        await refused(insertAnnotationSql(randomUUID(), { image: I_SWAP, n: 9, sha: SHA('9') }), 'pia_image_annotatable');
+      } finally {
+        await db.query(
+          'UPDATE patients_images SET "fileSha256" = :sha, columns = :columns, rows = :rows, "sopClassUid" = :cls WHERE id = :id',
+          { replacements: { sha: saved.fileSha256, columns: saved.columns, rows: saved.rows, cls: saved.sopClassUid, id: I_SWAP } }
+        );
+      }
+    }
+    // A tombstone transition cannot carry an invalid (or any other) representation past the checks.
+    const outside = { ...valid, geometry: { points: [[0, 0], [999, 999]] } };
+    await refused(
+      [
+        `UPDATE project_image_annotations SET revision = 3, deleted = true, "deletedAt" = now(),
+           representation = '${JSON.stringify(outside)}'::jsonb, "updatedAt" = now() WHERE id = '${annotation}'`,
+        ledgerStepSql(annotation, 'deleted', 2, 3, true),
+      ],
+      'pia_tombstone_content'
+    );
+    await refused(
+      [
+        `UPDATE project_image_annotations SET revision = 3, deleted = true, "deletedAt" = now(),
+           "imageFingerprint" = 'v1:${'d'.repeat(64)}', "updatedAt" = now() WHERE id = '${annotation}'`,
+        ledgerStepSql(annotation, 'deleted', 2, 3, true),
+      ],
+      'pia_tombstone_content'
+    );
+    // A legitimate tombstone is still allowed after the image changed (I10 binds live writes only).
+    await db.query('UPDATE patients_images SET "fileSha256" = :sha WHERE id = :id', { replacements: { sha: SHA('c'), id: I1 } });
+    try {
+      await commitSql([
+        `UPDATE project_image_annotations SET revision = 3, deleted = true, "deletedAt" = now(), "updatedAt" = now() WHERE id = '${annotation}'`,
+        ledgerStepSql(annotation, 'deleted', 2, 3, true),
+      ]);
+      expect(await row(annotation)).toMatchObject({ revision: 3, deleted: true });
+    } finally {
+      await db.query('UPDATE patients_images SET "fileSha256" = :sha WHERE id = :id', { replacements: { sha: SHA('1'), id: I1 } });
+    }
+  });
+
+  // F14: deterministic interleavings of an original request, its identical retry, and a freeze or snapshot lock.
+  const lockWaiters = async () =>
+    (
+      await select(
+        admin,
+        `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
+      )
+    )[0].n as number;
+  const waitFor = async (check: () => Promise<boolean>, label: string) => {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error(`Timed out waiting for ${label}.`);
+  };
+  /** Holds the next `count` requests just before their #99 freeze guard (after their first replay lookup). */
+  const holdBeforeGuard = (count: number) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const arrived = new Promise<void>((resolve) => (reached = resolve));
+    let held = 0;
+    const original = db.query.bind(db) as (...args: unknown[]) => Promise<unknown>;
+    const spy = jest.spyOn(db, 'query').mockImplementation((async (sql: unknown, ...rest: unknown[]) => {
+      if (typeof sql === 'string' && sql.includes('pg_try_advisory_xact_lock_shared') && held < count) {
+        held += 1;
+        if (held === count) {
+          spy.mockRestore();
+          reached();
+        }
+        await gate;
+      }
+      return original(sql, ...rest);
+    }) as never);
+    return { arrived, release: () => release(), restore: () => spy.mockRestore() };
+  };
+  const freeze = () =>
+    db.query(
+      `INSERT INTO review_freezes (id, scope, reason, "frozenById", "frozenByName", "frozenAt")
+       VALUES (:id, 'global', 'synthetic #81 F14 test', 'synthetic', 'Synthetic', now())`,
+      { replacements: { id: randomUUID() } }
+    );
+  const unfreeze = () =>
+    db.query(
+      `UPDATE review_freezes SET "unfrozenAt" = now(), "unfrozenById" = 'synthetic', "unfrozenByName" = 'Synthetic'
+       WHERE "unfrozenAt" IS NULL`
+    );
+  /** The original request is in flight: past the guard, waiting for the Series row lock held here. */
+  const originalInFlight = async (send: () => Promise<Result>) => {
+    const hold = await db.transaction();
+    await db.query('SELECT id FROM series WHERE id = :id FOR UPDATE', { replacements: { id: SERIES }, transaction: hold });
+    const before = await lockWaiters();
+    const original = send();
+    try {
+      await waitFor(async () => (await lockWaiters()) > before, 'the original request to wait for the Series lock');
+    } catch (error) {
+      await hold.rollback();
+      await original.catch(() => undefined);
+      throw error;
+    }
+    return { hold, original };
+  };
+  /** Bounded wait for held requests, so a failing run ends instead of hanging on its open transactions. */
+  const within = <T,>(promise: Promise<T>, label: string) =>
+    Promise.race([
+      promise,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Timed out waiting for ${label}.`)), 10_000)),
+    ]);
+
+  for (const [method, refusal] of [
+    ['PUT', 'freeze'],
+    ['PUT', 'snapshot lock'],
+    ['DELETE', 'freeze'],
+    ['DELETE', 'snapshot lock'],
+  ] as const)
+    it(`F14 ${method}, ${refusal}: a retry that looked before the original committed is reconciled as its replay, not "not committed"`, async () => {
+      const annotation = randomUUID();
+      if (method === 'DELETE') expect((await put(annotation, randomUUID(), 0, body())).status).toBe(201);
+      const key = randomUUID();
+      const send = (o: Opts = {}) => (method === 'PUT' ? put(annotation, key, 0, body(), o) : del(annotation, key, 1, o));
+      // 1. The original is in flight.
+      const { hold, original } = await originalInFlight(() => send());
+      // 2. An identical retry (and another reviewer with the same key) look up the key before the commit.
+      const gate = holdBeforeGuard(2);
+      const retry = send();
+      const impostor = send({ user: 'r2' });
+      try {
+        await within(gate.arrived, 'the retries to reach the guard');
+      } catch (error) {
+        gate.release();
+        gate.restore();
+        await hold.rollback();
+        await Promise.allSettled([original, retry, impostor]);
+        throw error;
+      }
+      // 3. The original commits.
+      await hold.commit();
+      const first = await original;
+      expect(first.status).toBe(method === 'PUT' ? 201 : 200);
+      expect(first.json.replayed).toBe(false);
+      // 4. A freeze or the snapshot lock now refuses the retry at the guard.
+      let capture: Transaction | undefined;
+      if (refusal === 'freeze') await freeze();
+      else {
+        capture = await admin.transaction();
+        await admin.query('SELECT pg_advisory_xact_lock(:key)', { replacements: { key: REVIEW_FREEZE_LOCK_KEY }, transaction: capture });
+      }
+      try {
+        const before = await state();
+        gate.release();
+        const [second, other] = await within(Promise.all([retry, impostor]), 'the retries');
+        // Reconciled: the committed outcome, replayed; no new write.
+        expect(second.status).toBe(first.status);
+        expect(second.json).toMatchObject({
+          id: annotation, revision: first.json.revision, deleted: first.json.deleted, action: first.json.action, replayed: true,
+        });
+        // The current authorization and scope checks still apply: another reviewer gets the uniform 404.
+        expectNotFound(other);
+        // New writes stay refused.
+        const fresh = await put(randomUUID(), randomUUID(), 0, body());
+        expect([fresh.status, fresh.json.code]).toEqual([409, refusal === 'freeze' ? 'REVIEW_FROZEN' : 'REVIEW_LOCKED']);
+        expect(await state()).toBe(before);
+      } finally {
+        gate.release();
+        gate.restore();
+        await Promise.allSettled([retry, impostor]);
+        if (capture) await capture.rollback();
+        else await unfreeze();
+      }
+    });
+
+  for (const method of ['PUT', 'DELETE'] as const)
+    it(`F14 ${method}: a retry refused while the original is still in flight is MUTATION_OUTCOME_UNKNOWN; the kept key then replays`, async () => {
+      const annotation = randomUUID();
+      if (method === 'DELETE') expect((await put(annotation, randomUUID(), 0, body())).status).toBe(201);
+      const key = randomUUID();
+      const send = () => (method === 'PUT' ? put(annotation, key, 0, body()) : del(annotation, key, 1));
+      const { hold, original } = await originalInFlight(send);
+      // A snapshot capture now waits for the exclusive lock behind the original's shared lock.
+      const capture = await admin.transaction();
+      const waiting = await lockWaiters();
+      const exclusive = admin.query('SELECT pg_advisory_xact_lock(:key)', { replacements: { key: REVIEW_FREEZE_LOCK_KEY }, transaction: capture });
+      try {
+        await waitFor(async () => (await lockWaiters()) > waiting, 'the snapshot capture to wait for the exclusive lock');
+        // The retry is refused at the guard while the original may still commit: the outcome is unknown.
+        const ledgerBefore = await ledger(annotation);
+        const second = await send();
+        expect([second.status, second.json.code]).toEqual([409, 'MUTATION_OUTCOME_UNKNOWN']);
+        expect(await ledger(annotation)).toEqual(ledgerBefore);
+      } finally {
+        // Whatever failed: the original commits, then the capture gets and releases its lock.
+        await hold.commit();
+        await Promise.allSettled([original, exclusive]);
+        await capture.rollback();
+      }
+      const first = await original;
+      expect(first.status).toBe(method === 'PUT' ? 201 : 200);
+      // The client kept the key: the retry now reconciles to the committed outcome.
+      const third = await send();
+      expect(third.status).toBe(first.status);
+      expect(third.json).toMatchObject({ revision: first.json.revision, action: first.json.action, replayed: true });
+      expect((await ledger(annotation)).filter((step) => step.mutationId === key)).toHaveLength(1);
+    });
 
   it("peer and aggregate isolation: no annotation data in project reads or in another reviewer's responses", async () => {
     const annotation = await created({ user: 'r1' }, body(I1, 1, SHA('1'), { label: { expression: 'SYNTHETIC-NOTE-81', position: null } }));
@@ -1214,10 +1665,9 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
         await s.query(step('deleted', 1, 2, true), { transaction: t });
       });
       await expectRefused(); // tombstone
+      // The purged row: owner fixture (81.2c; a real purge needs the purge role, absent here).
       await s.transaction(async (t) => {
-        await s.query("SET LOCAL childbex.annotation_purge = 'authorized'", { transaction: t });
-        await s.query(`UPDATE project_image_annotations SET purged = true, "purgedAt" = now(), representation = NULL WHERE id = '${live}'`, { transaction: t });
-        await s.query(step('purged', 2, 2, true, true), { transaction: t });
+        for (const sql of fixturePurgeSql(live, 2)) await s.query(sql, { transaction: t });
       });
       await expectRefused(); // purged row and its history
     });
