@@ -94,9 +94,9 @@ named phase.
 
 | Gate | Phase | Must prove | Result |
 |---|---|---|---|
-| F7 | 81.3 | "Use saved version" validates image SHA-256, identity and geometry before applying the server state; a failing server state is not drawn | **NOT RUN** |
-| F8 | 81.3 | Unpersistable ("not saved") geometry does not silently disappear when the Series is reopened within the page lifetime | **NOT RUN** |
-| F9 | 81.3 | A discarded queue is disposed: no request after discard, and a late in-flight response cannot revive it or touch dwv | **NOT RUN** |
+| F7 | 81.3 | "Use saved version" validates image SHA-256, identity and geometry before applying the server state; a failing server state is not drawn | Core: **PASS in 81.3a** (`hydration.spec.ts` › gate F7; REPORT-81.3a §7.1). Viewer/browser: **NOT RUN** (81.3b) |
+| F8 | 81.3 | Unpersistable ("not saved") geometry does not silently disappear when the Series is reopened within the page lifetime | Core: **PASS in 81.3a** (`hydration.spec.ts` › gate F8; REPORT-81.3a §7.2). Viewer/browser: **NOT RUN** (81.3b) |
+| F9 | 81.3 | A discarded queue is disposed: no request after discard, and a late in-flight response cannot revive it or touch dwv | Core: **PASS in 81.3a** (`queueRegistry.spec.ts` › gate F9; REPORT-81.3a §7.3). "Cannot touch dwv": **NOT RUN** (81.3b) |
 | F10 | 81.2 | `kind` immutable: API refusal with no write; PostgreSQL I1 trigger and kind CHECK | **NOT RUN** (the reference model does not yet refuse at API level) → **PASS in 81.2b** (§2c) |
 | PG | 81.2 | Negative SQL tests for every invariant I1–I10 (DESIGN §5.2): representation change without revision increment, revision skip/decrease, ledger consistency (owner/scope, one row per revision, created row, append-only), invalid JSON representations, identity changes, row delete, restore after purge, unauthorized purge | **NOT RUN** (needs an isolated local PostgreSQL, with owner authorization) → **PASS in 81.2b** (§2c) |
 
@@ -185,7 +185,7 @@ These 15 suites were skipped in 81.2b/81.2c. Under the runner they now run in `i
 
 No #81 regression. The scratch-target refusals are covered by `issue81-postgres-runner.js --self-test`.
 
-Still open: the acceptance gates F7–F9 (81.3) and owner manual acceptance (81.4). The legacy `TEST_DATABASE_URL` suites and the #98/#99 disposable-database suites were **NOT RUN** against PostgreSQL in 81.2b (see REPORT-81.2b §8).
+Still open: the acceptance gates F7–F9 at Viewer/browser level (81.3b; core level PASS in 81.3a, see REPORT-81.3a §7) and owner manual acceptance (81.4). The legacy `TEST_DATABASE_URL` suites and the #98/#99 disposable-database suites were **NOT RUN** against PostgreSQL in 81.2b (see REPORT-81.2b §8).
 
 ## 3. Node tests (`node --test "docs/issue-81/spike/test/*.test.mjs"`)
 
