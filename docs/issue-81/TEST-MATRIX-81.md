@@ -95,8 +95,8 @@ named phase.
 | Gate | Phase | Must prove | Result |
 |---|---|---|---|
 | F7 | 81.3 | "Use saved version" validates image SHA-256, identity and geometry before applying the server state; a failing server state is not drawn | Core: **PASS in 81.3a** (`hydration.spec.ts` › gate F7; REPORT-81.3a §7.1). Viewer/browser: **NOT RUN** (81.3b) |
-| F8 | 81.3 | Unpersistable ("not saved") geometry does not silently disappear when the Series is reopened within the page lifetime | Core: **PASS in 81.3a** (`hydration.spec.ts` › gate F8; REPORT-81.3a §7.2). Viewer/browser: **NOT RUN** (81.3b) |
-| F9 | 81.3 | A discarded queue is disposed: no request after discard, and a late in-flight response cannot revive it or touch dwv | Core: **PASS in 81.3a** (`queueRegistry.spec.ts` › gate F9; REPORT-81.3a §7.3). "Cannot touch dwv": **NOT RUN** (81.3b) |
+| F8 | 81.3 | Unpersistable ("not saved") geometry does not silently disappear when the Series is reopened within the page lifetime | Core: **PASS in 81.3a** (`hydration.spec.ts` › gate F8; REPORT-81.3a §7.2); since 81.3a.1 shown again only on the same image (F17, §2f). Viewer/browser: **NOT RUN** (81.3b) |
+| F9 | 81.3 | A discarded queue is disposed: no request after discard, and a late in-flight response cannot revive it or touch dwv | Core: **PASS in 81.3a** (`queueRegistry.spec.ts` › gate F9; REPORT-81.3a §7.3); since 81.3a.1 no request is started after discard, including after token refresh and 401 recovery (F16, §2f). "Cannot touch dwv": **NOT RUN** (81.3b) |
 | F10 | 81.2 | `kind` immutable: API refusal with no write; PostgreSQL I1 trigger and kind CHECK | **NOT RUN** (the reference model does not yet refuse at API level) → **PASS in 81.2b** (§2c) |
 | PG | 81.2 | Negative SQL tests for every invariant I1–I10 (DESIGN §5.2): representation change without revision increment, revision skip/decrease, ledger consistency (owner/scope, one row per revision, created row, append-only), invalid JSON representations, identity changes, row delete, restore after purge, unauthorized purge | **NOT RUN** (needs an isolated local PostgreSQL, with owner authorization) → **PASS in 81.2b** (§2c) |
 
@@ -186,6 +186,35 @@ These 15 suites were skipped in 81.2b/81.2c. Under the runner they now run in `i
 No #81 regression. The scratch-target refusals are covered by `issue81-postgres-runner.js --self-test`.
 
 Still open: the acceptance gates F7–F9 at Viewer/browser level (81.3b; core level PASS in 81.3a, see REPORT-81.3a §7) and owner manual acceptance (81.4). The legacy `TEST_DATABASE_URL` suites and the #98/#99 disposable-database suites were **NOT RUN** against PostgreSQL in 81.2b (see REPORT-81.2b §8).
+
+## 2f. Phase 81.3a.1: frontend core review findings F16–F19 → evidence
+
+Review of `6f0fe8b` (81.3a). Requirement-to-test mapping of 81.3a itself: REPORT-81.3a §6.3. Tests: `apps/gui/src/modules/annotationPersistence/corrections.spec.ts` unless named. "Against 6f0fe8b": the final tests run with the 81.3a production sources and test fake restored (REPORT-81.3a.1 §5). Jest, in-memory fake of the implemented API, real transport and token refresher; no database, no browser.
+
+| Finding | Requirement | Test(s) | Against 6f0fe8b | 81.3a.1 |
+|---|---|---|---|---|
+| F16 | Discard during the proactive token refresh: no fetch, though the same user stays signed in | "discard during the proactive token refresh…" | FAIL (PUT fetched after the refresh) | PASS |
+| F16 | Discard during 401 recovery: no resend with the refreshed token of the same user | "discard during 401 recovery…" | FAIL (resent and committed) | PASS |
+| F16 | A request already dispatched may still commit: reported as `inFlight`, never as cancelled; nothing follows it; snapshot frozen (F9) | "a request already dispatched may still commit…"; `queueRegistry.spec.ts` › F9 discard report (`inFlight`) | FAIL (no `inFlight` report) | PASS |
+| F16 | Discard while hydration waits for the refresh: no list request | "discard while hydration waits…" | FAIL (GET sent) | PASS |
+| F16 | The transport refuses a caller that is no longer live (`QUEUE_DISCARDED`), for writes and lists | "the transport refuses to start a request…" | FAIL (committed) | PASS |
+| F17 | The encoder keeps image id, SOP identity, fingerprint and SHA-256 with unstorable geometry | "the encoder keeps the image id…" | FAIL (no binding) | PASS |
+| F17 | Unchanged image reopened: the geometry comes back exactly, not clamped, never sent | "unchanged image reopened…"; `hydration.spec.ts` › gate F8 (now with the binding) | FAIL (no `notShown` report) | PASS |
+| F17 | Changed bytes under the same SOP UID: not shown, kept in memory, never rebound | "changed file bytes under the same SOP UID…" | FAIL (redrawn on the other bytes) | PASS |
+| F17 | Missing SHA-256 on the reopened load; another image id; another fingerprint: not shown | "the reopened load has no SHA-256…"; "another image id or another fingerprint…" | FAIL | PASS |
+| F17 | No binding when drawn: never rebound to a later load | "no binding when it was drawn…" | FAIL | PASS |
+| F18 | A save acknowledged during a delayed GET: the older listed revision is not drawn (the acknowledged state is) | "a save acknowledged while the GET was delayed…" | FAIL (revision 1 drawn) | PASS |
+| F18 | A deletion acknowledged during a delayed GET: not resurrected | "a deletion acknowledged while the GET was delayed…" | FAIL (drawn and restored) | PASS |
+| F18 | Equal revisions with contradictory representation, fingerprint or calibration basis, or live vs acknowledged deletion: fail closed, neither drawn nor adopted | "equal revisions with contradictory content…"; "a live record at the revision of an acknowledged deletion…" | FAIL | PASS |
+| F18 | Adoption refused after drawing: never reported as restored (`notAdopted`) | "a record the queue refuses to adopt after drawing…" | FAIL | PASS |
+| F19 | A 2xx whose current row at the applied revision differs in any one field (image id, SHA-256, fingerprint, calibration basis, representation) is malformed | "a 2xx whose current row … differs in any one field is malformed" | FAIL (fingerprint, calibration basis accepted) | PASS |
+| F19 | An absent calibration basis equals the stored null (normalized) | "an absent calibration basis equals the stored null…" | PASS (control) | PASS |
+| F19 | A replay whose later current row differs only in fingerprint or calibration basis is a conflict (`CHANGED_SINCE`), not acknowledged at current | "a replay whose later current row differs only…" | FAIL (acknowledged at current) | PASS |
+| F19 | A replay whose later current row equals the desired state in every field is acknowledged at current | "…equals the desired state in every field…" | PASS (control) | PASS |
+| F19 | The acknowledged state rebuilt from a server view keeps its calibration basis | "the acknowledged state rebuilt from a server view…" | FAIL (an equal state was resent) | PASS |
+| F19 | Changing only the calibration basis is stored as an update, as the backend does | "end to end: changing only the calibration basis…" | FAIL (fake answered `unchanged`) | PASS |
+
+Totals: 22 new tests; against 6f0fe8b 20 fail and the 2 controls pass; with 81.3a.1 all module tests pass (11 suites, 148/148). DWV integration and browser acceptance stay **NOT RUN** (81.3b).
 
 ## 3. Node tests (`node --test "docs/issue-81/spike/test/*.test.mjs"`)
 
