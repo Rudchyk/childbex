@@ -20,6 +20,7 @@ const mockProject: ResearchProjectRecord = {
   updatedAt: '2026-01-01T00:00:00.000Z',
 };
 let mockAdmin = true;
+let mockSessionKey = 'scope-admin';
 let mockActive: ResearchProjectRecord[] = [mockProject];
 let mockArchived: ResearchProjectRecord[] = [];
 let mockListError: unknown;
@@ -33,7 +34,7 @@ const mockGetProject = jest.fn();
 jest.mock('../../auth/useAuth', () => ({
   useAuth: () => ({
     userId: 'synthetic-admin',
-    sessionKey: 'scope-admin',
+    sessionKey: mockSessionKey,
     canManageProjects: mockAdmin,
     canReadProjects: true,
   }),
@@ -64,6 +65,7 @@ const page = (element: React.ReactNode) =>
 const resolves = () => ({ unwrap: () => Promise.resolve(mockProject) });
 beforeEach(() => {
   mockAdmin = true;
+  mockSessionKey = 'scope-admin';
   mockActive = [mockProject];
   mockArchived = [];
   mockListError = undefined;
@@ -80,6 +82,26 @@ beforeEach(() => {
 });
 
 describe('Research Project management', () => {
+  it('closes an obsolete edit form when authorization generation changes', () => {
+    const view = page(<ProjectsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
+      target: { value: 'Unsaved prior-session text' },
+    });
+    mockSessionKey = 'scope-new-generation';
+    view.rerender(
+      <MemoryRouter>
+        <ProjectsPage />
+      </MemoryRouter>
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(
+      (screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value
+    ).toBe('Synthetic Project');
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
   it('lists projects and navigates by immutable UUID', () => {
     page(<ProjectsPage />);
     expect(screen.getByText('Synthetic Project')).toBeTruthy();

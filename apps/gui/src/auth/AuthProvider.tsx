@@ -3,9 +3,16 @@ import { initKeycloak } from './keycloak';
 import { AuthContext, AuthContextType } from './AuthContext';
 import {
   projectCapabilities,
-  projectSessionKey,
+  projectCapabilitySignature,
   tokenClaims,
 } from './projectCapabilities';
+import {
+  beginProjectSession,
+  endProjectSession,
+  hasObsoleteProjectRefresh,
+  protectProjectSessionToken,
+  trackProjectRefresh,
+} from './projectSession';
 import { apiStore } from '../store/apis';
 import { useAppDispatch } from '../store/useAppStore';
 
@@ -44,17 +51,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     let cancelled = false;
+    let restoreClearToken: (() => void) | undefined;
     (async () => {
       const keycloak = await initKeycloak();
       if (cancelled) return;
+      restoreClearToken = protectProjectSessionToken(keycloak);
 
-      const publish = () => {
+      const publish = (newAuthentication = false) => {
         const claims =
           keycloak.authenticated && keycloak.token
             ? tokenClaims(keycloak.token)
             : undefined;
         const capability = projectCapabilities(claims, keycloak.clientId);
-        const sessionKey = projectSessionKey(claims, keycloak.clientId);
+        const signature = projectCapabilitySignature(claims, keycloak.clientId);
+        const sessionKey = signature
+          ? beginProjectSession(signature, newAuthentication, keycloak.token)
+          : undefined;
+        if (!sessionKey) endProjectSession();
         // Preserve the legacy UI's realm/all-client role hints. Project controls
         // use the separate trusted capabilities above and backend checks.
         const legacyRoles = [
@@ -91,25 +104,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         });
       };
 
-      keycloak.onAuthSuccess = publish;
-      keycloak.onAuthRefreshSuccess = publish;
-      keycloak.onAuthLogout = publish;
-      keycloak.onAuthError = publish;
-      keycloak.onAuthRefreshError = publish;
+      const expire = () => {
+        endProjectSession();
+        if (currentKey.current) dispatch(apiStore.util.resetApiState());
+        currentKey.current = undefined;
+        setSession(emptySession);
+      };
+      keycloak.onAuthSuccess = () => publish(true);
+      keycloak.onAuthRefreshSuccess = () => {
+        if (!hasObsoleteProjectRefresh()) publish();
+      };
+      keycloak.onAuthLogout = expire;
+      keycloak.onAuthError = expire;
+      keycloak.onAuthRefreshError = () => {
+        if (!keycloak.token || !hasObsoleteProjectRefresh()) expire();
+      };
       keycloak.onTokenExpired = async () => {
+        const generation = currentKey.current;
         try {
-          await keycloak.updateToken(60);
-          publish();
+          await trackProjectRefresh(() => keycloak.updateToken(60));
+          if (currentKey.current === generation) publish();
         } catch {
-          keycloak.clearToken();
-          publish();
+          if (currentKey.current === generation) {
+            expire();
+            keycloak.clearToken();
+          }
         }
       };
-      publish();
+      publish(true);
       setReady(true);
     })();
     return () => {
       cancelled = true;
+      restoreClearToken?.();
     };
   }, [dispatch]);
 
@@ -118,11 +145,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       ready,
       ...session,
       login: (opts) => window.keycloak?.login({ ...opts }),
-      logout: () =>
-        window.keycloak?.logout({ redirectUri: window.location.origin }),
+      logout: () => {
+        endProjectSession();
+        dispatch(apiStore.util.resetApiState());
+        currentKey.current = undefined;
+        setSession(emptySession);
+        return window.keycloak?.logout({ redirectUri: window.location.origin });
+      },
       hasRole: (role) => session.roles.includes(role),
     }),
-    [ready, session]
+    [ready, session, dispatch]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

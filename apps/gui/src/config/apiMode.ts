@@ -2,7 +2,7 @@
 export type GuiApiMode = 'LEGACY' | 'PROJECT_SCOPED';
 
 export const parseGuiApiMode = (value: string | undefined): GuiApiMode => {
-  if (!value || value === 'LEGACY') return 'LEGACY';
+  if (value === undefined || value === 'LEGACY') return 'LEGACY';
   if (value === 'PROJECT_SCOPED') return value;
   throw new Error('Invalid VITE_CHILDBEX_API_MODE');
 };

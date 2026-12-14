@@ -226,7 +226,7 @@ const ProjectCards = ({ archived = false }: { archived?: boolean }) => {
         ...(archived ? [{ label: 'Archived' }] : []),
       ]}
     >
-      <Stack spacing={2}>
+      <Stack spacing={2} sx={{ minWidth: 0 }}>
         <Stack
           direction={{ xs: 'column', sm: 'row' }}
           spacing={1}
@@ -236,7 +236,7 @@ const ProjectCards = ({ archived = false }: { archived?: boolean }) => {
           <Typography variant="h4" component="h1">
             {archived ? 'Archived Research Projects' : 'Research Projects'}
           </Typography>
-          <Stack direction="row" spacing={1}>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             {archived && (
               <Button component={RouteLink} to={guiRoutes.projects}>
                 Active projects
@@ -274,14 +274,23 @@ const ProjectCards = ({ archived = false }: { archived?: boolean }) => {
         {!skip && items && !query.isError && (
           <Stack spacing={2}>
             {items.map((project) => (
-              <Card key={project.id} variant="outlined">
+              <Card key={project.id} variant="outlined" sx={{ minWidth: 0 }}>
                 <CardContent>
-                  <Typography variant="h6" component="h2">
+                  <Typography
+                    variant="h6"
+                    component="h2"
+                    sx={{ overflowWrap: 'anywhere' }}
+                  >
                     {project.name}
                   </Typography>
-                  <Typography color="text.secondary">{project.slug}</Typography>
+                  <Typography
+                    color="text.secondary"
+                    sx={{ overflowWrap: 'anywhere' }}
+                  >
+                    {project.slug}
+                  </Typography>
                   {project.description && (
-                    <Typography sx={{ mt: 1 }}>
+                    <Typography sx={{ mt: 1, overflowWrap: 'anywhere' }}>
                       {project.description}
                     </Typography>
                   )}

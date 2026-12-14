@@ -21,11 +21,18 @@ export const Header = () => {
   return (
     <AppBar position="static">
       <Toolbar>
-        <Stack sx={{ flexGrow: 1 }} direction="row" alignItems="center">
+        <Stack
+          sx={{ flexGrow: 1, minWidth: 0 }}
+          direction="row"
+          alignItems="center"
+        >
           <Link
             component={RouteLink}
             to={guiRoutes.home}
-            sx={{ display: 'inline-flex' }}
+            sx={{
+              display: 'inline-flex',
+              '& img': { width: { xs: 105, sm: 139 }, height: 'auto' },
+            }}
           >
             <img alt={title} src="/logo-white.svg" width={139} height={30} />
           </Link>

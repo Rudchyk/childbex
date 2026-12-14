@@ -41,7 +41,7 @@ export const projectCapabilities = (
 };
 
 /** Changes when a subject or trusted role scope changes; never contains a token. */
-export const projectSessionKey = (
+export const projectCapabilitySignature = (
   claims: Claims | undefined,
   clientId = DASHBOARD_CLIENT_ID
 ) => {

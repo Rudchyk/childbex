@@ -10,5 +10,6 @@ describe('explicit GUI clinical API mode', () => {
     expect(() => parseGuiApiMode('auto')).toThrow(
       'Invalid VITE_CHILDBEX_API_MODE'
     );
+    expect(() => parseGuiApiMode('')).toThrow('Invalid VITE_CHILDBEX_API_MODE');
   });
 });

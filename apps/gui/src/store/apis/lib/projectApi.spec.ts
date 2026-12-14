@@ -1,9 +1,22 @@
 /** @jest-environment node */
 import { configureStore } from '@reduxjs/toolkit';
 import {
-  projectSessionKey,
+  projectCapabilitySignature,
   tokenClaims,
 } from '../../../auth/projectCapabilities';
+import {
+  beginProjectSession,
+  endProjectSession,
+} from '../../../auth/projectSession';
+
+const scopeOf = (token: string) =>
+  beginProjectSession(
+    projectCapabilitySignature(tokenClaims(token)) ?? '',
+    true,
+    token
+  );
+
+afterEach(() => endProjectSession());
 
 const jwt = (sub: string) =>
   `h.${Buffer.from(
@@ -20,6 +33,67 @@ const project = {
 };
 
 describe('scoped project RTK Query cache', () => {
+  it('does not publish a deferred response into a replacement session with the same subject', async () => {
+    process.env.VITE_PUBLIC_API = 'https://example.invalid/api/v1';
+    const { apiStore } = require('./apiStore') as typeof import('./apiStore');
+    const { projectApi } =
+      require('./projectApi') as typeof import('./projectApi');
+    const store = configureStore({
+      reducer: { [apiStore.reducerPath]: apiStore.reducer },
+      middleware: (getDefault) => getDefault().concat(apiStore.middleware),
+    });
+    const originalWindow = (globalThis as { window?: unknown }).window;
+    const originalFetch = globalThis.fetch;
+    const token = jwt('synthetic-a');
+    (globalThis as { window?: unknown }).window = {
+      keycloak: {
+        token,
+        clientId: 'dashboard',
+        updateToken: async () => false,
+      },
+    };
+    let finish!: (response: Response) => void;
+    globalThis.fetch = jest.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        })
+    ) as typeof fetch;
+    try {
+      const oldScope = { subject: 'synthetic-a', sessionKey: scopeOf(token) };
+      const oldRequest = store.dispatch(
+        projectApi.endpoints.listProjects.initiate(oldScope)
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(finish).toBeDefined();
+      endProjectSession();
+      store.dispatch(apiStore.util.resetApiState());
+      const newScope = { subject: 'synthetic-a', sessionKey: scopeOf(token) };
+      expect(newScope.sessionKey).not.toBe(oldScope.sessionKey);
+      finish(
+        new Response(JSON.stringify([project]), {
+          headers: { 'content-type': 'application/json' },
+        })
+      );
+      // RTK Query drops a reset in-flight query; the lower-level base query
+      // separately asserts that its late response is rejected.
+      await expect(oldRequest.unwrap()).resolves.toBeUndefined();
+      expect(
+        projectApi.endpoints.listProjects.select(newScope)(store.getState())
+          .data
+      ).toBeUndefined();
+      expect(
+        projectApi.endpoints.listProjects.select(oldScope)(store.getState())
+          .data
+      ).toBeUndefined();
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.fetch = originalFetch;
+      (globalThis as { window?: unknown }).window = originalWindow;
+      delete process.env.VITE_PUBLIC_API;
+    }
+  });
+
   it('uses the caller scope as cache identity and rejects a late old-session response', async () => {
     process.env.VITE_PUBLIC_API = 'https://example.invalid/api/v1';
     const { apiStore } = require('./apiStore') as typeof import('./apiStore');
@@ -51,7 +125,7 @@ describe('scoped project RTK Query cache', () => {
     try {
       const scopeA = {
         subject: 'synthetic-a',
-        sessionKey: projectSessionKey(tokenClaims(token)) ?? '',
+        sessionKey: scopeOf(token),
       };
       await store
         .dispatch(projectApi.endpoints.listProjects.initiate(scopeA))
@@ -62,7 +136,7 @@ describe('scoped project RTK Query cache', () => {
       token = jwt('synthetic-b');
       const scopeB = {
         subject: 'synthetic-b',
-        sessionKey: projectSessionKey(tokenClaims(token)) ?? '',
+        sessionKey: scopeOf(token),
       };
       expect(
         projectApi.endpoints.listProjects.select(scopeB)(store.getState()).data
@@ -122,7 +196,7 @@ describe('scoped project RTK Query cache', () => {
     try {
       const scope = {
         subject: 'synthetic-admin',
-        sessionKey: projectSessionKey(tokenClaims(token)) ?? '',
+        sessionKey: scopeOf(token),
       };
       const context = { ...scope, projectId: project.id };
       await store

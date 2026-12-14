@@ -1,6 +1,6 @@
 import {
   projectCapabilities,
-  projectSessionKey,
+  projectCapabilitySignature,
   tokenClaims,
 } from './projectCapabilities';
 
@@ -74,11 +74,13 @@ describe('trusted project capabilities', () => {
     ).toBe(false);
     const doctor = { sub, realm_access: { roles: ['doctor'] } };
     const user = { sub, realm_access: { roles: ['user'] } };
-    expect(projectSessionKey(doctor)).not.toBe(projectSessionKey(user));
-    expect(projectSessionKey({ ...doctor, sub: 'other' })).not.toBe(
-      projectSessionKey(doctor)
+    expect(projectCapabilitySignature(doctor)).not.toBe(
+      projectCapabilitySignature(user)
     );
-    expect(projectSessionKey(undefined)).toBeUndefined();
+    expect(projectCapabilitySignature({ ...doctor, sub: 'other' })).not.toBe(
+      projectCapabilitySignature(doctor)
+    );
+    expect(projectCapabilitySignature(undefined)).toBeUndefined();
   });
 
   it('reads synthetic JWT claims and rejects malformed tokens', () => {
