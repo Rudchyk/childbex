@@ -6,8 +6,16 @@ import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { QueryTypes, Sequelize, type Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
+import * as scratchTarget from '../../../../scripts/issue81-scratch-target';
+import type { ScratchTarget } from '../../../../scripts/issue81-scratch-target';
 
-const enabled = process.env.CHILDBEX_98_DISPOSABLE === '1';
+/**
+ * Issue #81 Phase 81.2d: under scripts/issue81-postgres-runner.js this suite
+ * runs in a scratch schema of the authorized #81 disposable database
+ * (scripts/issue81-scratch-target.js); otherwise it is unchanged.
+ */
+const scratchMode = scratchTarget.enabled();
+const enabled = process.env.CHILDBEX_98_DISPOSABLE === '1' || scratchMode;
 const describeWithDatabase = enabled ? describe : describe.skip;
 
 const ids = {
@@ -68,61 +76,70 @@ describeWithDatabase(
     let db: Sequelize;
     let scratch: string;
     let scratchCreated = false;
+    let target: ScratchTarget | undefined;
 
     beforeAll(async () => {
-      require('dotenv').config({ path: 'apps/be/.env.local', quiet: true });
-      const gateway = execFileSync('ip', ['route', 'show', 'default'], {
-        encoding: 'utf8',
-      }).match(/\bvia\s+(\S+)/)?.[1];
-      if (
-        !gateway ||
-        process.env.DB_HOST !== gateway ||
-        !process.env.DB_USER ||
-        !process.env.DB_PASS
-      ) {
-        throw new Error(
-          'Project schema test requires the established Windows PostgreSQL connection.'
+      if (scratchMode) {
+        target = await scratchTarget.createTarget();
+        admin = target.admin;
+        scratch = await target.createSchema();
+        scratchCreated = true;
+        db = target.connect(scratch);
+      } else {
+        require('dotenv').config({ path: 'apps/be/.env.local', quiet: true });
+        const gateway = execFileSync('ip', ['route', 'show', 'default'], {
+          encoding: 'utf8',
+        }).match(/\bvia\s+(\S+)/)?.[1];
+        if (
+          !gateway ||
+          process.env.DB_HOST !== gateway ||
+          !process.env.DB_USER ||
+          !process.env.DB_PASS
+        ) {
+          throw new Error(
+            'Project schema test requires the established Windows PostgreSQL connection.'
+          );
+        }
+        const database = 'childbex_98_disposable_schema';
+        admin = new Sequelize(
+          database,
+          process.env.DB_USER,
+          process.env.DB_PASS,
+          {
+            host: gateway,
+            dialect: 'postgres',
+            logging: false,
+          }
         );
-      }
-      const database = 'childbex_98_disposable_schema';
-      admin = new Sequelize(
-        database,
-        process.env.DB_USER,
-        process.env.DB_PASS,
-        {
+        const [identity] = await admin.query<{
+          name: string;
+          address: string;
+          port: number;
+        }>(
+          `SELECT current_database() AS name,
+                host(inet_server_addr()) AS address,
+                inet_server_port()::int AS port`,
+          { type: QueryTypes.SELECT }
+        );
+        if (
+          identity.name !== database ||
+          identity.address !== gateway ||
+          identity.port !== 5432
+        ) {
+          throw new Error(
+            'Project schema test refuses an unapproved disposable database.'
+          );
+        }
+        scratch = `issue99_foundation_${randomBytes(8).toString('hex')}`;
+        await admin.query(`CREATE SCHEMA "${scratch}"`);
+        scratchCreated = true;
+        db = new Sequelize(database, process.env.DB_USER, process.env.DB_PASS, {
           host: gateway,
           dialect: 'postgres',
           logging: false,
-        }
-      );
-      const [identity] = await admin.query<{
-        name: string;
-        address: string;
-        port: number;
-      }>(
-        `SELECT current_database() AS name,
-              host(inet_server_addr()) AS address,
-              inet_server_port()::int AS port`,
-        { type: QueryTypes.SELECT }
-      );
-      if (
-        identity.name !== database ||
-        identity.address !== gateway ||
-        identity.port !== 5432
-      ) {
-        throw new Error(
-          'Project schema test refuses an unapproved disposable database.'
-        );
+          dialectOptions: { options: `-c search_path=${scratch}` },
+        });
       }
-      scratch = `issue99_foundation_${randomBytes(8).toString('hex')}`;
-      await admin.query(`CREATE SCHEMA "${scratch}"`);
-      scratchCreated = true;
-      db = new Sequelize(database, process.env.DB_USER, process.env.DB_PASS, {
-        host: gateway,
-        dialect: 'postgres',
-        logging: false,
-        dialectOptions: { options: `-c search_path=${scratch}` },
-      });
       const [schema] = await db.query<{ name: string }>(
         'SELECT current_schema() AS name',
         { type: QueryTypes.SELECT }
@@ -197,7 +214,8 @@ describeWithDatabase(
       if (
         admin &&
         scratchCreated &&
-        /^issue99_foundation_[0-9a-f]{16}$/.test(scratch ?? '')
+        (/^issue99_foundation_[0-9a-f]{16}$/.test(scratch ?? '') ||
+          (target && scratchTarget.SCRATCH.test(scratch ?? '')))
       ) {
         await admin.query(`DROP SCHEMA "${scratch}" CASCADE`);
         const [cleanup] = await admin.query<{ exists: boolean }>(
@@ -206,7 +224,8 @@ describeWithDatabase(
         );
         expect(cleanup.exists).toBe(false);
       }
-      if (admin) await admin.close();
+      if (target) await target.close();
+      else if (admin) await admin.close();
     });
 
     const backendPid = async (transaction: Transaction) => {

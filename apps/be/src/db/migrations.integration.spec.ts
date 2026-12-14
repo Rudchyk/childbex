@@ -10,6 +10,8 @@ import { QueryTypes, type Sequelize } from 'sequelize';
 import type * as MigratorModule from './migrator';
 import type { Migration } from './migrations';
 import type * as PatientImageModel from './models/PatientImage.model';
+import * as scratchTarget from '../../../../scripts/issue81-scratch-target';
+import type { ScratchTarget } from '../../../../scripts/issue81-scratch-target';
 
 jest.mock('../services/logger.service', () => ({
   logger: {
@@ -22,9 +24,17 @@ jest.mock('../services/logger.service', () => ({
 }));
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
-const describeWithDatabase = databaseUrl ? describe : describe.skip;
+/**
+ * Issue #81 Phase 81.2d: under scripts/issue81-postgres-runner.js this suite
+ * runs in a scratch schema of the authorized disposable database instead
+ * (scripts/issue81-scratch-target.js); otherwise it is unchanged.
+ */
+const scratchMode = scratchTarget.enabled();
+let target: ScratchTarget | undefined;
+let schema = '';
+const describeWithDatabase = databaseUrl || scratchMode ? describe : describe.skip;
 
-if (!databaseUrl) {
+if (!databaseUrl && !scratchMode) {
   console.info(
     'Skipping PostgreSQL migration tests: TEST_DATABASE_URL is not set.'
   );
@@ -72,28 +82,36 @@ describeWithDatabase('database migrations (PostgreSQL)', () => {
   };
 
   const resetDatabase = () =>
-    sequelize.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    sequelize.query(
+      target ? target.resetSql(schema) : 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
+    );
 
-  beforeAll(() => {
-    const url = new URL(databaseUrl as string);
-    const database = url.pathname.slice(1);
-    if (!/test/i.test(database)) {
-      throw new Error(
-        `TEST_DATABASE_URL must name a test database (got "${database}").`
-      );
+  beforeAll(async () => {
+    if (scratchMode) {
+      target = await scratchTarget.createTarget();
+      schema = await target.createSchema();
+    } else {
+      const url = new URL(databaseUrl as string);
+      const database = url.pathname.slice(1);
+      if (!/test/i.test(database)) {
+        throw new Error(
+          `TEST_DATABASE_URL must name a test database (got "${database}").`
+        );
+      }
+      if (url.port && url.port !== '5432') {
+        throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
+      }
+      // The application connection (and its models) point at the test database.
+      process.env.DB_USER = decodeURIComponent(url.username);
+      process.env.DB_PASS = decodeURIComponent(url.password);
+      process.env.DB_HOST = url.hostname;
+      process.env.DB_NAME = database;
     }
-    if (url.port && url.port !== '5432') {
-      throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
-    }
-    // The application connection (and its models) point at the test database.
-    process.env.DB_USER = decodeURIComponent(url.username);
-    process.env.DB_PASS = decodeURIComponent(url.password);
-    process.env.DB_HOST = url.hostname;
-    process.env.DB_NAME = database;
 
     // patients.service first: it and the models import each other.
     require('../services/patients.service');
     ({ sequelize } = require('./sequelize'));
+    if (target) target.pin(sequelize, schema);
     migrator = require('./migrator');
     ({ migrations } = require('./migrations'));
     ({ baselineMigration } = require('./migrations/202609280000-baseline-schema'));
@@ -131,6 +149,7 @@ describeWithDatabase('database migrations (PostgreSQL)', () => {
   afterAll(async () => {
     await resetDatabase();
     await sequelize.close();
+    await target?.close();
   });
 
   it('creates a migration runner that knows all migrations', async () => {

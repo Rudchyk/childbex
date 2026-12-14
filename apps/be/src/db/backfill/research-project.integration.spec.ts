@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import { release } from 'node:os';
 import { QueryTypes, Sequelize } from 'sequelize';
 import { migrateUp } from '../migrator';
+import * as scratchTarget from '../../../../../scripts/issue81-scratch-target';
+import type { ScratchTarget } from '../../../../../scripts/issue81-scratch-target';
 import {
   applyProjectBackfill,
   PEDIATRIC_BRONCHIECTASIS_ID,
@@ -17,7 +19,13 @@ const imageSetRevision = (imageIds: readonly string[]) =>
     .update([...imageIds].sort().join('\n'))
     .digest('hex');
 
-const enabled = process.env.CHILDBEX_98_BACKFILL_DISPOSABLE === '1';
+/**
+ * Issue #81 Phase 81.2d: under scripts/issue81-postgres-runner.js this suite
+ * runs in scratch schemas of the authorized #81 disposable database
+ * (scripts/issue81-scratch-target.js); otherwise it is unchanged.
+ */
+const scratchMode = scratchTarget.enabled();
+const enabled = process.env.CHILDBEX_98_BACKFILL_DISPOSABLE === '1' || scratchMode;
 const describeWithDatabase = enabled ? describe : describe.skip;
 const wslWindowsGateway = (): string | undefined => {
   if (!/microsoft/i.test(release())) return undefined;
@@ -78,8 +86,11 @@ describeWithDatabase(
     let scratch: string;
     let scratchCreated = false;
     let gateway: string;
+    let target: ScratchTarget | undefined;
     const connectScratch = (schema: string) =>
-      new Sequelize(
+      target
+        ? target.connect(schema)
+        : new Sequelize(
         database,
         process.env.DB_USER as string,
         process.env.DB_PASS as string,
@@ -97,45 +108,52 @@ describeWithDatabase(
     };
 
     beforeAll(async () => {
-      require('dotenv').config({ path: 'apps/be/.env.local', quiet: true });
-      gateway = wslWindowsGateway() as string;
-      if (
-        !gateway ||
-        process.env.DB_HOST !== gateway ||
-        !process.env.DB_USER ||
-        !process.env.DB_PASS
-      )
-        throw new Error(
-          'Refusing a connection outside the approved Windows PostgreSQL gateway.'
+      if (scratchMode) {
+        target = await scratchTarget.createTarget();
+        admin = target.admin;
+        scratch = await target.createSchema();
+        scratchCreated = true;
+      } else {
+        require('dotenv').config({ path: 'apps/be/.env.local', quiet: true });
+        gateway = wslWindowsGateway() as string;
+        if (
+          !gateway ||
+          process.env.DB_HOST !== gateway ||
+          !process.env.DB_USER ||
+          !process.env.DB_PASS
+        )
+          throw new Error(
+            'Refusing a connection outside the approved Windows PostgreSQL gateway.'
+          );
+        admin = new Sequelize(
+          database,
+          process.env.DB_USER,
+          process.env.DB_PASS,
+          {
+            host: gateway,
+            dialect: 'postgres',
+            logging: false,
+          }
         );
-      admin = new Sequelize(
-        database,
-        process.env.DB_USER,
-        process.env.DB_PASS,
-        {
-          host: gateway,
-          dialect: 'postgres',
-          logging: false,
-        }
-      );
-      const [identity] = await admin.query<{
-        name: string;
-        address: string;
-        port: number;
-      }>(
-        `SELECT current_database() AS name, host(inet_server_addr()) AS address,
-         inet_server_port()::int AS port`,
-        { type: QueryTypes.SELECT }
-      );
-      if (
-        identity.name !== database ||
-        identity.address !== gateway ||
-        identity.port !== 5432
-      )
-        throw new Error('Approved disposable database identity check failed.');
-      scratch = `issue99_backfill_${randomBytes(8).toString('hex')}`;
-      await admin.query(`CREATE SCHEMA "${scratch}"`);
-      scratchCreated = true;
+        const [identity] = await admin.query<{
+          name: string;
+          address: string;
+          port: number;
+        }>(
+          `SELECT current_database() AS name, host(inet_server_addr()) AS address,
+           inet_server_port()::int AS port`,
+          { type: QueryTypes.SELECT }
+        );
+        if (
+          identity.name !== database ||
+          identity.address !== gateway ||
+          identity.port !== 5432
+        )
+          throw new Error('Approved disposable database identity check failed.');
+        scratch = `issue99_backfill_${randomBytes(8).toString('hex')}`;
+        await admin.query(`CREATE SCHEMA "${scratch}"`);
+        scratchCreated = true;
+      }
       db = connectScratch(scratch);
       const [schema] = await db.query<{ name: string }>(
         'SELECT current_schema() AS name',
@@ -221,7 +239,8 @@ describeWithDatabase(
       if (
         admin &&
         scratchCreated &&
-        /^issue99_backfill_[0-9a-f]{16}$/.test(scratch ?? '')
+        (/^issue99_backfill_[0-9a-f]{16}$/.test(scratch ?? '') ||
+          (target && scratchTarget.SCRATCH.test(scratch ?? '')))
       ) {
         await admin.query(`DROP SCHEMA "${scratch}" CASCADE`);
         const [cleanup] = await admin.query<{ exists: boolean }>(
@@ -231,7 +250,8 @@ describeWithDatabase(
         );
         expect(cleanup.exists).toBe(false);
       }
-      if (admin) await admin.close();
+      if (target) await target.close();
+      else if (admin) await admin.close();
     });
 
     it('upgrades existing immutable completion history without rewriting it', async () => {
@@ -1035,7 +1055,9 @@ describeWithDatabase(
     it('commits a top-level serializable backfill and reruns across independent connections', async () => {
       // The scratch schema is newly created inside the approved disposable DB.
       // Its cleanup never resets or changes the pre-existing public schema.
-      const schema = `issue99_backfill_tx_${randomBytes(8).toString('hex')}`;
+      const schema = target
+        ? scratchTarget.newSchemaName()
+        : `issue99_backfill_tx_${randomBytes(8).toString('hex')}`;
       const projectPatient = '98000000-0000-4000-8000-000000000001';
       const projectStudy = '98000000-0000-4000-8000-000000000002';
       const projectSeries = '98000000-0000-4000-8000-000000000003';
@@ -1326,7 +1348,11 @@ describeWithDatabase(
       } finally {
         if (first) await first.close();
         if (second) await second.close();
-        if (created && /^issue99_backfill_tx_[0-9a-f]{16}$/.test(schema)) {
+        if (
+          created &&
+          (/^issue99_backfill_tx_[0-9a-f]{16}$/.test(schema) ||
+            (target && scratchTarget.SCRATCH.test(schema)))
+        ) {
           await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
           const [cleanup] = await admin.query<{ exists: boolean }>(
             `SELECT EXISTS (SELECT 1 FROM pg_namespace

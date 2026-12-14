@@ -25,13 +25,26 @@ import {
 import type * as MigratorModule from './migrator';
 import type * as AuditModule from './audit/cluster-removal.audit';
 import type * as PatientsServiceModule from '../services/patients.service';
+import * as scratchTarget from '../../../../scripts/issue81-scratch-target';
+import type { ScratchTarget } from '../../../../scripts/issue81-scratch-target';
 
 const mockLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), fatal: jest.fn() };
 jest.mock('../services/logger.service', () => ({ logger: mockLogger }));
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
-const describeWithDatabase = databaseUrl ? describe : describe.skip;
-if (!databaseUrl) {
+/**
+ * Issue #81 Phase 81.2d: under scripts/issue81-postgres-runner.js this suite
+ * runs in a scratch schema of the authorized disposable database instead
+ * (scripts/issue81-scratch-target.js); otherwise it is unchanged.
+ */
+const scratchMode = scratchTarget.enabled();
+let target: ScratchTarget | undefined;
+let schema = '';
+/** Empties the suite's schema: `public` of its own database, or its scratch schema. */
+const resetSchemaSql = () =>
+  target ? target.resetSql(schema) : 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;';
+const describeWithDatabase = databaseUrl || scratchMode ? describe : describe.skip;
+if (!databaseUrl && !scratchMode) {
   console.info('Skipping PostgreSQL cluster removal tests: TEST_DATABASE_URL is not set.');
 }
 
@@ -58,34 +71,40 @@ describeWithDatabase('legacy cluster removal (PostgreSQL)', () => {
   let uploadRoot: string;
 
   beforeAll(async () => {
-    const url = new URL(databaseUrl as string);
-    const database = `${url.pathname.slice(1)}_cluster_removal`;
-    if (!/test/i.test(database)) {
-      throw new Error(`TEST_DATABASE_URL must name a test database (got "${database}").`);
+    if (scratchMode) {
+      target = await scratchTarget.createTarget();
+      schema = await target.createSchema();
+    } else {
+      const url = new URL(databaseUrl as string);
+      const database = `${url.pathname.slice(1)}_cluster_removal`;
+      if (!/test/i.test(database)) {
+        throw new Error(`TEST_DATABASE_URL must name a test database (got "${database}").`);
+      }
+      if (url.port && url.port !== '5432') {
+        throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
+      }
+      const admin = new Sequelize(databaseUrl as string, { logging: false });
+      const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', {
+        bind: [database],
+        type: QueryTypes.SELECT,
+      });
+      if (!exists.length) await admin.query(`CREATE DATABASE "${database}"`);
+      await admin.close();
+      process.env.DB_USER = decodeURIComponent(url.username);
+      process.env.DB_PASS = decodeURIComponent(url.password);
+      process.env.DB_HOST = url.hostname;
+      process.env.DB_NAME = database;
     }
-    if (url.port && url.port !== '5432') {
-      throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
-    }
-    const admin = new Sequelize(databaseUrl as string, { logging: false });
-    const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', {
-      bind: [database],
-      type: QueryTypes.SELECT,
-    });
-    if (!exists.length) await admin.query(`CREATE DATABASE "${database}"`);
-    await admin.close();
 
     tmp = await mkdtemp(path.join(os.tmpdir(), 'childbex-cluster-removal-'));
     uploadRoot = path.join(tmp, 'uploads');
     process.env.UPLOAD_ROOT = uploadRoot;
     process.env.ARCHIVES_ROOT = path.join(tmp, 'archives');
     process.env.ARCHIVE_WORK_DIR = path.join(tmp, 'work');
-    process.env.DB_USER = decodeURIComponent(url.username);
-    process.env.DB_PASS = decodeURIComponent(url.password);
-    process.env.DB_HOST = url.hostname;
-    process.env.DB_NAME = database;
 
     ({ importPatientArchiveFile } = require('../services/patients.service'));
     ({ sequelize } = require('./sequelize'));
+    if (target) target.pin(sequelize, schema);
     migrator = require('./migrator');
     audit = require('./audit/cluster-removal.audit');
   });
@@ -93,7 +112,7 @@ describeWithDatabase('legacy cluster removal (PostgreSQL)', () => {
   /** The schema just before the removal, with legacy (cluster-based) data. */
   beforeEach(async () => {
     jest.clearAllMocks();
-    await sequelize.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await sequelize.query(resetSchemaSql());
     await rm(uploadRoot, { recursive: true, force: true });
     await mkdir(uploadRoot, { recursive: true });
     await migrator.migrateUp(sequelize, undefined, { to: PRE_DROP });
@@ -122,8 +141,9 @@ describeWithDatabase('legacy cluster removal (PostgreSQL)', () => {
   });
 
   afterAll(async () => {
-    await sequelize?.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await sequelize?.query(resetSchemaSql());
     await sequelize?.close();
+    await target?.close();
     await rm(tmp, { recursive: true, force: true });
   });
 
