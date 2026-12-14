@@ -730,6 +730,39 @@ const selfTest = async () => {
   statements.length = 0;
   await assert.rejects(withTestRole(adminEnv, { connect: recordingServer({ locked: false }) }, async () => assert.fail('must not run')), /Another #81 runner/);
   assert.ok(!statements.some((s) => /ALTER ROLE|pg_terminate_backend|DROP SCHEMA/.test(s)), '--cleanup/--check refuse during a run');
+  // --- Phase 81.2d: scratch target of the legacy and #98/#99 suites -----
+  const scratch = require('./issue81-scratch-target');
+  const verified = { CHILDBEX_81_DISPOSABLE: '1', CHILDBEX_81_RUNNER: 'verified', DB_HOST: guard.HOST, DB_NAME: guard.DATABASE, DB_USER: guard.TEST_ROLE, DB_PASS: 'pw' };
+  ok(scratch.checkEnvironment(verified));
+  assert.equal(scratch.enabled({ CHILDBEX_81_DISPOSABLE: '1' }), false, 'not without the runner marker');
+  for (const [label, env] of [
+    ['no runner', { ...verified, CHILDBEX_81_RUNNER: undefined }],
+    ['childbex_test', { ...verified, DB_NAME: 'childbex_test' }],
+    ['#98 database', { ...verified, DB_NAME: 'childbex_98_disposable_schema' }],
+    ['remote host', { ...verified, DB_HOST: '10.0.0.1' }],
+    ['admin user', { ...verified, DB_USER: 'postgres' }],
+    ['no password', { ...verified, DB_PASS: '' }],
+    ['TEST_DATABASE_URL', { ...verified, TEST_DATABASE_URL: 'postgres://u:p@127.0.0.1/childbex_test' }],
+    ['#98 opt-in', { ...verified, CHILDBEX_98_DISPOSABLE: '1' }],
+    ['#99 opt-in', { ...verified, CHILDBEX_99_DISPOSABLE: '1' }],
+  ]) {
+    assert.ok(scratch.checkEnvironment(env).length > 0, label);
+    await assert.rejects(scratch.createTarget(env), /scratch target refused/, label);
+  }
+  // Only #81 scratch schemas can be reset, pinned or dropped: never public or another suite's schema.
+  assert.match(scratch.newSchemaName(), scratch.SCRATCH);
+  for (const name of ['public', 'issue99_0123456789abcdef', 'issue81_0123456789ABCDEF', 'issue81_0123456789abcdef"; DROP SCHEMA public; --', ''])
+    assert.throws(() => scratch.resetSql(name), /Not an #81 scratch schema/, name);
+  assert.equal(scratch.resetSql('issue81_0123456789abcdef'), 'DROP SCHEMA "issue81_0123456789abcdef" CASCADE; CREATE SCHEMA "issue81_0123456789abcdef";');
+  {
+    const hooks = [];
+    const fake = { options: {}, addHook: (name, fn) => hooks.push([name, fn]) };
+    assert.throws(() => scratch.pin(fake, 'public'), /Not an #81 scratch schema/);
+    scratch.pin(fake, 'issue81_0123456789abcdef');
+    const sent = [];
+    await hooks[0][1]({ query: async (sql) => sent.push(sql) });
+    assert.deepEqual([hooks[0][0], sent, fake.options.schema], ['afterConnect', ['SET search_path TO "issue81_0123456789abcdef"'], 'issue81_0123456789abcdef']);
+  }
   console.log('issue81-postgres-runner self-test: OK');
 };
 
