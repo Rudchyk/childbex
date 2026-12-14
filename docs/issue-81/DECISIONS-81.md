@@ -54,6 +54,10 @@ same key and body and retries (DESIGN §6, §7.3). The purge procedure needs the
 owner authorizes that role (and a non-owner runtime role), every purge fails closed
 (DESIGN §10.3). This implements OD-9 and §5 below without changing them.
 
+**Phase 81.2d (owner GO, 2026-12-14): client contract for 81.3 and purge gates.**
+- **Supersedes the 81.2b sentence above:** `409 REVIEW_FROZEN`, `409 REVIEW_LOCKED` and `409 MUTATION_OUTCOME_UNKNOWN` must all **retain the original idempotency key and the identical request body**. The client retries that same attempt later; it never rebuilds it under a new key. `REVIEW_FROZEN` and `REVIEW_LOCKED` therefore leave `NOT_COMMITTED_CODES` in the 81.3 client contract (`spike/lib/apiContract.mjs` is updated in 81.3, not here). Rationale: a refusal at the freeze guard proves only that *this* request wrote nothing; an earlier request with the same key may still commit (REPORT-81.2c R2).
+- **Physical purge stays disabled** (it fails closed: no `childbex_annotation_purger` role exists). Before any purge is enabled, these gates must be met (DESIGN §10.3): revision-bound authorization; retention timestamp integrity; defined DELETE behaviour after a purge; a real authorized purge test; and separation of a non-owner application role.
+
 | ID | Question | Approved default (owner, 2026-12-11) | Alternatives considered (not chosen) |
 |---|---|---|---|
 | OD-1 | Who sees and edits an annotation? | **Own only:** the author lists, reads and edits their own annotations. Others get 404. | (a) Read-only for colleagues in the same project. This needs a visibility column, list filters, author display (OD-11) and a #85 blind-review rule (OD-13). (b) Admin read access: same, plus an audit of reads. Both need product and privacy approval. |

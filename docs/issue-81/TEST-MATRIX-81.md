@@ -1,4 +1,4 @@
-# Issue #81: test matrix (Phase 81.1, 81.1.1, 81.1.2, 81.2b and 81.2c)
+# Issue #81: test matrix (Phase 81.1, 81.1.1, 81.1.2, 81.2b, 81.2c and 81.2d)
 
 ## Legend and sources
 
@@ -159,6 +159,31 @@ Evidence: `results/81.2c/annotation-run/` (39/39 PASS with 81.2c); `results/81.2
 | F15 | Cleanup (NOLOGIN) after a failed verification, a pre-launch failure and every Jest failure; cleanup failure reported with the test failure | `--self-test` (fake lock/role/spawn and a recording fake server) | — | PASS |
 | F15 | One runner at a time: a second runner stops with exit 3 and changes nothing; `--check`/`--cleanup` refused during a run | `--self-test`; live: `results/81.2c/concurrent-runner-refused.txt` | — | PASS |
 | F15 | Forwarded Jest arguments are allow-listed (only `--testPathPatterns=`/`--testNamePattern=` with safe characters); anything else stops before the lock | `--self-test` (21 refused forms) | — | PASS |
+
+## 2e. Phase 81.2d: the legacy and #98/#99 PostgreSQL suites
+
+These 15 suites were skipped in 81.2b/81.2c. Under the runner they now run in `issue81_<16 hex>` scratch schemas of `childbex_81_disposable` (`scripts/issue81-scratch-target.js`). Outside the runner their original code paths are unchanged. No assertion, timeout or test was changed.
+
+| Suite | Tests | Branch (`results/81.2d/full-run/`) | Main baseline, same isolation (`results/81.2d/main-baseline/`) |
+|---|---|---|---|
+| `services/review.integration` | 67 | 65 pass, **2 fail** | 65 pass, **2 fail**: pre-existing (#99 irreversible migration `202612130000`) |
+| `db/migrations.integration` | 18 | 17 pass, **1 fail** | 17 pass, **1 fail**: pre-existing (identical 53-line diff: #99's `legacy_dataset_snapshot_attributions`) |
+| `services/hierarchy.integration` | 34 | PASS | PASS |
+| `services/dataset-snapshot/dataset-snapshot.integration` | 25 | PASS | PASS |
+| `db/backfill/dicom-metadata.integration` | 24 | PASS | PASS |
+| `db/backfill/study-series.integration` | 22 | PASS | PASS |
+| `services/project-read.integration` (#99) | 21 | PASS | PASS |
+| `db/cleanup/duplicate-sop.integration` | 16 | PASS | PASS |
+| `services/instance-dedup.integration` | 14 | PASS | PASS |
+| `db/sop-unique.integration` | 11 | PASS | PASS |
+| `db/backfill/review-state.integration` | 10 | PASS | PASS |
+| `db/backfill/research-project.integration` (#98) | 9 | PASS | PASS |
+| `db/project-archive-race.integration` (#99) | 9 | PASS | PASS |
+| `db/cluster-removal.integration` | 6 | PASS | PASS |
+| `db/research-project-foundation.integration` (#98) | 3 | PASS | PASS |
+| **Total** | **289** | **286 pass, 3 fail** | **286 pass, 3 fail** (the same 3 tests) |
+
+No #81 regression. The scratch-target refusals are covered by `issue81-postgres-runner.js --self-test`.
 
 Still open: the acceptance gates F7–F9 (81.3) and owner manual acceptance (81.4). The legacy `TEST_DATABASE_URL` suites and the #98/#99 disposable-database suites were **NOT RUN** against PostgreSQL in 81.2b (see REPORT-81.2b §8).
 

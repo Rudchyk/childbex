@@ -304,7 +304,7 @@ DELETE …/annotations/0b7c…     Idempotency-Key: <uuid>   If-Match: "3"
 | 409 | `IMAGE_CHANGED` | yes | The annotation belongs to a replaced file: it can be deleted, not edited or restored. |
 | 409 | `IMAGE_BINDING_IMMUTABLE` | yes | An annotation never moves to another image. |
 | 409 | `PROJECT_FROZEN` | yes | Only if the optional project dataset freeze is ever enabled (OD-7). `PROJECT_ARCHIVED` is not used: an archived project is the uniform 404 (OD-4 adjusted). |
-| 409 | `REVIEW_FROZEN`, `REVIEW_LOCKED` | yes | Retryable (OD-5/OD-6 adjusted; #99 codes; formerly `MAINTENANCE_FROZEN`). Since 81.2c produced only after a reconciliation found no committed request for the key and no guarded write in flight. |
+| 409 | `REVIEW_FROZEN`, `REVIEW_LOCKED` | **no (81.2d)** | Retryable (OD-5/OD-6 adjusted; #99 codes; formerly `MAINTENANCE_FROZEN`). Since 81.2c produced only after a reconciliation found no committed request for the key and no guarded write in flight. **81.2d: the client keeps the original key and identical body and retries that attempt** (DECISIONS, Phase 81.2d). |
 | 409 | `MUTATION_OUTCOME_UNKNOWN` | **no** | 81.2c (F14): refused by a freeze or lock while a guarded write (possibly this key's original) may still commit. Outcome unknown (§7.3): keep the same key and body and retry later. |
 | 410 | `ANNOTATION_PURGED` | yes | The tombstone's content was purged; it cannot be restored. |
 | 422 | `IMAGE_NOT_ANNOTATABLE`, `IMAGE_IDENTITY_MISMATCH`, `INVALID_ANNOTATION:<code>`, `MUTATION_ID_REUSED` | yes | Refused. |
@@ -342,7 +342,7 @@ All of these semantics are executable in `spike/lib/serverModel.mjs`, covered by
 |---|---|---|
 | Committed | 2xx with the contract body | Reconcile (§7.2). |
 | Not committed | A code from the "yes" rows in §6 | Drop that attempt. The next attempt is rebuilt from the current desired state. |
-| Unknown | Network error, timeout, any 5xx, 401/403/404, a 2xx or 4xx without the contract body | Keep **this attempt** (same key and body) as the id's `unknown` attempt. |
+| Unknown | `409 REVIEW_FROZEN`, `409 REVIEW_LOCKED`, `409 MUTATION_OUTCOME_UNKNOWN` (81.2d), network error, timeout, any 5xx, 401/403/404, a 2xx or 4xx without the contract body | Keep **this attempt** (same key and body) as the id's `unknown` attempt. |
 
 - An `unknown` attempt is the only request ever sent for that id until a definite answer to that same key arrives. Later local changes, including a delete, wait behind it.
 - It survives a session change (`blocked`: only its own subject may send it), a project switch, and a new load of the same Series **within the page lifetime**. It does not survive a full browser reload (§8.5).
@@ -514,6 +514,12 @@ When the context menu suspends dwv shortcuts (`enableShortcuts(false)`), Delete,
   - it does not run during a maintenance freeze;
   - each run is approved separately, with an isolated backup first, as for #98 data operations.
 - **Model:** `serverModel.purge({ before, authorization })` refuses without `{ approvedBy, reference }`. The F5 regression asserts the result: tombstone kept, history and ledger kept, restore `410`, replay still answered, invariants hold.
+- **81.2d: purge stays disabled. Gates before it may be enabled** (none is met yet):
+  1. **Revision-bound authorization.** The record must name the tombstone revision (and its `deletedAt`) it authorizes. Today it binds only the annotation id, so a record for one tombstone would still match after a restore and a new delete.
+  2. **Retention timestamp integrity.** The 90-day check reads `deletedAt`, which a direct-SQL writer can set (the F12 test backdates it through a correct ledger step). `deletedAt` must be server-set on the tombstone transition and immutable afterwards, or retention must be measured from the ledger's `createdAt` of the `deleted` step.
+  3. **DELETE after purge.** PUT answers `410 ANNOTATION_PURGED`. DELETE has no purge check: on a purged tombstone it would append an `unchanged` step, which I11 refuses at commit (an unhandled 5xx). Its answer must be defined (410, or a ledger-free idempotent answer) and tested.
+  4. **A real authorized purge test** by a member of `childbex_annotation_purger` (role creation is cluster-level and needs owner approval), including the dry run, batches, `lock_timeout` and the freeze interaction.
+  5. **Non-owner application role.** The application must run as a role that neither owns the annotation tables nor belongs to the purge role. A table owner can disable triggers, so only role separation makes the protection binding.
 - **Not covered:** hard deletion of annotation rows. It happens only through the future project purge procedure (OD-8), and is never a CASCADE.
 
 ## 11. Public `/dwv`
