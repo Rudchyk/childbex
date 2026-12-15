@@ -33,6 +33,8 @@ export interface DicomViewerMeasurementDialogProps {
   labelText: string;
   /** The user's own text in the label (shown as notes, never copied). */
   noteLines: readonly string[];
+  /** A hint under the label editor (e.g. that notes are stored). */
+  labelHint?: string;
   /** Closes without changing the annotation (Close, Escape, backdrop). */
   onClose: () => void;
   /** Saves a changed label expression (only ever called with a change). */
@@ -53,6 +55,7 @@ export const DicomViewerMeasurementDialog: FC<DicomViewerMeasurementDialogProps>
   labelExpression,
   labelText,
   noteLines,
+  labelHint,
   onClose,
   onSaveLabel,
 }) => {
@@ -175,6 +178,17 @@ export const DicomViewerMeasurementDialog: FC<DicomViewerMeasurementDialogProps>
                   ) : undefined
                 }
               />
+              {!!labelHint && (
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  component="p"
+                  data-testid="measurement-label-hint"
+                  sx={{ mt: 1 }}
+                >
+                  {labelHint}
+                </Typography>
+              )}
             </Box>
           ) : (
             <Box data-testid="measurement-label">

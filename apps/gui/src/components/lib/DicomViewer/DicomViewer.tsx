@@ -26,6 +26,7 @@ import {
   Point2D,
   ViewConfig,
 } from 'dwv';
+import * as dwv from 'dwv';
 import { DicomViewerFooter } from './DicomViewerFooter';
 import { DicomViewerTools } from './DicomViewerTools';
 import { DicomViewerSidebar, type Item } from './DicomViewerSidebar';
@@ -81,6 +82,13 @@ import {
   type RoiDialogSave,
 } from './DicomViewer.roiDialog';
 import { DicomViewerMeasurementDialog } from './DicomViewerMeasurementDialog';
+import type { DicomAnnotationHost, LoadedDicomFile } from './DicomViewer.annotationHost';
+import {
+  downloadHashed,
+  isDownloaded,
+  type DownloadedInput,
+  type FailedInput,
+} from './DicomViewer.hashedDownload';
 
 /** What a custom slice list gets from the viewer. */
 export interface DicomViewerSidebarRenderProps {
@@ -193,6 +201,12 @@ interface DicomViewerProps {
    * browser's own context menu stays.
    */
   renderContextActions?: (props: DicomContextActionsProps) => ReactNode;
+  /**
+   * Who stores the drawings of this viewer (issue #81; the same for the
+   * viewer's lifetime). With it, `list` is downloaded before dwv decodes it,
+   * so that each file's content hash is known. Never with `isClean`.
+   */
+  annotationHost?: DicomAnnotationHost;
 }
 
 /** An open measurement dialog (`custom.openRoiDialog`). */
@@ -278,6 +292,9 @@ const VIEWPORT_HEIGHT_UNMEASURED = 'max(320px, calc(100vh - 280px))';
 
 /** `activeDataIdRef` while the previous load is removed (no dwv data id). */
 const REPLACED_LOAD = 'replaced';
+const LOAD_NOT_DISPLAYED = 'DICOM image stack could not be displayed. Reload this Series.';
+/** Share of the progress bar for downloading, when that comes first. */
+const DOWNLOAD_PROGRESS = 80;
 const LOCAL_LOAD_FAILED =
   'The images could not be displayed. Choose another Series or other files.';
 
@@ -435,7 +452,12 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   sidebarPlacement = 'beside',
   onLoadResult,
   renderContextActions,
+  annotationHost: givenAnnotationHost,
 }) => {
+  /** The public viewer never stores anything, whatever it is given. */
+  const annotationHost = isClean ? undefined : givenAnnotationHost;
+  const annotationHostRef = useRef(annotationHost);
+  annotationHostRef.current = annotationHost;
   /** The whole viewer (laid out over the page in focus mode). */
   const rootRef = useRef<HTMLDivElement | null>(null);
   /** Everything the viewer shows (as high as its content). */
@@ -517,6 +539,16 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   const publishedVolumeKeyRef = useRef<string | undefined>(undefined);
   /** Inputs of the load about to start (read on its `loadstart`). */
   const loadInputsRef = useRef<readonly unknown[]>([]);
+  /** With an annotation host: the running download of `list`. */
+  const abortDownloadRef = useRef<(() => void) | null>(null);
+  /** Its files by object URL (what dwv is given, and reports as source). */
+  const downloadedRef = useRef<Map<unknown, DownloadedInput>>(new Map());
+  /** Its failed requests, reported once dwv started the load. */
+  const failedDownloadsRef = useRef<FailedInput[]>([]);
+  /** The files dwv decoded, for the annotation host. */
+  const loadedFilesRef = useRef<LoadedDicomFile[]>([]);
+  /** dwv data id of the load the annotation host knows. */
+  const hostedDataIdRef = useRef<string | undefined>(undefined);
   /**
    * What dwv reported and is not shown yet: published together, at most
    * once per frame (`reconcileFrameRef`), so a large stack completed after
@@ -559,9 +591,11 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   const panelsBeside =
     (!!renderSidebar || !!leadingPanel || showImageList) && sidebarPlacement === 'beside';
 
+  const selectedToolRef = useRef(defaultSelectedTool);
   const onChangeTool = (tool: string) => {
     if (appRef.current) {
       setSelectedTool(tool);
+      selectedToolRef.current = tool;
       if (DRAW_SHAPES.includes(tool as ViewerTool)) {
         appRef.current.setTool('Draw');
         appRef.current.setToolFeatures({ shapeName: tool });
@@ -587,6 +621,9 @@ export const DicomViewer: FC<DicomViewerProps> = ({
         return canScroll;
       case 'WindowLevel':
         return canWindowLevel;
+      case 'Ruler':
+      case 'Rectangle':
+        return !annotationHost || annotationHost.drawEnabled;
       default:
         return true;
     }
@@ -651,8 +688,24 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     pendingErrorsRef.current = [];
     shownDataIdRef.current = undefined;
     invalidPositionRef.current = false;
+    releaseDownload();
+  };
+  /** Stops the download of `list` and frees what dwv no longer needs of it. */
+  const releaseDownload = () => {
+    abortDownloadRef.current?.();
+    abortDownloadRef.current = null;
+    for (const { objectUrl } of downloadedRef.current.values()) URL.revokeObjectURL(objectUrl);
+    downloadedRef.current = new Map();
+    failedDownloadsRef.current = [];
+    loadedFilesRef.current = [];
+  };
+  /** The annotation host forgets the load before dwv removes it. */
+  const releaseHost = () => {
+    hostedDataIdRef.current = undefined;
+    annotationHostRef.current?.onRelease();
   };
   const resetViewer = () => {
+    releaseHost();
     // Set first: aborting emits events of the old load synchronously too.
     activeDataIdRef.current = REPLACED_LOAD;
     forgetLoad();
@@ -678,6 +731,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     setLoadStateError(null);
     setCanWindowLevel(false);
     setSelectedTool(defaultSelectedTool);
+    selectedToolRef.current = defaultSelectedTool;
     setCanScroll(false);
     setLoadedSlicesMapping({});
     setLoadedItemsMapping({});
@@ -1057,6 +1111,8 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       // until dwv sets them up again on the next load.
       const kept = appRef.current;
       return () => {
+        releaseHost();
+        releaseDownload();
         isMountedRef.current = false;
         shortcutsLiveRef.current = false;
         kept.getToolboxController()?.enableShortcuts(false);
@@ -1148,7 +1204,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       if (loadTrackerRef.current && !loadTrackerRef.current.summary().settled) return;
       // Never report a stack as loaded if it cannot be shown: Complete
       // Review requires a verified rendered stack.
-      setLoadStateError('DICOM image stack could not be displayed. Reload this Series.');
+      setLoadStateError(LOAD_NOT_DISPLAYED);
       setIsDataLoaded(false);
       setIsLoadSuccessful(false);
       setSliceCount(0);
@@ -1169,6 +1225,39 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       publishedVolumeKeyRef.current = key;
       setVolumeCalibration(volume);
       redrawDrawLayers(app);
+      if (hostedDataIdRef.current !== undefined) annotationHostRef.current?.onVolumeChange();
+    };
+    /** Tells the annotation host about a load once all of it is accounted for. */
+    const publishToHost = () => {
+      const host = annotationHostRef.current;
+      const dataId = shownDataIdRef.current;
+      if (
+        !host ||
+        !dataId ||
+        hostedDataIdRef.current === dataId ||
+        activeDataIdRef.current !== dataId ||
+        !loadTrackerRef.current?.summary().settled ||
+        !loadTrackerRef.current.summary().ended
+      ) {
+        return;
+      }
+      hostedDataIdRef.current = dataId;
+      host.onLoad({
+        app,
+        dwv,
+        dataId,
+        divId: viewConfig0.divId,
+        files: [...loadedFilesRef.current],
+        getVolume,
+        isCurrent: () =>
+          isMountedRef.current &&
+          activeDataIdRef.current === dataId &&
+          hostedDataIdRef.current === dataId,
+        refreshTool: () => {
+          if (VIEWER_TOOLS.includes(selectedToolRef.current as ViewerTool))
+            onChangeTool(selectedToolRef.current);
+        },
+      });
     };
     /** A load event: the volume's calibration is verified again. */
     const volumeChanged = () => {
@@ -1198,6 +1287,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       if (endedDataIdRef.current !== undefined) settle(endedDataIdRef.current);
       // After the stack was re-read (its slice UIDs are read once).
       publishVolume();
+      publishToHost();
     };
     /** At most one reconciliation per frame, however many events come. */
     const scheduleReconcile = () => {
@@ -1221,6 +1311,9 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       setLoadAccount(loadTrackerRef.current.summary());
       // "Verifying calibration…" at once (the old volume's labels with it).
       publishVolume();
+      // Files that could not be downloaded: failed inputs of this load.
+      for (const failed of failedDownloadsRef.current.splice(0))
+        onLoadFailure({ ...failed, dataid: dataId });
     });
     app.addEventListener('loadend', (event: DicomLoadEndEvent) => {
       // An in-flight load can finish while this viewer is being removed,
@@ -1250,7 +1343,12 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     // id, can come after Clean or a replacement.
     app.addEventListener('loadprogress', (event: DicomLoadProgressEvent) => {
       if (!isMountedRef.current || isStaleLoadEvent(activeDataIdRef.current, event)) return;
-      setLoadProgress(event.loaded);
+      // Decoding follows the download, when there was one.
+      setLoadProgress(
+        downloadedRef.current.size
+          ? DOWNLOAD_PROGRESS + (event.loaded * (100 - DOWNLOAD_PROGRESS)) / 100
+          : event.loaded
+      );
     });
     app.addEventListener('load', (event: unknown) => {
       if (!isMountedRef.current || isStaleLoadEvent(activeDataIdRef.current, event)) return;
@@ -1296,11 +1394,18 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       loadTrackerRef.current?.item(event.source, storedSize(event.dataid));
       // This item's own header, before dwv merges it (it loses the tags of
       // slices with duplicate or missing Instance Numbers there).
-      instanceHeadersRef.current.push(snapshotInstanceHeader(event.data));
+      const header = snapshotInstanceHeader(event.data);
+      instanceHeadersRef.current.push(header);
       volumeChanged();
       scheduleReconcile();
       let name = '';
-      if (typeof event.source === 'string') {
+      const downloaded = downloadedRef.current.get(event.source);
+      if (downloaded) {
+        name = downloaded.source;
+        loadedFilesRef.current.push({ source: name, header, sha256: downloaded.sha256 });
+        // Read and decoded: dwv needs the file no more.
+        URL.revokeObjectURL(downloaded.objectUrl);
+      } else if (typeof event.source === 'string') {
         name = event.source;
       } else {
         if (event.source instanceof File) {
@@ -1348,7 +1453,14 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     });
     app.addEventListener('abort', onLoadFailure);
     app.addEventListener('keydown', (event: KeyboardEvent) => {
-      if (isMountedRef.current) app.defaultOnKeydown(event);
+      if (!isMountedRef.current) return;
+      // dwv's own undo and redo keys: not past a saved version the user took.
+      const host = annotationHostRef.current;
+      if (host && event.ctrlKey && !event.shiftKey) {
+        if (event.key === 'z' && !host.canUndo()) return;
+        if (event.key === 'y' && !host.canRedo()) return;
+      }
+      app.defaultOnKeydown(event);
     });
     // Zoom or pan by a tool (or "Actual pixels"): kept on resize.
     const onViewChange = () => {
@@ -1429,10 +1541,54 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     // resizes included) refits through the layout above, which keeps the
     // user's zoom/pan.
 
+    /**
+     * With an annotation host: downloads and hashes the files, then hands
+     * exactly those bytes to dwv's own URL loader (`hashedDownload`).
+     */
+    const loadHashed = async (urls: string[], headers: Record<string, string>) => {
+      const download = downloadHashed({
+        urls,
+        headers,
+        batchSize: urlBatchSize,
+        onProgress: (finished) => {
+          if (isMountedRef.current) setLoadProgress((finished / urls.length) * DOWNLOAD_PROGRESS);
+        },
+      });
+      abortDownloadRef.current = download.abort;
+      const results = await download.done;
+      // Aborted: unmounted or replaced meanwhile.
+      if (!results || !isMountedRef.current) return;
+      abortDownloadRef.current = null;
+      const files = results.filter(isDownloaded);
+      downloadedRef.current = new Map(files.map((file) => [file.objectUrl, file]));
+      failedDownloadsRef.current = results.filter(
+        (result): result is FailedInput => !isDownloaded(result)
+      );
+      // Every requested file is an input of the load, at its own position.
+      loadInputsRef.current = results.map((result) =>
+        isDownloaded(result) ? result.objectUrl : result.source
+      );
+      if (files.length) {
+        app.loadURLs(
+          files.map((file) => file.objectUrl),
+          urlBatchSize === undefined ? {} : { batchSize: urlBatchSize }
+        );
+        return;
+      }
+      // Nothing for dwv to load: the same outcome as when all its requests fail.
+      loadTrackerRef.current = createLoadTracker('', loadInputsRef.current);
+      for (const failed of failedDownloadsRef.current.splice(0)) onLoadFailure(failed);
+      setLoadStateError(LOAD_NOT_DISPLAYED);
+    };
+
     if (list?.length) {
       Promise.resolve(getRequestHeaders?.() ?? {}).then((headers) => {
         // Unmounted while the headers were being resolved.
         if (!isMountedRef.current || (canLoadUrls && !canLoadUrls())) return;
+        if (annotationHostRef.current) {
+          void loadHashed(list, headers);
+          return;
+        }
         loadInputsRef.current = list;
         app.loadURLs(list, {
           ...(urlBatchSize === undefined ? {} : { batchSize: urlBatchSize }),
@@ -1448,6 +1604,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     appRef.current = app;
 
     return () => {
+      releaseHost();
       isMountedRef.current = false;
       // dwv's window listener goes with the viewer (dwv's reset keeps it).
       shortcutsLiveRef.current = false;
@@ -1497,6 +1654,17 @@ export const DicomViewer: FC<DicomViewerProps> = ({
   useEffect(() => () => {
     measurementRequestRef.current = null;
   }, []);
+
+  // No stack at all: nothing to restore annotations on.
+  useEffect(() => {
+    if (loadStateError) annotationHostRef.current?.onLoadFailed();
+  }, [loadStateError]);
+  // A drawing tool that is no longer allowed is put away.
+  const drawAllowed = !annotationHost || annotationHost.drawEnabled;
+  useEffect(() => {
+    if (!drawAllowed && DRAW_SHAPES.includes(selectedToolRef.current as ViewerTool))
+      onChangeTool(canScroll ? 'Scroll' : 'ZoomAndPan');
+  }, [drawAllowed, canScroll]);
 
   // Also when slices are appended after dwv's (early) loadend.
   useEffect(() => {
@@ -1759,6 +1927,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
                 labelExpression={measurementRequest.labelExpression}
                 labelText={canvasLabelText(readout, label)}
                 noteLines={label.noteLines}
+                labelHint={annotationHost?.labelHint}
                 onClose={() => closeMeasurement(id)}
                 onSaveLabel={(labelExpression) => saveMeasurementLabel(id, labelExpression)}
               />
