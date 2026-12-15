@@ -40,8 +40,12 @@ export const UpdateResearchProjectBodySchema = Type.Object(
   },
   { additionalProperties: false, minProperties: 1 }
 );
-export type CreateResearchProjectBody = Static<typeof CreateResearchProjectBodySchema>;
-export type UpdateResearchProjectBody = Static<typeof UpdateResearchProjectBodySchema>;
+export type CreateResearchProjectBody = Static<
+  typeof CreateResearchProjectBodySchema
+>;
+export type UpdateResearchProjectBody = Static<
+  typeof UpdateResearchProjectBodySchema
+>;
 export const ResearchProjectListSchema = Type.Array(ResearchProjectSchema);
 
 export const ProjectPatientSchema = Type.Object({
