@@ -45,10 +45,12 @@ export enum TagTypesEnum {
   PATIENTS = 'patients',
   PATIENT = 'patient',
   LLM_SERVICE = 'LLM Service',
+  PROJECTS = 'projects',
+  PROJECT = 'project',
 }
 
 // https://nx.dev/docs/technologies/react/guides/use-environment-variables-in-react
-export const apiBaseUrl = import.meta.env.VITE_PUBLIC_API || apiRoute;
+export const apiBaseUrl = process.env.VITE_PUBLIC_API || apiRoute;
 
 const baseQuery = fetchBaseQuery({
   baseUrl: apiBaseUrl,

@@ -1,6 +1,6 @@
 /** Issue #99: synthetic project reads in a fresh scratch schema of the approved
  * disposable database. Public and all pre-existing contents are untouched. */
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -2035,5 +2035,232 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
     expect(frozen.status).toBe(200);
     const thawed = await adminCall('POST', '/review/unfreeze');
     expect(thawed.status).toBe(200);
+  });
+
+  it('rehearses two research directions sharing one physical archive without sharing historical review evidence', async () => {
+    const [before] = await db.query<{
+      patients: number;
+      studies: number;
+      series: number;
+      images: number;
+    }>(
+      `SELECT (SELECT count(*)::int FROM patients) AS patients,
+              (SELECT count(*)::int FROM studies) AS studies,
+              (SELECT count(*)::int FROM series) AS series,
+              (SELECT count(*)::int FROM patients_images) AS images`,
+      { type: QueryTypes.SELECT }
+    );
+    const physicalFile = path.join(root, P1, SHARED, `${I1}.dcm`);
+    const fileBefore = await readFile(physicalFile);
+    const createA = await adminCall('POST', '/projects', {
+      slug: 'synthetic-pediatric-bronchiectasis',
+      name: 'Synthetic Pediatric Bronchiectasis',
+    });
+    const createB = await adminCall('POST', '/projects', {
+      slug: 'synthetic-other-direction',
+      name: 'Synthetic Other Direction',
+    });
+    expect([createA.status, createB.status]).toEqual([201, 201]);
+    const projectA = (await createA.json()).id as string;
+    const projectB = (await createB.json()).id as string;
+    for (const [projectId, seriesId] of [
+      [projectA, SHARED],
+      [projectA, ONLY_A],
+      [projectB, SHARED],
+      [projectB, ONLY_B],
+    ])
+      await db.query(
+        `INSERT INTO project_series ("projectId", "seriesId", "addedById", "addedByName", "addedAt", provenance)
+         VALUES (:projectId, :seriesId, 'synthetic-admin', 'Synthetic Admin', now(), 'initial')`,
+        { replacements: { projectId, seriesId } }
+      );
+
+    // Historical-shaped evidence is attributed only to A. The separate #98
+    // suite validates the actual backfill and immutable source reconciliation.
+    const historicalVote = randomUUID();
+    const historicalCompletion = randomUUID();
+    const historicalAt = new Date('2020-01-01T00:00:00.000Z');
+    await db.query(
+      `INSERT INTO project_image_review_votes (id, "projectId", "seriesId", "patientImageId",
+       "reviewerId", "reviewerName", vote, comment, revision, "createdAt", "updatedAt")
+       VALUES (:id, :projectId, :seriesId, :imageId, 'sub-r1', 'Synthetic Historical Reviewer',
+       'abnormal', 'historical A only', 1, :historicalAt, :historicalAt)`,
+      {
+        replacements: {
+          id: historicalVote,
+          projectId: projectA,
+          seriesId: SHARED,
+          imageId: I1,
+          historicalAt,
+        },
+      }
+    );
+    await db.query(
+      `INSERT INTO project_series_review_completions (id, "projectId", "seriesId", "reviewerId",
+       "reviewerName", "imageIds", "imageCount", "imageSetHash", "completedAt", "clinicalOrder")
+       VALUES (:id, :projectId, :seriesId, 'sub-r1', 'Synthetic Historical Reviewer',
+       ARRAY[:image1,:image2]::uuid[], 2, :hash, :historicalAt, NULL)`,
+      {
+        replacements: {
+          id: historicalCompletion,
+          projectId: projectA,
+          seriesId: SHARED,
+          image1: I1,
+          image2: I2,
+          hash: imageSetRevisionFor([I1, I2]),
+          historicalAt,
+        },
+      }
+    );
+    for (const [imageId, state, source, votes, abnormal, implicit] of [
+      [I1, 'ABNORMAL', 'VOTES', 1, 1, 0],
+      [I2, 'NORMAL', 'FINISH_REVIEW', 0, 0, 1],
+    ] as const)
+      await db.query(
+        `INSERT INTO project_image_review_states ("projectId", "seriesId", "patientImageId",
+         "reviewState", "reviewStateSource", "votesCount", "normalVotes", "abnormalVotes",
+         "uncertainVotes", "implicitNormals", "updatedAt")
+         VALUES (:projectId, :seriesId, :imageId, :state, :source, :votes, 0, :abnormal, 0, :implicit, now())`,
+        {
+          replacements: {
+            projectId: projectA,
+            seriesId: SHARED,
+            imageId,
+            state,
+            source,
+            votes,
+            abnormal,
+            implicit,
+          },
+        }
+      );
+
+    const route = (projectId: string) =>
+      `/projects/${projectId}/patients/${P1}/series/${SHARED}`;
+    const ownA = await (await call('GET', route(projectA))).json();
+    const ownB = await (await call('GET', route(projectB))).json();
+    expect(
+      ownA.images.find((image: { id: string }) => image.id === I1).ownVote
+    ).toMatchObject({ id: historicalVote, comment: 'historical A only' });
+    expect(ownA.ownCompletion).toMatchObject({ id: historicalCompletion });
+    expect(
+      ownB.images.every((image: { ownVote: unknown }) => !image.ownVote)
+    ).toBe(true);
+    expect(ownB.ownCompletion).toBeNull();
+    const [emptyB] = await db.query<{ count: number }>(
+      `SELECT (SELECT count(*) FROM project_image_review_votes WHERE "projectId" = :projectId)
+            + (SELECT count(*) FROM project_series_review_completions WHERE "projectId" = :projectId)
+            + (SELECT count(*) FROM project_image_review_states WHERE "projectId" = :projectId)
+            AS count`,
+      { replacements: { projectId: projectB }, type: QueryTypes.SELECT }
+    );
+    expect(Number(emptyB.count)).toBe(0);
+    const aCompletionBefore = await db.query(
+      `SELECT id, "completedAt", "clinicalOrder", "imageIds"
+       FROM project_series_review_completions WHERE "projectId" = :projectId`,
+      { replacements: { projectId: projectA }, type: QueryTypes.SELECT }
+    );
+    const aProjectionBefore = await db.query(
+      `SELECT "patientImageId", "reviewState", "reviewStateSource", "implicitNormals", "updatedAt"
+       FROM project_image_review_states WHERE "projectId" = :projectId ORDER BY "patientImageId"`,
+      { replacements: { projectId: projectA }, type: QueryTypes.SELECT }
+    );
+    const seriesFor = async (
+      projectId: string,
+      patientId: string,
+      studyId: string
+    ) =>
+      (
+        await (
+          await call(
+            'GET',
+            `/projects/${projectId}/patients/${patientId}/studies/${studyId}/series`
+          )
+        ).json()
+      ).map((row: { id: string }) => row.id);
+    expect(await seriesFor(projectA, P1, ST2)).toEqual([ONLY_A]);
+    expect(await seriesFor(projectB, P2, ST3)).toEqual([ONLY_B]);
+    expect(await seriesFor(projectA, P1, ST1)).toEqual([SHARED]);
+    expect(await seriesFor(projectB, P1, ST1)).toEqual([SHARED]);
+    const fileA = await call('GET', `${route(projectA)}/images/${I1}/file`);
+    const fileB = await call('GET', `${route(projectB)}/images/${I1}/file`);
+    expect([fileA.status, fileB.status]).toEqual([200, 200]);
+    expect(await fileA.text()).toBe(await fileB.text());
+    expect(
+      (
+        await adminCall(
+          'POST',
+          `${writeBase(projectB)}/images/${I1}/review/votes`,
+          {
+            vote: 'normal',
+            expected: none,
+          }
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await call(
+          'POST',
+          `${writeBase(projectB)}/images/${I1}/review/votes`,
+          'r1',
+          'doctor',
+          { vote: 'normal', expected: none }
+        )
+      ).status
+    ).toBe(201);
+    const [persistedB] = await db.query<{ vote: string }>(
+      `SELECT vote FROM project_image_review_votes WHERE "projectId" = :projectId AND "patientImageId" = :imageId`,
+      {
+        replacements: { projectId: projectB, imageId: I1 },
+        type: QueryTypes.SELECT,
+      }
+    );
+    expect(persistedB.vote).toBe('normal');
+    const [bProjection] = await db.query<{ reviewState: string }>(
+      `SELECT "reviewState" FROM project_image_review_states
+       WHERE "projectId" = :projectId AND "patientImageId" = :imageId`,
+      {
+        replacements: { projectId: projectB, imageId: I1 },
+        type: QueryTypes.SELECT,
+      }
+    );
+    expect(bProjection.reviewState).toBe('NORMAL');
+    expect(
+      await db.query(
+        `SELECT id, "completedAt", "clinicalOrder", "imageIds"
+         FROM project_series_review_completions WHERE "projectId" = :projectId`,
+        { replacements: { projectId: projectA }, type: QueryTypes.SELECT }
+      )
+    ).toEqual(aCompletionBefore);
+    expect(
+      await db.query(
+        `SELECT "patientImageId", "reviewState", "reviewStateSource", "implicitNormals", "updatedAt"
+         FROM project_image_review_states WHERE "projectId" = :projectId ORDER BY "patientImageId"`,
+        { replacements: { projectId: projectA }, type: QueryTypes.SELECT }
+      )
+    ).toEqual(aProjectionBefore);
+    const [unchangedA] = await db.query<{
+      id: string;
+      comment: string;
+      createdAt: Date;
+    }>(
+      `SELECT id, comment, "createdAt" FROM project_image_review_votes WHERE id = :id`,
+      { replacements: { id: historicalVote }, type: QueryTypes.SELECT }
+    );
+    expect(unchangedA).toMatchObject({
+      id: historicalVote,
+      comment: 'historical A only',
+      createdAt: historicalAt,
+    });
+    const [after] = await db.query<typeof before>(
+      `SELECT (SELECT count(*)::int FROM patients) AS patients,
+              (SELECT count(*)::int FROM studies) AS studies,
+              (SELECT count(*)::int FROM series) AS series,
+              (SELECT count(*)::int FROM patients_images) AS images`,
+      { type: QueryTypes.SELECT }
+    );
+    expect(after).toEqual(before);
+    expect(await readFile(physicalFile)).toEqual(fileBefore);
   });
 });

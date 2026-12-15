@@ -1,4 +1,5 @@
 import Keycloak from 'keycloak-js';
+import { DASHBOARD_CLIENT_ID } from './clientConfig';
 
 let initPromise: Promise<Keycloak> | undefined;
 
@@ -22,7 +23,7 @@ async function createKeycloak() {
   const keycloak = new Keycloak({
     url: 'https://auth.childbex.com/',
     realm: 'childbex',
-    clientId: 'dashboard',
+    clientId: DASHBOARD_CLIENT_ID,
   });
 
   await keycloak.init({

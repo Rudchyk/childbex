@@ -304,6 +304,28 @@ describe('DicomViewer', () => {
     expect(mockReset).toHaveBeenCalled();
   });
 
+  it('rejects a protected load when its authorization context expires during header preparation', async () => {
+    let resolveHeaders: (headers: Record<string, string>) => void = () =>
+      undefined;
+    let current = true;
+    const getRequestHeaders = () =>
+      new Promise<Record<string, string>>((resolve) => {
+        resolveHeaders = resolve;
+      });
+    const canLoadUrls = jest.fn(() => current);
+    render(
+      <DicomViewer
+        list={urls}
+        getRequestHeaders={getRequestHeaders}
+        canLoadUrls={canLoadUrls}
+      />
+    );
+    current = false;
+    await act(async () => resolveHeaders({ authorization: 'Bearer obsolete' }));
+    expect(canLoadUrls).toHaveBeenCalled();
+    expect(mockLoadURLs).not.toHaveBeenCalled();
+  });
+
   it('reports load errors so callers know not everything is shown', async () => {
     const onLoadResult = jest.fn();
     render(<DicomViewer list={urls} onLoadResult={onLoadResult} />);

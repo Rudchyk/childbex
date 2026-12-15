@@ -9,6 +9,7 @@ import ListItem from '@mui/material/ListItem';
 import ListItemButton from '@mui/material/ListItemButton';
 import { guiRoutes } from '@libs/constants';
 import { useAuth } from '../../../auth/useAuth';
+import { guiApiMode } from '../../../config/apiMode';
 
 export const NavMenu = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -19,8 +20,8 @@ export const NavMenu = () => {
       text: 'DWV',
     },
     {
-      to: guiRoutes.patients,
-      text: 'Patients',
+      to: guiApiMode === 'PROJECT_SCOPED' ? guiRoutes.projects : guiRoutes.patients,
+      text: guiApiMode === 'PROJECT_SCOPED' ? 'Projects' : 'Patients',
       isHidden: !authenticated,
     },
     {
@@ -34,6 +35,7 @@ export const NavMenu = () => {
     {
       to: guiRoutes.llm,
       text: 'LLM',
+      isHidden: guiApiMode === 'PROJECT_SCOPED',
     },
   ];
   return (

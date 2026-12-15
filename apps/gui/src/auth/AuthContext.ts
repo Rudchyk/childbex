@@ -7,6 +7,10 @@ export interface AuthContextType {
   username?: string;
   userId?: string;
   roles: string[];
+  sessionKey?: string;
+  canManageProjects: boolean;
+  canReadProjects: boolean;
+  canReviewProjects: boolean;
   login: (opts?: Keycloak.KeycloakLoginOptions) => void;
   logout: () => void;
   hasRole: (role: string) => boolean;

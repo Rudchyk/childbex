@@ -45,10 +45,22 @@ function robotsTxtPlugin(isProd: boolean, robots?: Robots): PluginOption {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
+  if (
+    env.VITE_CHILDBEX_API_MODE !== undefined &&
+    !['LEGACY', 'PROJECT_SCOPED'].includes(env.VITE_CHILDBEX_API_MODE)
+  ) {
+    throw new Error('Invalid VITE_CHILDBEX_API_MODE');
+  }
   console.log('🚀 ~ baseUrl:', env.VITE_PUBLIC_API);
   return {
     root: __dirname,
     cacheDir: '../../node_modules/.vite/apps/gui',
+    define: {
+      'process.env.VITE_CHILDBEX_API_MODE': JSON.stringify(
+        env.VITE_CHILDBEX_API_MODE ?? 'LEGACY'
+      ),
+      'process.env.VITE_PUBLIC_API': JSON.stringify(env.VITE_PUBLIC_API || ''),
+    },
     server: {
       port: 4201,
       host: 'localhost',
