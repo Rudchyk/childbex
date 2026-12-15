@@ -14,6 +14,16 @@ import {
   type SubjectBoundArgs,
   type TokenSource,
 } from './reauth';
+import { projectCapabilitySignature, tokenClaims } from './projectCapabilities';
+import {
+  beginProjectSession,
+  endProjectSession,
+  isCurrentProjectClinicalWorkspace,
+  newProjectClinicalWorkspaceId,
+  registerProjectClinicalWorkspace,
+  updateProjectClinicalReadiness,
+  type ProjectClinicalWorkspaceScope,
+} from './projectSession';
 
 /** Minimal stand-in for keycloak-js token handling. */
 class FakeKeycloak implements TokenSource {
@@ -188,7 +198,9 @@ describe('API re-authentication', () => {
 
 /** A signed token of `sub` (only the payload is read by the client). */
 const jwt = (sub: string, generation: number) =>
-  `header.${Buffer.from(JSON.stringify({ sub, generation })).toString('base64url')}.signature`;
+  `header.${Buffer.from(JSON.stringify({ sub, generation })).toString(
+    'base64url'
+  )}.signature`;
 
 /** keycloak-js whose refresh may return a token of another user. */
 class Session implements TokenSource {
@@ -234,7 +246,12 @@ describe('requests bound to the user they were prepared for', () => {
 
   const vote = () =>
     bound(
-      { url: '/votes', method: 'POST', body: { vote: 'normal' }, subject: 'sub-a' } as SubjectBoundArgs,
+      {
+        url: '/votes',
+        method: 'POST',
+        body: { vote: 'normal' },
+        subject: 'sub-a',
+      } as SubjectBoundArgs,
       api,
       {}
     );
@@ -246,13 +263,18 @@ describe('requests bound to the user they were prepared for', () => {
     expect(tokenSubject(undefined)).toBeUndefined();
     expect(tokenSubject('not-a-jwt')).toBeUndefined();
     expect(tokenSubject('h.!!!.s')).toBeUndefined();
-    expect(tokenSubject(`h.${Buffer.from('{"sub":7}').toString('base64url')}.s`)).toBeUndefined();
+    expect(
+      tokenSubject(`h.${Buffer.from('{"sub":7}').toString('base64url')}.s`)
+    ).toBeUndefined();
   });
 
   it('is sent as that user; the subject itself is never sent', async () => {
     await expect(vote()).resolves.toEqual({ data: { ok: true } });
     expect(sent).toEqual([
-      { args: { url: '/votes', method: 'POST', body: { vote: 'normal' } }, subject: 'sub-a' },
+      {
+        args: { url: '/votes', method: 'POST', body: { vote: 'normal' } },
+        subject: 'sub-a',
+      },
     ]);
   });
 
@@ -305,7 +327,445 @@ describe('requests bound to the user they were prepared for', () => {
 
   it('requests not bound to a user are sent as before', async () => {
     session.token = jwt('sub-b', 2);
-    await expect(bound('/patients', api, {})).resolves.toEqual({ data: { ok: true } });
+    await expect(bound('/patients', api, {})).resolves.toEqual({
+      data: { ok: true },
+    });
     expect(sent).toEqual([{ args: '/patients', subject: 'sub-b' }]);
+  });
+});
+
+describe('project requests bound to a trusted capability scope', () => {
+  const scopedJwt = (roles: string[], sub = 'sub-a') =>
+    `h.${Buffer.from(JSON.stringify({ sub, realm_access: { roles } })).toString(
+      'base64url'
+    )}.s`;
+  const scopeOf = (token: string) =>
+    beginProjectSession(
+      projectCapabilitySignature(tokenClaims(token)) ?? '',
+      true,
+      token
+    );
+  const clinicalScope = (
+    generation: string,
+    imageSetRevision = 'a'.repeat(64)
+  ): ProjectClinicalWorkspaceScope => ({
+    workspaceId: newProjectClinicalWorkspaceId(),
+    entryKey: 'entry-a',
+    sessionKey: generation,
+    subject: 'sub-a',
+    projectId: 'project-a',
+    patientId: 'patient-a',
+    studyId: 'study-a',
+    seriesId: 'series-a',
+    imageSetRevision,
+  });
+
+  afterEach(() => endProjectSession());
+
+  it('does not retry a clinical mutation after a same-entry image-set remount', async () => {
+    const session = new Session();
+    session.token = scopedJwt(['doctor']);
+    const generation = scopeOf(session.token);
+    const oldScope = clinicalScope(generation);
+    const unregister = registerProjectClinicalWorkspace(oldScope);
+    let finishRecovery!: (ok: boolean) => void;
+    const base = jest.fn(async () => ({ error: { status: 401, data: {} } }));
+    const query = createReauthBaseQuery(base, {
+      getAuth: () => session,
+      refresher: {
+        recover: () =>
+          new Promise<boolean>((resolve) => {
+            finishRecovery = resolve;
+          }),
+      },
+    });
+    const pending = query(
+      {
+        url: '/projects/a/review/votes',
+        method: 'POST',
+        subject: 'sub-a',
+        sessionKey: generation,
+        clinicalScope: oldScope,
+      } as SubjectBoundArgs,
+      api,
+      {}
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(base).toHaveBeenCalledTimes(1);
+    const newScope = clinicalScope(generation, 'b'.repeat(64));
+    const unregisterB = registerProjectClinicalWorkspace(newScope);
+    unregister(); // The obsolete cleanup must not unregister its successor.
+    expect(isCurrentProjectClinicalWorkspace(newScope)).toBe(true);
+    finishRecovery(true);
+    expect((await pending).error).toMatchObject({
+      data: { code: SUBJECT_CHANGED },
+    });
+    expect(base).toHaveBeenCalledTimes(1);
+    unregisterB();
+  });
+
+  it('blocks a remounted workspace before send after deferred proactive refresh', async () => {
+    const session = new Session();
+    session.token = scopedJwt(['doctor']);
+    session.expiresIn = 0;
+    const generation = scopeOf(session.token);
+    const oldScope = clinicalScope(generation);
+    const disposeOld = registerProjectClinicalWorkspace(oldScope);
+    let finishRefresh!: (value: boolean) => void;
+    session.updateToken = jest.fn(
+      () => new Promise<boolean>((resolve) => (finishRefresh = resolve))
+    );
+    const base = jest.fn(async () => ({ data: { ok: true } }));
+    const query = createReauthBaseQuery(base, {
+      getAuth: () => session,
+      refresher: createTokenRefresher(() => session, jest.fn()),
+    });
+    const pending = query(
+      {
+        url: '/projects/project-a/review/votes',
+        method: 'POST',
+        subject: 'sub-a',
+        sessionKey: generation,
+        clinicalScope: oldScope,
+      } as SubjectBoundArgs,
+      api,
+      {}
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(session.updateToken).toHaveBeenCalled();
+    const newScope = clinicalScope(generation);
+    const disposeNew = registerProjectClinicalWorkspace(newScope);
+    disposeOld();
+    finishRefresh(false);
+    expect((await pending).error).toMatchObject({
+      data: { code: SUBJECT_CHANGED },
+    });
+    expect(base).not.toHaveBeenCalled();
+    expect(isCurrentProjectClinicalWorkspace(newScope)).toBe(true);
+    disposeNew();
+  });
+
+  it('rejects an obsolete response after same-entry same-revision remount', async () => {
+    const session = new Session();
+    session.token = scopedJwt(['doctor']);
+    const generation = scopeOf(session.token);
+    const oldScope = clinicalScope(generation);
+    const disposeOld = registerProjectClinicalWorkspace(oldScope);
+    let finishResponse!: (value: { data: { ok: boolean } }) => void;
+    const base = jest.fn(
+      () =>
+        new Promise<{ data: { ok: boolean } }>((resolve) => {
+          finishResponse = resolve;
+        })
+    );
+    const query = createReauthBaseQuery(base, {
+      getAuth: () => session,
+      refresher: createTokenRefresher(() => session, jest.fn()),
+    });
+    const pending = query(
+      {
+        url: '/projects/project-a/review/votes',
+        method: 'POST',
+        subject: 'sub-a',
+        sessionKey: generation,
+        clinicalScope: oldScope,
+      } as SubjectBoundArgs,
+      api,
+      {}
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(base).toHaveBeenCalledTimes(1);
+    const newScope = clinicalScope(generation);
+    const disposeNew = registerProjectClinicalWorkspace(newScope);
+    disposeOld();
+    finishResponse({ data: { ok: true } });
+    expect((await pending).error).toMatchObject({
+      data: { code: SUBJECT_CHANGED },
+    });
+    expect(isCurrentProjectClinicalWorkspace(newScope)).toBe(true);
+    disposeNew();
+  });
+
+  it('blocks completion retry when Viewer readiness changes during 401 recovery', async () => {
+    const session = new Session();
+    session.token = scopedJwt(['doctor']);
+    const generation = scopeOf(session.token);
+    const scope = clinicalScope(generation);
+    const dispose = registerProjectClinicalWorkspace(scope);
+    const completionVersion = updateProjectClinicalReadiness(scope, true);
+    expect(completionVersion).toBe(1);
+    let finishRecovery!: (ok: boolean) => void;
+    const base = jest.fn(async () => ({ error: { status: 401, data: {} } }));
+    const query = createReauthBaseQuery(base, {
+      getAuth: () => session,
+      refresher: {
+        recover: () =>
+          new Promise<boolean>((resolve) => (finishRecovery = resolve)),
+      },
+    });
+    const pending = query(
+      {
+        url: '/projects/project-a/review/complete',
+        method: 'POST',
+        subject: 'sub-a',
+        sessionKey: generation,
+        clinicalScope: { ...scope, completionVersion },
+      } as SubjectBoundArgs,
+      api,
+      {}
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(base).toHaveBeenCalledTimes(1);
+    updateProjectClinicalReadiness(scope, false);
+    finishRecovery(true);
+    expect((await pending).error).toMatchObject({
+      data: { code: SUBJECT_CHANGED },
+    });
+    expect(base).toHaveBeenCalledTimes(1);
+    dispose();
+  });
+
+  it('blocks completion send when readiness changes during proactive refresh', async () => {
+    const session = new Session();
+    session.token = scopedJwt(['doctor']);
+    session.expiresIn = 0;
+    const generation = scopeOf(session.token);
+    const scope = clinicalScope(generation);
+    const dispose = registerProjectClinicalWorkspace(scope);
+    const completionVersion = updateProjectClinicalReadiness(scope, true);
+    let finishRefresh!: (value: boolean) => void;
+    session.updateToken = jest.fn(
+      () => new Promise<boolean>((resolve) => (finishRefresh = resolve))
+    );
+    const base = jest.fn(async () => ({ data: { ok: true } }));
+    const query = createReauthBaseQuery(base, {
+      getAuth: () => session,
+      refresher: createTokenRefresher(() => session, jest.fn()),
+    });
+    const pending = query(
+      {
+        url: '/projects/project-a/review/complete',
+        method: 'POST',
+        subject: 'sub-a',
+        sessionKey: generation,
+        clinicalScope: { ...scope, completionVersion },
+      } as SubjectBoundArgs,
+      api,
+      {}
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    updateProjectClinicalReadiness(scope, false);
+    finishRefresh(false);
+    expect((await pending).error).toMatchObject({
+      data: { code: SUBJECT_CHANGED },
+    });
+    expect(base).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('removes scope metadata before the network request', async () => {
+    const session = new Session();
+    session.token = scopedJwt(['doctor']);
+    const generation = scopeOf(session.token);
+    const scope = clinicalScope(generation);
+    const dispose = registerProjectClinicalWorkspace(scope);
+    const base = jest.fn(async (_args: unknown) => ({ data: { ok: true } }));
+    const query = createReauthBaseQuery(base, {
+      getAuth: () => session,
+      refresher: createTokenRefresher(() => session, jest.fn()),
+    });
+    const result = await query(
+      {
+        url: '/projects',
+        subject: 'sub-a',
+        sessionKey: generation,
+        clinicalScope: scope,
+      } as SubjectBoundArgs,
+      api,
+      {}
+    );
+    expect(result).toEqual({ data: { ok: true } });
+    expect(base.mock.calls[0][0]).toEqual({ url: '/projects' });
+    dispose();
+  });
+
+  it('refuses a request after roles change without changing the subject', async () => {
+    const session = new Session();
+    const oldToken = scopedJwt(['doctor']);
+    session.token = scopedJwt(['user']);
+    const base = jest.fn(async () => ({ data: [] }));
+    const query = createReauthBaseQuery(base, {
+      getAuth: () => session,
+      refresher: createTokenRefresher(() => session, jest.fn()),
+    });
+    const result = await query(
+      {
+        url: '/projects',
+        subject: 'sub-a',
+        sessionKey: scopeOf(oldToken),
+      } as SubjectBoundArgs,
+      api,
+      {}
+    );
+    expect(base).not.toHaveBeenCalled();
+    expect(result.error).toMatchObject({ data: { code: SUBJECT_CHANGED } });
+  });
+
+  it('discards a late response after a role or subject transition', async () => {
+    for (const next of [scopedJwt(['user']), scopedJwt(['doctor'], 'sub-b')]) {
+      const session = new Session();
+      session.token = scopedJwt(['doctor']);
+      let finish!: (value: { data: string[] }) => void;
+      const base = jest.fn(
+        () =>
+          new Promise<{ data: string[] }>((resolve) => {
+            finish = resolve;
+          })
+      );
+      const query = createReauthBaseQuery(base, {
+        getAuth: () => session,
+        refresher: createTokenRefresher(() => session, jest.fn()),
+      });
+      const pending = query(
+        {
+          url: '/projects',
+          subject: 'sub-a',
+          sessionKey: scopeOf(session.token),
+        } as SubjectBoundArgs,
+        api,
+        {}
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      session.token = next;
+      finish({ data: ['synthetic-private-project'] });
+      const result = await pending;
+      expect(result.data).toBeUndefined();
+      expect(result.error).toMatchObject({ data: { code: SUBJECT_CHANGED } });
+    }
+  });
+
+  it('rejects a deferred GET after same-account session replacement', async () => {
+    const session = new Session();
+    session.token = scopedJwt(['doctor']);
+    const first = scopeOf(session.token);
+    let finish!: (value: { data: string[] }) => void;
+    const base = jest.fn(
+      () =>
+        new Promise<{ data: string[] }>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const query = createReauthBaseQuery(base, {
+      getAuth: () => session,
+      refresher: createTokenRefresher(() => session, jest.fn()),
+    });
+    const pending = query(
+      {
+        url: '/projects',
+        subject: 'sub-a',
+        sessionKey: first,
+      } as SubjectBoundArgs,
+      api,
+      {}
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    endProjectSession();
+    const second = scopeOf(session.token);
+    expect(second).not.toBe(first);
+    finish({ data: ['private project from prior session'] });
+    expect((await pending).error).toMatchObject({
+      data: { code: SUBJECT_CHANGED },
+    });
+  });
+
+  it('does not refresh a token for a request from an obsolete generation', async () => {
+    const session = new Session();
+    session.token = scopedJwt(['doctor']);
+    const oldGeneration = scopeOf(session.token);
+    endProjectSession();
+    scopeOf(session.token);
+    session.expiresIn = 1;
+    const base = jest.fn(async () => ({ data: [] }));
+    const query = createReauthBaseQuery(base, {
+      getAuth: () => session,
+      refresher: createTokenRefresher(() => session, jest.fn()),
+    });
+    const result = await query(
+      {
+        url: '/projects',
+        subject: 'sub-a',
+        sessionKey: oldGeneration,
+      } as SubjectBoundArgs,
+      api,
+      {}
+    );
+    expect(result.error).toMatchObject({ data: { code: SUBJECT_CHANGED } });
+    expect(session.refreshCalls).toBe(0);
+    expect(base).not.toHaveBeenCalled();
+  });
+
+  it('does not replay a stale mutation waiting for authentication recovery or expire its successor', async () => {
+    const session = new Session();
+    session.token = scopedJwt(['doctor']);
+    const first = scopeOf(session.token);
+    let rejectRefresh!: (reason: Error) => void;
+    session.updateToken = jest.fn((validity: number) =>
+      validity === -1
+        ? new Promise<boolean>((_resolve, reject) => {
+            rejectRefresh = reject;
+          })
+        : Promise.resolve(false)
+    );
+    const base = jest.fn(async () => ({ error: { status: 401, data: {} } }));
+    const expired = jest.fn();
+    const query = createReauthBaseQuery(base, {
+      getAuth: () => session,
+      refresher: createTokenRefresher(() => session, expired),
+    });
+    const pending = query(
+      {
+        url: '/projects',
+        method: 'POST',
+        subject: 'sub-a',
+        sessionKey: first,
+      } as SubjectBoundArgs,
+      api,
+      {}
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(rejectRefresh).toBeDefined();
+    endProjectSession();
+    scopeOf(session.token);
+    rejectRefresh(new Error('old refresh failed'));
+    expect((await pending).error).toMatchObject({
+      data: { code: SUBJECT_CHANGED },
+    });
+    expect(base).toHaveBeenCalledTimes(1);
+    expect(expired).not.toHaveBeenCalled();
+  });
+
+  it('does not join an obsolete forced refresh from a newer authorization generation', async () => {
+    const session = new Session();
+    session.token = scopedJwt(['doctor']);
+    let rejectOld!: (error: Error) => void;
+    session.updateToken = jest.fn(
+      () =>
+        new Promise<boolean>((_resolve, reject) => {
+          rejectOld = reject;
+        })
+    );
+    const expired = jest.fn();
+    const refresher = createTokenRefresher(() => session, expired);
+    const oldGeneration = scopeOf(session.token);
+    const oldPending = refresher.recover(session.token, oldGeneration);
+    endProjectSession();
+    const newGeneration = scopeOf(session.token);
+    await expect(refresher.recover(session.token, newGeneration)).resolves.toBe(
+      false
+    );
+    expect(session.updateToken).toHaveBeenCalledTimes(1);
+    rejectOld(new Error('obsolete refresh failed'));
+    await expect(oldPending).resolves.toBe(false);
+    expect(expired).not.toHaveBeenCalled();
   });
 });

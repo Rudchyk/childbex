@@ -142,6 +142,8 @@ export interface DicomLoadResult {
 
 interface DicomViewerProps {
   list?: string[];
+  /** Optional scoped guard checked immediately before protected URL loading. */
+  canLoadUrls?: () => boolean;
   /**
    * Headers for loading `list` (e.g. `authorization` for protected URLs).
    * Resolved once, right before the URLs are loaded.
@@ -421,6 +423,7 @@ const releaseDwvData = (app: App) => {
 
 export const DicomViewer: FC<DicomViewerProps> = ({
   list = [],
+  canLoadUrls,
   getRequestHeaders,
   urlBatchSize,
   isClean,
@@ -1429,7 +1432,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     if (list?.length) {
       Promise.resolve(getRequestHeaders?.() ?? {}).then((headers) => {
         // Unmounted while the headers were being resolved.
-        if (!isMountedRef.current) return;
+        if (!isMountedRef.current || (canLoadUrls && !canLoadUrls())) return;
         loadInputsRef.current = list;
         app.loadURLs(list, {
           ...(urlBatchSize === undefined ? {} : { batchSize: urlBatchSize }),
