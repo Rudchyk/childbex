@@ -17,6 +17,8 @@ export interface FakeFiles {
   running: { now: number; max: number };
   /** Awaited before an answer is delivered. */
   beforeRespond: null | ((url: string) => Promise<void> | void);
+  /** URLs whose answer never ends: with no byte at all, or after the first ones. */
+  stalled: Map<string, 'silent' | 'partial'>;
   /** Object URLs created and not revoked. */
   objectUrls: Map<string, Blob>;
   uninstall(): void;
@@ -42,6 +44,7 @@ export const installFakeFiles = (): FakeFiles => {
     requests: [],
     running: { now: 0, max: 0 },
     beforeRespond: null,
+    stalled: new Map(),
     objectUrls: new Map(),
     uninstall() {
       globalThis.XMLHttpRequest = previous.xhr;
@@ -99,6 +102,10 @@ export const installFakeFiles = (): FakeFiles => {
     }
     private async answer() {
       await fake.beforeRespond?.(this.url);
+      const stalled = fake.stalled.get(this.url);
+      if (stalled === 'partial' && this.state === 'sent')
+        this.onprogress?.({ target: this, type: 'progress', loaded: 1, total: 2 });
+      if (stalled) return;
       const blob = fake.objectUrls.get(this.url);
       const file = blob ? await readBlob(blob) : fake.files.get(this.url) ?? 404;
       if (this.state !== 'sent') return;

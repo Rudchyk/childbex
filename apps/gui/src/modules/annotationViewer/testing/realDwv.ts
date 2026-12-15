@@ -11,21 +11,29 @@ import { dirname, join } from 'path';
 
 type Dwv = typeof import('dwv');
 
-// Opaque: dwv checks that a pixel it just painted can be read back.
-const imageData = (width: number, height: number) => ({
-  data: new Uint8ClampedArray(width * height * 4).fill(255),
+const imageData = (width: number, height: number, value = 255) => ({
+  data: new Uint8ClampedArray(width * height * 4).fill(value),
   width,
   height,
 });
 /** A 2D context that accepts every call and draws nothing. */
-const context = (canvas: HTMLCanvasElement) =>
-  new Proxy({} as Record<string, unknown>, {
+const context = (canvas: HTMLCanvasElement) => {
+  // Opaque once painted or copied to: dwv checks that a pixel it just painted
+  // can be read back. Empty otherwise: Konva searches its hit canvas for a shape
+  // around an unknown opaque pixel, without end.
+  let painted = false;
+  return new Proxy({} as Record<string, unknown>, {
     get: (target, key: string) => {
       if (key === 'canvas') return canvas;
       if (key === 'measureText') return () => ({ width: 10 });
       if (key === 'createImageData') return (w: number, h: number) => imageData(w, h);
       if (key === 'getImageData')
-        return (_x: number, _y: number, w: number, h: number) => imageData(w, h);
+        return (_x: number, _y: number, w: number, h: number) =>
+          imageData(w, h, painted ? 255 : 0);
+      if (key === 'fillRect' || key === 'drawImage')
+        return () => {
+          painted = true;
+        };
       return key in target ? target[key] : () => undefined;
     },
     set: (target, key: string, value) => {
@@ -33,6 +41,7 @@ const context = (canvas: HTMLCanvasElement) =>
       return true;
     },
   });
+};
 
 let cached: Dwv | undefined;
 

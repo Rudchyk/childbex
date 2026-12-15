@@ -139,7 +139,7 @@ export const createViewerHarness = async ({
     token: undefined as string | undefined,
     clientId: 'dashboard',
     authenticated: true,
-    updateToken: async () => false,
+    updateToken: async (_minValidity?: number) => false,
     clearToken() {
       adapter.token = undefined;
     },

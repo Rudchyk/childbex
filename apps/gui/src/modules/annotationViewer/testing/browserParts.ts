@@ -2,6 +2,9 @@
 import { webcrypto } from 'node:crypto';
 import { TextDecoder, TextEncoder } from 'node:util';
 
+// The private Viewer stores annotations only where the deployment enables it (F24).
+process.env.VITE_CHILDBEX_ANNOTATION_PERSISTENCE = 'ENABLED';
+
 Object.assign(globalThis, {
   TextDecoder,
   TextEncoder,

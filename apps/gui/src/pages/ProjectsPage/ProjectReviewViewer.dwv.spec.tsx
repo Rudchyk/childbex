@@ -18,6 +18,9 @@ import { projectDicomUrls } from './projectDicomUrl';
 import { projectDicomAuthorization } from './projectDicomAuth';
 import { installFakeFiles } from '../../modules/annotationViewer/testing/fakeFiles';
 
+// The hashed loader belongs to annotation persistence (#81, F24).
+process.env.VITE_CHILDBEX_ANNOTATION_PERSISTENCE = 'ENABLED';
+
 const mockLoadURLs = jest.fn();
 const mockListeners: Record<string, (event: unknown) => void> = {};
 const sopUid = (uid: string) => ({ '00080018': { value: [uid] } });
