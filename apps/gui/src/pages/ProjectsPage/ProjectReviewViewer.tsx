@@ -66,6 +66,10 @@ import {
   type ProjectReviewContext,
   type ProjectSeriesDetail,
 } from '../../store/apis/lib/projectApi';
+import {
+  AnnotationStatusPanel,
+  useSeriesAnnotations,
+} from '../../modules/annotationViewer';
 import { ReviewSidePanel } from '../SeriesPage/review/ReviewSidePanel';
 import { useSliceSelection } from '../SeriesPage/review/sliceSelection';
 import { useModifiedKeyActivationGuard } from '../SeriesPage/review/menuKeyGuard';
@@ -438,7 +442,33 @@ const ScopedProjectReview = ({
     return !image || dirty(draft, image);
   });
   useEffect(() => onDraftChange?.(unresolved), [onDraftChange, unresolved]);
-  const blocker = useBlocker(() => unresolved && ownsDraftWorkspace());
+  // Issue #81: the annotations of exactly this user, project and Series. They
+  // never feed the review state above (votes, completion).
+  const {
+    annotations,
+    state: annotationState,
+    host: annotationHost,
+  } = useSeriesAnnotations({
+    subject: context.subject,
+    scope: {
+      projectId: context.projectId,
+      patientId: context.patientId,
+      studyId: context.studyId,
+      seriesId: context.seriesId,
+    },
+    imageIdOf: (source) => imagesBySource.get(source)?.id,
+    isCurrent: ownsDraftWorkspace,
+  });
+  const annotationsUnsaved =
+    annotationState.summary.unsaved + annotationState.elsewhere > 0;
+  const annotationsUncertain = annotationState.entries.filter(
+    (entry) => entry.unknown
+  ).length;
+  // One blocker for both. Leaving loses review drafts; annotations stay in
+  // this tab's memory, which has its own `beforeunload` guard.
+  const blocker = useBlocker(
+    () => (unresolved || annotations.hasUnsaved()) && ownsDraftWorkspace()
+  );
   useEffect(() => {
     if (blocker.state === 'blocked' && !ownsDraftWorkspace()) blocker.proceed();
   }, [blocker, ownsDraftWorkspace]);
@@ -801,27 +831,54 @@ const ScopedProjectReview = ({
         open={blocker.state === 'blocked'}
         onClose={() => blocker.reset?.()}
       >
-        <DialogTitle>Discard unsaved review?</DialogTitle>
+        <DialogTitle>
+          {unresolved
+            ? 'Discard unsaved review?'
+            : 'Leave with unsaved annotations?'}
+        </DialogTitle>
         <DialogContent>
-          <DialogContentText>
-            Your vote or comment draft belongs to this Research Project and
-            Series. Leaving will discard it.
-          </DialogContentText>
+          {unresolved && (
+            <DialogContentText>
+              Your vote or comment draft belongs to this Research Project and
+              Series. Leaving will discard it.
+            </DialogContentText>
+          )}
+          {annotationsUnsaved && (
+            <DialogContentText>
+              {annotationsUncertain > 0 &&
+                `Annotation changes that may or may not be saved: ${annotationsUncertain}. `}
+              Some annotations are not saved yet. If you leave, they stay in
+              this browser tab and can still be saved, but they are lost when
+              the tab is closed or reloaded, or when you log out.
+            </DialogContentText>
+          )}
+          {!unresolved && !annotationsUnsaved && (
+            <DialogContentText>
+              Your annotations have been saved in the meantime.
+            </DialogContentText>
+          )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => blocker.reset?.()}>Keep editing</Button>
+          <Button onClick={() => blocker.reset?.()}>
+            {unresolved ? 'Keep editing' : 'Stay'}
+          </Button>
           <Button color="error" onClick={() => blocker.proceed?.()}>
-            Discard and leave
+            {unresolved ? 'Discard and leave' : 'Leave'}
           </Button>
         </DialogActions>
       </Dialog>
       {message && <Alert severity="warning">{message}</Alert>}
+      <AnnotationStatusPanel
+        annotations={annotations}
+        state={annotationState}
+      />
       <Box data-testid="project-review-workspace">
         <DicomViewer
           list={sources}
           getRequestHeaders={auth.getHeaders}
           canLoadUrls={auth.isCurrent}
           urlBatchSize={8}
+          annotationHost={annotationHost}
           onLoadResult={onLoadResult}
           onCurrentItemChange={onCurrentItemChange}
           sidebarPlacement={stacked ? 'below' : 'beside'}
