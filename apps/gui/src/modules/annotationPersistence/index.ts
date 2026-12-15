@@ -111,4 +111,5 @@ export {
   type SeriesSaveStatus,
   type SeriesSaveSummary,
 } from './selectors';
+export { newUuid } from './util';
 export { createAnnotationTransport, type AnnotationTransport, type FetchLike } from './transport';

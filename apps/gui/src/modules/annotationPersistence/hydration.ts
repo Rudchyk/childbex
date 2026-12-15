@@ -297,6 +297,8 @@ export const mergeForHydration = (
     if (d.unpersistable) {
       // F8: the latest local state could not be stored; it is newer than the server's.
       if (listed) hidden.push(d.id);
+      // F22: deleted without saving: nothing to draw, and its entry says so.
+      if (d.unpersistable.deleted) return true;
       if (d.unpersistable.local) {
         unsaved.push({
           id: d.id,

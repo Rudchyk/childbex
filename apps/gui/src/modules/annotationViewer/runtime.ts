@@ -4,8 +4,8 @@
  * router: drafts and unknown attempts outlive the Viewer that made them, in
  * memory only. Used by the project-aware private Viewer and the logout guard.
  */
-import { currentProjectSession } from '../../auth/projectSession';
 import {
+  authorizedGeneration,
   keycloakRefresher,
   tokenSubject,
   type TokenRefresher,
@@ -29,20 +29,9 @@ export interface AnnotationRuntime {
   discardAll(): void;
 }
 
-/**
- * The signed-in session, or nobody: after a logout started, or while another
- * adapter owns the session, no token may be used (#100 session ownership).
- */
-const sessionAuth = (): TokenSource | undefined => {
-  const session = currentProjectSession();
-  const keycloak = window.keycloak;
-  if (!session || !keycloak) return undefined;
-  return session.adapter === undefined || session.adapter === keycloak ? keycloak : undefined;
-};
-
 export const createAnnotationRuntime = ({
   baseUrl = apiBaseUrl,
-  getAuth = sessionAuth,
+  getAuth = () => window.keycloak,
   refresher = keycloakRefresher,
   fetch,
   timeoutMs,
@@ -54,7 +43,17 @@ export const createAnnotationRuntime = ({
   timeoutMs?: number;
 } = {}): AnnotationRuntime => {
   const listeners = new Set<() => void>();
-  const transport = createAnnotationTransport({ baseUrl, getAuth, refresher, fetch, timeoutMs });
+  // F20: the registered session of #100 (token, adapter, capabilities), or
+  // nobody's: after a logout started no token may be used.
+  const generationOf = (subject: string) => authorizedGeneration(getAuth(), subject);
+  const transport = createAnnotationTransport({
+    baseUrl,
+    getAuth,
+    generationOf,
+    refresher,
+    fetch,
+    timeoutMs,
+  });
 
   // A tab closing or reloading loses every draft, also one of a Series that
   // is not on screen any more. Listening only while there is one.
@@ -75,6 +74,7 @@ export const createAnnotationRuntime = ({
   const registry = createQueueRegistry({
     transport,
     currentSubject: () => tokenSubject(getAuth()?.token),
+    generationOf,
     onChange: changed,
   });
 

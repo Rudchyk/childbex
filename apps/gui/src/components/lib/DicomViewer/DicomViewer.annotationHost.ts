@@ -33,6 +33,12 @@ export interface DicomAnnotationLoad {
   isCurrent(): boolean;
   /** Binds the selected tool again (after drawings were added or removed). */
   refreshTool(): void;
+  /** The slice of this SOP Instance UID; null unless exactly one slice has it. */
+  sliceIndexOf(imageUid: string): number | null;
+  /** Shows that slice; false (and nothing changes) when there is not exactly one. */
+  showImage(imageUid: string): boolean;
+  /** SOP Instance UID of the slice on screen. */
+  shownImageUid(): string | undefined;
 }
 
 export interface DicomAnnotationHost {

@@ -117,7 +117,7 @@ export const SAVE_STATUS_TEXT: Readonly<Record<SeriesSaveStatus, string>> = {
   imageChanged: 'The image file has changed: reload',
   conflict: 'Conflict: choose',
   changedElsewhere: 'Changed elsewhere: choose',
-  sessionChanged: 'Not saved: signed in as another user',
+  sessionChanged: 'Not confirmed as saved: the session changed',
   retry: 'Not saved: retry',
   temporary: 'Not saved: temporary',
 };

@@ -137,6 +137,30 @@ export const tokenSubject = (token: string | undefined): string | undefined => {
 };
 
 /**
+ * The authorization generation (#100) `auth` owns for `subject` now: its
+ * token, adapter and trusted capabilities are exactly the registered ones and
+ * the token is that subject's. Undefined: nothing may be sent with it.
+ */
+export const authorizedGeneration = (
+  auth: (TokenSource & { clientId?: string }) | undefined,
+  subject: string
+): string | undefined => {
+  const active = currentProjectSession();
+  return auth?.token &&
+    active &&
+    active.adapter === auth &&
+    active.token === auth.token &&
+    tokenSubject(auth.token) === subject &&
+    active.signature ===
+      projectCapabilitySignature(
+        tokenClaims(auth.token),
+        auth.clientId ?? DASHBOARD_CLIENT_ID
+      )
+    ? active.generation
+    : undefined;
+};
+
+/**
  * A request prepared for one user: sent (and retried after a 401) only while
  * the token is that user's. A refreshed token of the same user is fine.
  */

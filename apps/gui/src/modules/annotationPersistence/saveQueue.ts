@@ -14,6 +14,9 @@
  *   only request ever sent for that id until a definite answer to that same
  *   key arrives (F3, 81.2d).
  * - Never sent while the signed-in user is not the queue's subject.
+ * - F20: a state is sent automatically only in the authorization generation
+ *   it was completed in. After a new login, also of the same user, only an
+ *   explicit retry (or "Keep mine") continues, in the generation of then.
  * - A disposed (discarded) queue sends nothing and ignores late responses (F9);
  *   the transport checks its liveness before every actual fetch (F16). A
  *   request already dispatched is not recalled and may still commit.
@@ -42,6 +45,7 @@ import {
   isObject,
   isSha256,
   isUuid,
+  newUuid,
 } from './util';
 
 export type AnnotationStatus =
@@ -68,11 +72,16 @@ export interface Unpersistable {
    * SHA-256). Without it, `local` is never shown on another load.
    */
   readonly binding: UnpersistableBinding | null;
+  /** F22: the local state is a deletion that was never sent (`local` is null). */
+  readonly deleted?: true;
 }
 
 export interface SaveTransport {
-  /** `isLive` (F16): false once the queue is discarded; checked before every fetch. */
-  send(attempt: Attempt, isLive?: () => boolean): Promise<SendResult>;
+  /**
+   * `isLive` (F16): false once the queue is discarded; checked before every
+   * fetch. `generation` (F20): the only one it may be sent in.
+   */
+  send(attempt: Attempt, isLive?: () => boolean, generation?: string): Promise<SendResult>;
 }
 
 export interface QueueEvent {
@@ -127,16 +136,31 @@ export interface SaveQueue {
     local?: AnnotationRepresentation | null,
     binding?: UnpersistableBinding | null
   ): void;
+  /**
+   * F22 (OD-14): `id` was deleted on a load that cannot be persisted. Nothing
+   * is sent; what the server has (or may get from a request already on its
+   * way) stays. Without any stored state there is nothing left to save.
+   */
+  markDeletedUnsaved(id: string, code: string): void;
   /** Explicit retry: the unknown attempt itself if there is one, else a fresh attempt. */
   retry(id: string): Promise<void>;
+  /** The same without the user (logout): only in the generation the state belongs to (F20). */
+  resume(id: string): Promise<void>;
   /** Conflict: keep the local draft, written over the server's current revision. */
   keepMine(id: string): Promise<void>;
   /**
    * Conflict: accept the server's state, only if `verify` (F7: image
    * SHA-256, identity, geometry, exact rebuild) finds nothing wrong with it.
    * Otherwise the conflict stays, with the reason.
+   *
+   * F21: `apply` then shows it. Only when it succeeded (null) is the local
+   * draft given up; a code, or an exception, leaves draft and conflict.
    */
-  takeServer(id: string, verify: (server: AnnotationView) => string | null): TakeServerResult;
+  takeServer(
+    id: string,
+    verify: (server: AnnotationView) => string | null,
+    apply?: (server: AnnotationView) => string | null
+  ): TakeServerResult;
   /** A restored server record is "saved" at its revision; false if it would replace local state. */
   adopt(record: AnnotationView): boolean;
   /** Whether `adopt` would accept the record now (nothing changes). */
@@ -156,8 +180,11 @@ export interface SaveQueue {
    * or refused by the server): the acknowledged state stands again. Sends
    * nothing. Refused (false) while a request is in flight or its outcome is
    * unknown, and in a conflict (which has its own two answers).
+   *
+   * F21: `apply` shows the acknowledged state (the queue already reads as
+   * discarded); a code, or an exception, restores the local state.
    */
-  discardLocal(id: string): boolean;
+  discardLocal(id: string, apply?: () => string | null): boolean;
   /**
    * Ids with a request started and not answered. Such a request may already
    * have reached the server: discarding the queue does not cancel it (F16).
@@ -203,6 +230,8 @@ interface Entry {
   desired: DesiredState | null;
   inflight: Attempt | null;
   unknown: Attempt | null;
+  /** F20: the authorization generation the user last acted in on this annotation. */
+  generation: string | undefined;
   status: AnnotationStatus;
   code: string | null;
   conflict: AnnotationView | null;
@@ -264,7 +293,8 @@ export const createSaveQueue = ({
   subject,
   scope,
   currentSubject,
-  newId = () => globalThis.crypto.randomUUID(),
+  currentGeneration = () => '',
+  newId = newUuid,
   onChange = () => undefined,
 }: {
   transport: SaveTransport;
@@ -273,6 +303,11 @@ export const createSaveQueue = ({
   scope: AnnotationScope;
   /** The signed-in user now (undefined: nobody). */
   currentSubject: () => string | undefined;
+  /**
+   * F20: the authorization generation the queue's subject validly owns now
+   * (undefined: none). Default: one for the page's lifetime.
+   */
+  currentGeneration?: () => string | undefined;
   newId?: () => string;
   onChange?: (event: QueueEvent) => void;
 }): SaveQueue => {
@@ -293,6 +328,10 @@ export const createSaveQueue = ({
     marks += 1;
     e.ackedAt = marks;
   };
+
+  const generationNow = () => (currentSubject() === subject ? currentGeneration() : undefined);
+  const isOwn = (generation: string | undefined) =>
+    generation !== undefined && generationNow() === generation;
 
   const emit = (e: Entry) => {
     if (disposed) return;
@@ -318,6 +357,7 @@ export const createSaveQueue = ({
         desired: null,
         inflight: null,
         unknown: null,
+        generation: undefined,
         status: 'saved',
         code: null,
         conflict: null,
@@ -383,8 +423,9 @@ export const createSaveQueue = ({
 
   const send = async (e: Entry, attempt: Attempt): Promise<void> => {
     if (disposed) return;
-    if (currentSubject() !== subject) {
-      // Never sent with another user's session. An unknown attempt stays as it is.
+    const { generation } = e;
+    if (!isOwn(generation)) {
+      // Never sent with another session, whoever's. An unknown attempt stays as it is.
       settle(e, 'blocked', 'SESSION_CHANGED');
       return;
     }
@@ -392,7 +433,7 @@ export const createSaveQueue = ({
     settle(e, 'saving');
     let result: SendResult;
     try {
-      result = await transport.send(attempt, () => !disposed);
+      result = await transport.send(attempt, () => !disposed, generation);
     } catch {
       result = { kind: 'unknown', status: null, code: 'NETWORK' };
     }
@@ -408,7 +449,7 @@ export const createSaveQueue = ({
       // It may have been committed: keep THIS attempt; nothing else is sent for this id.
       e.unknown = attempt;
       e.retryable = true;
-      if (currentSubject() !== subject) settle(e, 'blocked', 'SESSION_CHANGED');
+      if (!isOwn(generation)) settle(e, 'blocked', 'SESSION_CHANGED');
       else settle(e, 'error', result.code);
       return;
     }
@@ -493,6 +534,8 @@ export const createSaveQueue = ({
       }
       e.desired = desired.deleted ? deepFreeze({ deleted: true }) : frozenCopy(desired);
       e.unpersistable = null;
+      e.generation = generationNow();
+      if (e.status !== 'conflict') e.resolutionRefused = null;
       if (e.status === 'saved' || e.status === 'notSaved') settle(e, 'pending');
       return pump(e);
     },
@@ -504,9 +547,33 @@ export const createSaveQueue = ({
         local: local ? structuredClone(local) : null,
         binding: local ? validBinding(binding) : null,
       });
+      if (e.status !== 'conflict') e.resolutionRefused = null;
       if (['saved', 'pending', 'notSaved'].includes(e.status) && !e.inflight) settle(e, 'notSaved', code);
     },
+    markDeletedUnsaved(id, code) {
+      if (disposed || !isUuid(id)) return;
+      const e = entry(id);
+      if (e.acked.deleted && !e.inflight && !e.unknown && e.status !== 'conflict') {
+        // Nothing of it is stored, or can still become so.
+        e.desired = null;
+        e.unpersistable = null;
+        e.resolutionRefused = null;
+        e.retryable = false;
+        settle(e, 'saved');
+        return;
+      }
+      e.unpersistable = deepFreeze({ code, local: null, binding: null, deleted: true as const });
+      if (e.status !== 'conflict') e.resolutionRefused = null;
+      if (['saved', 'pending', 'notSaved'].includes(e.status) && !e.inflight) settle(e, 'notSaved', code);
+      else emit(e);
+    },
     retry(id) {
+      const e = entries.get(id);
+      if (disposed || !e || !(e.status === 'error' || e.status === 'blocked')) return Promise.resolve();
+      e.generation = generationNow();
+      return api.resume(id);
+    },
+    resume(id) {
       const e = entries.get(id);
       if (disposed || !e || !(e.status === 'error' || e.status === 'blocked')) return Promise.resolve();
       settle(e, 'pending');
@@ -522,10 +589,11 @@ export const createSaveQueue = ({
       });
       e.conflict = null;
       e.resolutionRefused = null;
+      e.generation = generationNow();
       settle(e, 'pending');
       return pump(e);
     },
-    takeServer(id, verify) {
+    takeServer(id, verify, apply = () => null) {
       const e = entries.get(id);
       if (disposed || !e || e.status !== 'conflict' || !e.conflict) return { ok: false, code: 'noConflict' };
       const server = e.conflict;
@@ -535,8 +603,15 @@ export const createSaveQueue = ({
       } catch {
         refusal = 'verifyFailed';
       }
+      if (!refusal) {
+        try {
+          refusal = apply(server);
+        } catch {
+          refusal = 'applyFailed';
+        }
+      }
       if (refusal) {
-        // F7: the server state is not drawn; the annotation stays in conflict.
+        // F7, F21: the server state is not shown; the draft stays, in conflict.
         e.resolutionRefused = refusal;
         emit(e);
         return { ok: false, code: refusal };
@@ -569,12 +644,23 @@ export const createSaveQueue = ({
       [...entries.values()]
         .filter((e) => e.status === 'saved' && !e.unknown && e.acked.revision > 0 && !e.acked.deleted && e.acked.payload)
         .map((e) => ({ id: e.id, at: e.ackedAt })),
-    discardLocal(id) {
+    discardLocal(id, apply = () => null) {
       const e = entries.get(id);
       if (disposed || !e || e.inflight || e.unknown || !(e.status === 'notSaved' || e.status === 'error')) return false;
-      e.desired = null;
-      e.unpersistable = null;
-      e.retryable = false;
+      const { desired, unpersistable, retryable, status, code } = e;
+      Object.assign(e, { desired: null, unpersistable: null, retryable: false, status: 'saved', code: null });
+      let refusal: string | null;
+      try {
+        refusal = apply();
+      } catch {
+        refusal = 'applyFailed';
+      }
+      if (refusal) {
+        Object.assign(e, { desired, unpersistable, retryable, status, code, resolutionRefused: refusal });
+        emit(e);
+        return false;
+      }
+      e.resolutionRefused = null;
       settle(e, 'saved');
       return true;
     },

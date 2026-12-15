@@ -18,7 +18,9 @@ import {
   createServerStateCheck,
   hydrateSeries,
   imageFingerprint,
+  recordRefusal,
   seriesSaveState,
+  type AnnotationRepresentation,
   type AnnotationScope,
   type LoadIndex,
   type LoadedImage,
@@ -26,7 +28,8 @@ import {
   type SaveQueue,
   type SeriesSaveSummary,
 } from '../annotationPersistence';
-import { createDwvBridge, type DwvBridge } from './dwvBridge';
+import { markAnnotation, type MarkerRect } from './annotationMarker';
+import { createDwvBridge, isDrawFailure, type DwvBridge } from './dwvBridge';
 import type { AnnotationRuntime } from './runtime';
 
 export type AnnotationPhase =
@@ -43,10 +46,29 @@ export type AnnotationPhase =
 
 /** Something the user must know about one annotation (codes only, no clinical text). */
 export interface AnnotationReport {
-  readonly kind: 'refused' | 'notShown' | 'notKept' | 'notAdopted' | 'removed' | 'unconfirmed';
+  readonly kind:
+    | 'refused'
+    | 'notShown'
+    | 'savedNotShown'
+    | 'notKept'
+    | 'notAdopted'
+    | 'removed'
+    | 'unconfirmed';
   readonly id: string | null;
   readonly code: string;
 }
+
+/**
+ * F23: where one annotation that is not cleanly saved can be seen in this
+ * load, always on exactly its own image.
+ */
+export type AnnotationPlace =
+  /** Drawn on this slice (zero-based, as the slice list counts it). */
+  | { readonly at: 'drawn'; readonly kind: string | null; readonly slice: number }
+  /** Not drawn (e.g. deleted here): the saved version lies on this slice. */
+  | { readonly at: 'saved'; readonly kind: string | null; readonly slice: number }
+  /** Cannot be shown on these images. */
+  | { readonly at: 'nowhere'; readonly code: string };
 
 export interface SeriesAnnotationsState {
   readonly phase: AnnotationPhase;
@@ -55,12 +77,18 @@ export interface SeriesAnnotationsState {
   readonly summary: SeriesSaveSummary;
   readonly entries: readonly QueueEntrySnapshot[];
   readonly reports: readonly AnnotationReport[];
+  /** F23: for every entry that is not cleanly saved. */
+  readonly places: ReadonlyMap<string, AnnotationPlace>;
+  /** F23: the annotation marked on the image now. */
+  readonly located: string | null;
   /** Undo or redo was refused: it would cross a "Use saved version" or a discard. */
   readonly undoRefused: boolean;
   /** Annotations of this Series with a request that may already have reached the server. */
   readonly inFlight: number;
   /** Unsaved annotations of the same user in other Series of this tab. */
   readonly elsewhere: number;
+  /** Those Series. */
+  readonly elsewhereSeries: readonly { scope: AnnotationScope; count: number }[];
 }
 
 export interface SeriesAnnotations {
@@ -74,6 +102,11 @@ export interface SeriesAnnotations {
   retryAll(): void;
   /** Lists the stored annotations again after a failure. */
   retryList(): void;
+  /**
+   * F23: shows the slice of this annotation and marks it there. False, and
+   * the slice on screen stays, when it cannot be shown on exactly its image.
+   */
+  locate(id: string): boolean;
   keepMine(id: string): void;
   takeServer(id: string): void;
   /** Gives up a local state that was never saved; the saved one is shown again. */
@@ -109,6 +142,8 @@ export const createSeriesAnnotations = ({
   let code: string | null = queue ? null : 'invalidScope';
   let reports: AnnotationReport[] = [];
   let undoRefused = false;
+  /** F23: the marked annotation, and how to remove its mark. */
+  let marked: { id: string; end: () => void } | null = null;
   /** The state as last read; null: to be computed again. */
   let state: SeriesAnnotationsState | null = null;
   const listeners = new Set<() => void>();
@@ -128,12 +163,26 @@ export const createSeriesAnnotations = ({
     if (kind) reports.push({ kind, id, code: why });
   };
 
+  const unmark = () => {
+    marked?.end();
+    marked = null;
+  };
   const release = () => {
+    unmark();
     active?.bridge.dispose();
     active = null;
     load = null;
     reports = [];
     undoRefused = false;
+  };
+
+  /** F21: the kept local state is not on the screen either: said so. */
+  const reportMissingDraft = (id: string, why: string) => {
+    const draft = queue?.drafts().find((d) => d.id === id);
+    const visible = draft?.unpersistable
+      ? !!draft.unpersistable.local
+      : !!draft?.desired && !draft.desired.deleted;
+    if (visible && active && !active.bridge.shownIds().includes(id)) report(id, 'notShown', why);
   };
 
   const bridgeFor = (
@@ -149,6 +198,10 @@ export const createSeriesAnnotations = ({
       divId: current.divId,
       queue: own,
       isCurrent: current.isCurrent,
+      isOwned: isCurrent,
+      onDisowned: () => {
+        if (phase !== 'unavailable') enter('unavailable', 'stale');
+      },
       index,
       temporary,
     });
@@ -161,7 +214,10 @@ export const createSeriesAnnotations = ({
     // Drafts of an earlier load are kept, but cannot be verified against this one.
     const shown = new Set(active.bridge.shownIds());
     for (const draft of queue.drafts())
-      if (!shown.has(draft.id) && !draft.desired?.deleted)
+      if (
+        !shown.has(draft.id) &&
+        !(draft.unpersistable ? draft.unpersistable.deleted : draft.desired?.deleted)
+      )
         report(draft.id, 'notShown', 'loadNotVerified');
     enter('temporary', why);
   };
@@ -229,6 +285,10 @@ export const createSeriesAnnotations = ({
       images = null;
     }
     if (load !== current || !current.isCurrent() || phase !== 'loading') return;
+    if (!isCurrent()) {
+      enter('unavailable', 'stale');
+      return;
+    }
     const now = current.getVolume();
     if (now.status !== 'verified') {
       goTemporary(current, now.code);
@@ -250,6 +310,47 @@ export const createSeriesAnnotations = ({
       changed();
     }
     return allowed;
+  };
+
+  /**
+   * F23: where `id` can be seen in this load, the saved version it names when
+   * it is not drawn, and the image either lies on.
+   */
+  const whereIs = (
+    id: string
+  ): { place: AnnotationPlace; imageUid?: string; saved?: AnnotationRepresentation } => {
+    const nowhere = (why: string) => ({ place: { at: 'nowhere' as const, code: why } });
+    if (!queue || !active || !active.load.isCurrent()) return nowhere('notLoaded');
+    const drawing = active.bridge.drawing(id);
+    if (drawing) {
+      const slice = active.load.sliceIndexOf(drawing.sopInstanceUid);
+      return slice === null
+        ? nowhere('imageNotLoaded')
+        : { place: { at: 'drawn', kind: drawing.kind, slice }, imageUid: drawing.sopInstanceUid };
+    }
+    const draft = queue.drafts().find((d) => d.id === id);
+    const deletedHere = draft?.unpersistable
+      ? !!draft.unpersistable.deleted
+      : !!draft?.desired?.deleted;
+    const why = reports.find((r) => r.id === id)?.code;
+    // A local drawing that this load cannot show is never replaced by another one.
+    if (!deletedHere) return nowhere(why ?? 'notDrawn');
+    const conflict = queue.snapshot().find((e) => e.id === id)?.conflict;
+    const stored = conflict ?? queue.acknowledged(id);
+    const payload = !stored || stored.deleted ? null : 'payload' in stored ? stored.payload : stored;
+    if (!payload?.representation) return nowhere('deleted');
+    if (!active.index) return nowhere('loadNotVerified');
+    const refusal = recordRefusal({ ...payload, id }, active.index, { origin: 'local' });
+    if (refusal) return nowhere(refusal);
+    const saved = payload.representation;
+    const slice = active.load.sliceIndexOf(saved.image.sopInstanceUid);
+    return slice === null
+      ? nowhere('imageNotLoaded')
+      : {
+          place: { at: 'saved', kind: saved.kind, slice },
+          imageUid: saved.image.sopInstanceUid,
+          saved,
+        };
   };
 
   const host: SeriesAnnotations['host'] = {
@@ -285,6 +386,7 @@ export const createSeriesAnnotations = ({
       const disposed = !!queue?.isDisposed();
       const current = disposed ? 'unavailable' : phase;
       const entries = queue && !disposed ? queue.snapshot() : [];
+      const held = entries.filter((e) => e.status !== 'saved' || e.unknown);
       const elsewhere = runtime.registry
         .unsaved(subject)
         .filter((q) => q.scope.seriesId !== scope.seriesId || q.scope.projectId !== scope.projectId);
@@ -293,14 +395,17 @@ export const createSeriesAnnotations = ({
         code: disposed ? 'discarded' : code,
         entries,
         reports,
+        places: new Map(held.map((e) => [e.id, whereIs(e.id).place])),
+        located: marked?.id ?? null,
         undoRefused,
         inFlight: queue && !disposed ? queue.inFlightIds().length : 0,
         elsewhere: elsewhere.reduce((n, q) => n + q.entries.length, 0),
+        elsewhereSeries: elsewhere.map((q) => ({ scope: q.scope, count: q.entries.length })),
         summary: seriesSaveState({
           hydration:
             current === 'loading' || current === 'ready' ? current : 'unavailable',
           entries,
-          notShown: reports.filter((r) => ['refused', 'notShown', 'notKept'].includes(r.kind)).length,
+          notShown: reports.filter((r) => ['refused', 'notShown', 'savedNotShown', 'notKept'].includes(r.kind)).length,
         }),
       };
       return state;
@@ -319,8 +424,11 @@ export const createSeriesAnnotations = ({
       };
     },
     hasUnsaved: () => runtime.registry.unsaved(subject).length > 0,
-    retry: (id) => void queue?.retry(id),
+    retry(id) {
+      if (isCurrent()) void queue?.retry(id);
+    },
     retryAll() {
+      if (!isCurrent()) return;
       for (const unsaved of runtime.registry.unsaved(subject)) {
         const own = runtime.registry.find(subject, unsaved.scope);
         for (const entry of unsaved.entries)
@@ -328,32 +436,76 @@ export const createSeriesAnnotations = ({
       }
     },
     retryList() {
-      if (phase !== 'listFailed' || !active?.index || !active.load.isCurrent()) return;
+      if (phase !== 'listFailed' || !active?.index || !active.load.isCurrent() || !isCurrent()) return;
       enter('loading');
       void hydrate(active, active.index);
     },
-    keepMine: (id) => void queue?.keepMine(id),
+    locate(id) {
+      unmark();
+      const { imageUid, saved } = whereIs(id);
+      const current = active;
+      const container = current && document.getElementById(current.load.divId);
+      if (!current || !container || !imageUid || !current.load.showImage(imageUid)) {
+        changed();
+        return false;
+      }
+      const number = (queue?.snapshot().findIndex((e) => e.id === id) ?? -1) + 1;
+      const rect = (): MarkerRect | null => {
+        // Only on its own image, only as long as it is there, and unsaved.
+        if (active !== current || current.load.shownImageUid() !== imageUid) return null;
+        if (!queue?.drafts().some((d) => d.id === id)) return null;
+        if (!saved) return current.bridge.drawnAt(id);
+        return current.bridge.drawing(id) ? null : current.bridge.placeOf(saved);
+      };
+      if (!rect()) {
+        changed();
+        return false;
+      }
+      const end = markAnnotation({
+        container,
+        text: saved ? `Annotation ${number} (saved version)` : `Annotation ${number}`,
+        rect,
+        onEnd: () => {
+          marked = null;
+          changed();
+        },
+      });
+      marked = { id, end };
+      changed();
+      return true;
+    },
+    keepMine(id) {
+      if (isCurrent()) void queue?.keepMine(id);
+    },
     takeServer(id) {
-      if (!queue || !active?.index || phase !== 'ready' || !active.load.isCurrent()) return;
-      // F7: verified and rebuilt on this load before the local draft is given up.
+      if (!queue || !active?.index || phase !== 'ready' || !active.load.isCurrent() || !isCurrent())
+        return;
+      const { bridge, load: current } = active;
+      // F7: verified and rebuilt on this load; F21: and shown, before the
+      // local draft is given up.
       const result = queue.takeServer(
         id,
-        createServerStateCheck({ load: active.index, rebuild: active.bridge.check })
+        createServerStateCheck({ load: active.index, rebuild: bridge.check }),
+        (server) => bridge.applyServerState(id, server)
       );
-      if (!result.ok) return;
-      const why = active.bridge.applyServerState(id, result.server);
-      report(id, why ? 'notShown' : null, why ?? '');
-      active.load.refreshTool();
+      if (result.ok) report(id, null);
+      else reportMissingDraft(id, result.code);
+      current.refreshTool();
       changed();
     },
     discardLocal(id) {
-      if (!queue?.discardLocal(id)) return;
-      report(id, null);
-      if (active?.load.isCurrent()) {
-        const why = active.bridge.resetToQueueState(id);
-        if (why) report(id, 'notShown', why);
-        active.load.refreshTool();
-      }
+      if (!queue || !isCurrent()) return;
+      const current = active?.load.isCurrent() ? active : null;
+      let why: string | null = null;
+      const discarded = queue.discardLocal(id, () => {
+        why = current?.bridge.resetToQueueState(id) ?? null;
+        // F21: the local state stays when dwv failed to draw the saved one. A
+        // saved one that cannot be shown on these images does not hold it.
+        return isDrawFailure(why) ? why : null;
+      });
+      if (discarded) report(id, why ? 'savedNotShown' : null, why ?? '');
+      else if (why) reportMissingDraft(id, why);
+      current?.load.refreshTool();
       changed();
     },
   };

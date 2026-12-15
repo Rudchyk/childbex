@@ -65,12 +65,15 @@ const keyOf = (subject: string, scope: AnnotationScope) =>
 export const createQueueRegistry = ({
   transport,
   currentSubject,
+  generationOf,
   newId,
   onChange = () => undefined,
   delay,
 }: {
   transport: SaveTransport;
   currentSubject: () => string | undefined;
+  /** F20: the authorization generation `subject` owns now (see the queue). */
+  generationOf?: (subject: string) => string | undefined;
   newId?: () => string;
   onChange?: (event: QueueEvent & { subject: string; scope: AnnotationScope }) => void;
   /** The logout bound (tests); default: a timer that is cleared once everything settled. */
@@ -101,6 +104,7 @@ export const createQueueRegistry = ({
         subject,
         scope,
         currentSubject,
+        ...(generationOf ? { currentGeneration: () => generationOf(subject) } : {}),
         newId,
         onChange: (event) => onChange({ ...event, subject, scope: queue.scope }),
       });
@@ -136,7 +140,7 @@ export const createQueueRegistry = ({
     async settleForLogout(subject, { timeoutMs = 5000 } = {}) {
       const own = ofSubject(subject);
       for (const q of own) {
-        for (const e of q.snapshot()) if (e.unknown && e.status === 'error') void q.retry(e.id);
+        for (const e of q.snapshot()) if (e.unknown && e.status === 'error') void q.resume(e.id);
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
       const bound = delay

@@ -9,6 +9,8 @@ import {
   LinearProgress,
 } from '@mui/material';
 import type { UnsavedQueue } from '../annotationPersistence';
+import { tokenSubject } from '../../auth/reauth';
+import { UnsavedSeriesLinks } from './UnsavedSeriesLinks';
 import { annotationRuntime } from './runtime';
 
 type LogoutStep =
@@ -72,6 +74,11 @@ export const useGuardedLogout = (
   const unsaved = state.step === 'confirm' ? state.unsaved : [];
   const total = unsaved.reduce((n, q) => n + q.entries.length, 0);
   const uncertain = unsaved.reduce((n, q) => n + new Set([...q.unknown, ...q.inFlight]).size, 0);
+  // Only the signed-in user's own can be opened.
+  const me = tokenSubject(window.keycloak?.token);
+  const own = unsaved
+    .filter((q) => q.subject === me)
+    .map((q) => ({ scope: q.scope, count: q.entries.length }));
   return {
     requestLogout,
     dialog: (
@@ -86,6 +93,7 @@ export const useGuardedLogout = (
               {uncertain > 0 &&
                 `${uncertain} of them may or may not be saved; if saved, they appear the next time the Series is opened. `}
               Logging out discards everything that is not saved. This cannot be undone.
+              <UnsavedSeriesLinks series={own} onOpen={stay} />
             </DialogContentText>
           ) : (
             <LinearProgress aria-label="Waiting for annotations to be saved" />

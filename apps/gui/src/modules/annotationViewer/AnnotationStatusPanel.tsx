@@ -6,7 +6,9 @@ import {
   type AnnotationSaveState,
   type QueueEntrySnapshot,
 } from '../annotationPersistence';
+import { UnsavedSeriesLinks } from './UnsavedSeriesLinks';
 import type {
+  AnnotationPlace,
   AnnotationReport,
   SeriesAnnotations,
   SeriesAnnotationsState,
@@ -21,7 +23,7 @@ const ENTRY_TEXT: Readonly<Record<AnnotationSaveState, string>> = {
   imageChanged: 'Not saved: the image file has changed, reload the Series',
   conflict: 'Conflict: this annotation was changed elsewhere',
   changedElsewhere: 'Your change was saved, then changed elsewhere',
-  sessionChanged: 'Not saved: the session changed',
+  sessionChanged: 'Not confirmed as saved: the session changed',
   retry: 'Not saved',
   temporary: 'Not saved: temporary',
 };
@@ -29,6 +31,7 @@ const ENTRY_TEXT: Readonly<Record<AnnotationSaveState, string>> = {
 const REPORT_TEXT: Readonly<Record<AnnotationReport['kind'], string>> = {
   refused: 'Stored annotation not shown',
   notShown: 'Unsaved annotation kept in memory, not shown',
+  savedNotShown: 'Saved annotation not shown on these images',
   notKept: 'Unsaved annotation could not be kept',
   notAdopted: 'Changed while loading: your local version is used',
   removed: 'Deleted elsewhere: no longer shown',
@@ -46,14 +49,33 @@ const isRetryable = (entry: QueueEntrySnapshot) =>
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
+const KIND_TEXT: Readonly<Record<string, string>> = {
+  ruler: 'Ruler',
+  rectangle: 'Rectangle',
+};
+/** F23: what and where it is, on exactly its own image. */
+const placeText = (place: AnnotationPlace) => {
+  if (place.at === 'nowhere')
+    return place.code === 'deleted'
+      ? 'deleted, nothing to show'
+      : `cannot be shown on these images (${place.code})`;
+  const where = `${KIND_TEXT[place.kind ?? ''] ?? 'Annotation'}, slice ${place.slice + 1}`;
+  return place.at === 'drawn' ? where : `deleted here, so not drawn; saved version: ${where}`;
+};
+
 const EntryRow = ({
   entry,
   number,
+  place,
+  located,
   annotations,
   canResolve,
 }: {
   entry: QueueEntrySnapshot;
   number: number;
+  place: AnnotationPlace | undefined;
+  /** Marked on the image now. */
+  located: boolean;
   annotations: SeriesAnnotations;
   /** The load is restored, so the saved version can be verified and drawn. */
   canResolve: boolean;
@@ -69,7 +91,18 @@ const EntryRow = ({
     <Typography variant="body2">
       {`Annotation ${number}: ${ENTRY_TEXT[annotationSaveState(entry)]}`}
       {entry.code ? ` (${entry.code})` : ''}
+      {place ? ` · ${placeText(place)}` : ''}
     </Typography>
+    {place && place.at !== 'nowhere' && (
+      <Button
+        size="small"
+        variant={located ? 'outlined' : 'text'}
+        aria-label={`Show annotation ${number}`}
+        onClick={() => annotations.locate(entry.id)}
+      >
+        Show
+      </Button>
+    )}
     {isRetryable(entry) && (
       <Button size="small" onClick={() => annotations.retry(entry.id)}>
         Retry
@@ -121,6 +154,10 @@ export const AnnotationStatusPanel = ({
         entry.status !== 'pending' &&
         entry.status !== 'saving'
     );
+  const numberOf = (id: string | null) => {
+    const index = entries.findIndex((entry) => entry.id === id);
+    return index < 0 ? '' : `Annotation ${index + 1}: `;
+  };
   const listFailed = phase === 'listFailed';
   const severity =
     phase === 'ready' && summary.status === 'saved'
@@ -156,7 +193,7 @@ export const AnnotationStatusPanel = ({
       </Alert>
       {phase === 'temporary' && (
         <Alert severity="warning" sx={{ py: 0 }}>
-          {`Not saved: temporary. Annotations drawn now are not saved, because the loaded images could not be verified (${state.code}).`}
+          {`Not saved: temporary. Annotations drawn now are not saved, because the loaded images could not be verified (${state.code}). Nothing you draw, change or delete here is sent; saved annotations stay as they are.`}
         </Alert>
       )}
       {held.map(({ entry, number }) => (
@@ -164,6 +201,8 @@ export const AnnotationStatusPanel = ({
           key={entry.id}
           entry={entry}
           number={number}
+          place={state.places.get(entry.id)}
+          located={state.located === entry.id}
           annotations={annotations}
           canResolve={phase === 'ready'}
         />
@@ -184,6 +223,7 @@ export const AnnotationStatusPanel = ({
           }
         >
           {`Other Series in this tab: ${count(state.elsewhere, 'annotation')} not saved yet.`}
+          <UnsavedSeriesLinks series={state.elsewhereSeries} />
         </Alert>
       )}
       {reports.length > 0 && (
@@ -202,7 +242,7 @@ export const AnnotationStatusPanel = ({
             <ul data-testid="annotation-reports">
               {reports.map((r, i) => (
                 <li key={`${r.kind}-${r.id ?? i}`}>
-                  <Typography variant="caption">{`${REPORT_TEXT[r.kind]} (${r.code})`}</Typography>
+                  <Typography variant="caption">{`${numberOf(r.id)}${REPORT_TEXT[r.kind]} (${r.code})`}</Typography>
                 </li>
               ))}
             </ul>

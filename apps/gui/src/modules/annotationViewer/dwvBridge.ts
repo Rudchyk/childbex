@@ -15,11 +15,16 @@
  * - After "Use saved version", commands of that annotation from before the
  *   resolution describe a state the user gave up: `canUndo` / `canRedo`
  *   refuse them before dwv runs them.
+ * - F21: a drawing is replaced as a whole. When dwv fails on the way, the
+ *   previous one is put back and the caller is told.
+ * - F22: on a load that cannot be persisted no command reaches the queue as
+ *   something to send, deletions included.
  */
 import type { Annotation, App } from 'dwv';
 import { measurementKind } from '../../components/lib/DicomViewer/DicomViewer.measurementPolicy';
 import {
   encodeForSave,
+  newUuid,
   recordRefusal,
   trackingUidFor,
   unsavedBindingRefusal,
@@ -32,6 +37,7 @@ import {
   type SaveQueue,
   type UnsavedLocal,
 } from '../annotationPersistence';
+import type { MarkerRect } from './annotationMarker';
 import { buildAnnotation, type DwvApi } from './dwvCodec';
 
 const COMMAND = /^(?:AddAnnotation|RemoveAnnotation|UpdateAnnotation)-(.+)$/;
@@ -42,6 +48,13 @@ type Boundary = {
   target?: { getCurrentCommand?: () => { getName?: () => string } | undefined };
 };
 
+const KINDS = { length: 'ruler', area: 'rectangle' } as const;
+
+/** dwv failed while drawing: the annotation as such could be shown on this load. */
+const DRAW_FAILED = 'drawFailed';
+const NO_LAYER = 'dwvNoLayer';
+export const isDrawFailure = (code: string | null) => code === DRAW_FAILED || code === NO_LAYER;
+
 export interface DwvBridge {
   /** Draws accepted records; each on its own, no undo entry. */
   build(accepted: readonly AcceptedRecord[]): BuildResult;
@@ -49,11 +62,17 @@ export interface DwvBridge {
   showUnsaved(unsaved: UnsavedLocal): string | null;
   /** Shows what the queue holds for `id` now, and nothing else of it; null or why nothing is shown. */
   showQueueState(id: string): string | null;
-  /** The same after the user gave up a local state: also sets the undo barrier. */
+  /**
+   * The same after the user gave up a local state: also sets the undo
+   * barrier. A draw failure (`isDrawFailure`) changes nothing on the screen.
+   */
   resetToQueueState(id: string): string | null;
   /** F7: whether dwv rebuilds this state exactly on this load (nothing is drawn); null or a code. */
   check(id: string, representation: AnnotationRepresentation): string | null;
-  /** "Use saved version": the server's state, without an undo entry; sets the undo barrier. */
+  /**
+   * "Use saved version": the server's state, without an undo entry; sets the
+   * undo barrier. With a code, nothing changed (F21).
+   */
   applyServerState(id: string, view: AnnotationView): string | null;
   /** From now on nothing drawn on this load can be stored (OD-14). */
   setTemporary(code: string): void;
@@ -61,6 +80,12 @@ export interface DwvBridge {
   canRedo(): boolean;
   /** Ids with a drawing in this load. */
   shownIds(): string[];
+  /** F23: what is drawn of `id` in this load, and on which image. */
+  drawing(id: string): { sopInstanceUid: string; kind: AnnotationRepresentation['kind'] | null } | null;
+  /** F23: where the drawing of `id` is, while it is visible on the slice on screen. */
+  drawnAt(id: string): MarkerRect | null;
+  /** F23: where this geometry lies on the slice on screen (nothing is drawn). */
+  placeOf(representation: AnnotationRepresentation): MarkerRect | null;
   dispose(): void;
 }
 
@@ -71,9 +96,11 @@ export const createDwvBridge = ({
   divId,
   queue,
   isCurrent,
+  isOwned = () => true,
+  onDisowned = () => undefined,
   index,
   temporary = null,
-  newId = () => globalThis.crypto.randomUUID(),
+  newId = newUuid,
 }: {
   dwv: DwvApi;
   app: App;
@@ -83,6 +110,10 @@ export const createDwvBridge = ({
   queue: SaveQueue;
   /** False once the load was replaced or its viewer removed. */
   isCurrent: () => boolean;
+  /** F20: whether the workspace still owns its route and session (#100). */
+  isOwned?: () => boolean;
+  /** A change was completed that this workspace may not store any more. */
+  onDisowned?: () => void;
   /** The verified load (null: not verified). */
   index: LoadIndex | null;
   /** Why nothing drawn on this load can be stored (null: it can). */
@@ -135,10 +166,32 @@ export const createDwvBridge = ({
     for (const layer of drawLayers())
       layer.setCurrentPosition(vc.getCurrentPosition(), vc.getCurrentIndex());
   };
-  const remove = (id: string) => {
+  /** After a failed change of `uid`: the drawing that was there, and no other. */
+  const putBack = (uid: string, before: ReturnType<typeof find>) => {
+    try {
+      const now = find(uid);
+      if (now && now.annotation !== before?.annotation) now.controller.removeAnnotation(uid);
+    } catch {
+      // Reported by the caller.
+    }
+    try {
+      if (before && !find(uid)) before.controller.addAnnotation(before.annotation);
+    } catch {
+      // The same: `shownIds` tells what is drawn.
+    }
+  };
+  /** Removes the drawing of `id`; null or why it is still there. */
+  const remove = (id: string): string | null => {
     const uid = uidById.get(id);
-    if (uid === undefined) return;
-    find(uid)?.controller.removeAnnotation(uid);
+    const before = uid === undefined ? undefined : find(uid);
+    if (uid === undefined || !before) return null;
+    try {
+      before.controller.removeAnnotation(uid);
+      return null;
+    } catch {
+      putBack(uid, before);
+      return DRAW_FAILED;
+    }
   };
   /** A live annotation for this load, not drawn yet; or why dwv cannot show it. */
   const prepare = (representation: AnnotationRepresentation, uid: string): Annotation | string => {
@@ -153,34 +206,45 @@ export const createDwvBridge = ({
     }
   };
   const uidFor = (id: string) => uidById.get(id) ?? trackingUidFor(id);
-  /** Replaces whatever is drawn of `id`; null or why nothing is drawn. */
+  /** Replaces whatever is drawn of `id`; null, or why that stays as it was. */
   const show = (id: string, representation: AnnotationRepresentation): string | null => {
     const uid = uidFor(id);
     const annotation = prepare(representation, uid);
     if (typeof annotation === 'string') return annotation;
-    remove(id);
+    const before = find(uid);
     try {
       // The measurement is computed here from the loaded image, never stored.
       annotation.updateQuantification();
       const layer = ensureDrawLayer();
-      if (!layer) return 'dwvNoLayer';
-      bind(uid, id);
+      if (!layer) return NO_LAYER;
+      before?.controller.removeAnnotation(uid);
       layer.getDrawController().addAnnotation(annotation);
+      if (!find(uid)) throw new Error('not drawn');
+      bind(uid, id);
       return null;
     } catch {
-      remove(id);
-      return 'dwvMismatch';
+      putBack(uid, before);
+      return DRAW_FAILED;
     }
   };
 
   const capture = (uid: string) => {
     // A replaced load never changes the queue.
     if (disposed || !isCurrent()) return;
+    // F20: nor does a workspace whose session was replaced.
+    if (!isOwned()) {
+      onDisowned();
+      return;
+    }
     const found = find(uid);
     if (!found) {
       const id = idByUid.get(uid);
+      if (!id) return;
+      // F22: not from a load that cannot be persisted.
+      if (temporaryCode !== null || !index)
+        queue.markDeletedUnsaved(id, temporaryCode ?? 'loadNotVerified');
       // A deletion needs no image: it names the annotation only.
-      if (id) void queue.submit(id, { deleted: true });
+      else void queue.submit(id, { deleted: true });
       return;
     }
     let id = idByUid.get(uid);
@@ -239,7 +303,7 @@ export const createDwvBridge = ({
       const id = idByUid.get(uid);
       if (bypassed && id) {
         // dwv's undo was called around the gate: never stored.
-        if (!disposed && isCurrent()) queue.markUnpersistable(id, 'undoAcrossResolution');
+        if (!disposed && isCurrent() && isOwned()) queue.markUnpersistable(id, 'undoAcrossResolution');
         return;
       }
       capture(uid);
@@ -247,15 +311,16 @@ export const createDwvBridge = ({
   };
   for (const type of BOUNDARIES) app.addEventListener(type, onBoundary);
 
-  const showQueueState = (id: string): string | null => {
+  const showQueueState = (id: string, keepOnDrawFailure = false): string | null => {
     const draft = queue.drafts().find((d) => d.id === id);
     const acknowledged = queue.acknowledged(id);
     let representation: AnnotationRepresentation | null = null;
     let code: string | null = null;
     if (draft?.unpersistable) {
-      const { local, binding, code: reason } = draft.unpersistable;
+      const { local, binding, code: reason, deleted } = draft.unpersistable;
       representation = local;
-      if (!local) code = reason;
+      if (deleted) code = null;
+      else if (!local) code = reason;
       else if (!index) code = 'loadNotVerified';
       else code = unsavedBindingRefusal({ id, code: reason, representation: local, binding }, index);
     } else {
@@ -270,7 +335,8 @@ export const createDwvBridge = ({
     }
     if (representation && !code) code = show(id, representation);
     // Nothing to show, or it cannot be shown: nothing older stays on screen.
-    if (!representation || code) remove(id);
+    if ((!representation || code) && !(keepOnDrawFailure && isDrawFailure(code)))
+      code = remove(id) ?? code;
     restorePosition();
     return code;
   };
@@ -292,10 +358,10 @@ export const createDwvBridge = ({
       restorePosition();
       return code;
     },
-    showQueueState,
+    showQueueState: (id) => showQueueState(id),
     resetToQueueState(id) {
-      const code = showQueueState(id);
-      setBarrier(id);
+      const code = showQueueState(id, true);
+      if (!isDrawFailure(code)) setBarrier(id);
       return code;
     },
     check(id, representation) {
@@ -303,11 +369,9 @@ export const createDwvBridge = ({
       return typeof annotation === 'string' ? annotation : null;
     },
     applyServerState(id, view) {
-      let code: string | null = null;
-      if (view.deleted || !view.representation) remove(id);
-      else code = show(id, view.representation);
-      if (code) remove(id);
-      setBarrier(id);
+      const code =
+        view.deleted || !view.representation ? remove(id) : show(id, view.representation);
+      if (!code) setBarrier(id);
       restorePosition();
       return code;
     },
@@ -316,6 +380,34 @@ export const createDwvBridge = ({
     },
     canUndo: () => !crossesBarrier(app.getCurrentStackIndex() - 1),
     canRedo: () => !crossesBarrier(app.getCurrentStackIndex()),
+    drawing(id) {
+      const uid = uidById.get(id);
+      const annotation = uid === undefined ? undefined : find(uid)?.annotation;
+      const sopInstanceUid = annotation?.referencedSopInstanceUID;
+      if (!annotation || !sopInstanceUid) return null;
+      const kind = measurementKind(annotation.mathShape);
+      return { sopInstanceUid, kind: kind ? KINDS[kind] : null };
+    },
+    drawnAt(id) {
+      const uid = uidById.get(id);
+      if (uid === undefined) return null;
+      for (const layer of drawLayers()) {
+        const node = layer.getKonvaStage().findOne(`#${uid}`);
+        if (node?.isVisible()) return node.getClientRect();
+      }
+      return null;
+    },
+    placeOf({ geometry }) {
+      const transform = ensureDrawLayer()?.getKonvaLayer().getAbsoluteTransform();
+      if (!transform) return null;
+      const [a, b] = geometry.points.map(([x, y]) => transform.point({ x, y }));
+      return {
+        x: Math.min(a.x, b.x),
+        y: Math.min(a.y, b.y),
+        width: Math.abs(a.x - b.x),
+        height: Math.abs(a.y - b.y),
+      };
+    },
     shownIds: () => [...uidById].filter(([, uid]) => !!find(uid)).map(([id]) => id),
     dispose() {
       disposed = true;

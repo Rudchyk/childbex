@@ -10,6 +10,10 @@
  *   asynchronous refresh replaced the session.
  * - On 401: one shared token refresh and a single resend of the SAME attempt
  *   (same key and body bytes), only while the token is still the subject's.
+ * - F20: a request is also bound to one authorization generation (#100): the
+ *   registered token, adapter and capabilities are checked before every
+ *   actual fetch and before 401 recovery. Under a replaced session it ends
+ *   there, also when the same user signed in again.
  * - F16: a request whose queue was discarded is never started: liveness is
  *   checked before every actual fetch, including after asynchronous token
  *   steps. A request already dispatched is not recalled and may still commit.
@@ -66,12 +70,18 @@ export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 export const createAnnotationTransport = ({
   baseUrl = apiRoute,
   getAuth,
+  generationOf = () => '',
   refresher,
   fetch: fetchFn = (url, init) => globalThis.fetch(url, init),
   timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
 }: {
   baseUrl?: string;
   getAuth: () => TokenSource | undefined;
+  /**
+   * F20: the authorization generation the session validly owns for a subject
+   * now (undefined: none). Default: the token's subject alone decides.
+   */
+  generationOf?: (subject: string) => string | undefined;
   refresher: TokenRefresher;
   fetch?: FetchLike;
   timeoutMs?: number;
@@ -104,10 +114,18 @@ export const createAnnotationTransport = ({
     }
   };
 
-  /** The token to send for `subject`, read now; undefined when the session is not theirs. */
-  const tokenFor = (subject: string) => {
+  /**
+   * The token to send for `subject` in `generation`, read now; undefined when
+   * the session is not theirs, or is not that session any more.
+   */
+  const tokenFor = (subject: string, generation: string | undefined) => {
     const token = getAuth()?.token;
-    return token && tokenSubject(token) === subject ? token : undefined;
+    return token &&
+      tokenSubject(token) === subject &&
+      generation !== undefined &&
+      generationOf(subject) === generation
+      ? token
+      : undefined;
   };
 
   /**
@@ -123,13 +141,15 @@ export const createAnnotationTransport = ({
     subject: string,
     url: string,
     init: { method: string; headers: Record<string, string>; body?: string },
-    isLive: () => boolean
+    isLive: () => boolean,
+    generation: string | undefined = generationOf(subject)
   ): Promise<HttpResult | 'notSent' | 'discarded'> => {
     if (!isLive()) return 'discarded';
+    if (!tokenFor(subject, generation)) return 'notSent';
     await ensureFreshToken(getAuth());
     // Read after the await, put in the header in the same synchronous step.
     if (!isLive()) return 'discarded';
-    const token = tokenFor(subject);
+    const token = tokenFor(subject, generation);
     if (!token) return 'notSent';
     const first = await request(url, {
       ...init,
@@ -138,17 +158,23 @@ export const createAnnotationTransport = ({
     if (first.kind !== 'response' || first.status !== 401) return first;
     // Discarded meanwhile: no recovery and no resend; the first answer (401) stands.
     if (!isLive()) return first;
-    if (!(await refresher.recover(token))) return first;
+    // Another session meanwhile: its token must not recover this request.
+    if (!tokenFor(subject, generation)) return first;
+    if (!(await refresher.recover(token, generation))) return first;
     if (!isLive()) return first;
-    const again = tokenFor(subject);
-    // The session now belongs to someone else: the first answer (401) stands.
+    const again = tokenFor(subject, generation);
+    // The session was replaced: the first answer (401) stands.
     if (!again) return first;
     return request(url, { ...init, headers: { ...init.headers, authorization: `Bearer ${again}` } });
   };
   const always = () => true;
 
   return {
-    async send(attempt: Attempt, isLive: () => boolean = always): Promise<SendResult> {
+    async send(
+      attempt: Attempt,
+      isLive: () => boolean = always,
+      generation?: string
+    ): Promise<SendResult> {
       const headers: Record<string, string> = {
         accept: 'application/json',
         'idempotency-key': attempt.mutationId,
@@ -166,7 +192,7 @@ export const createAnnotationTransport = ({
         method: attempt.op === 'put' ? 'PUT' : 'DELETE',
         headers,
         ...(attempt.op === 'put' && attempt.body !== null ? { body: attempt.body } : {}),
-      }, isLive);
+      }, isLive, generation);
       if (result === 'notSent') return { kind: 'notSent', code: 'SESSION_CHANGED' };
       if (result === 'discarded') return { kind: 'notSent', code: 'QUEUE_DISCARDED' };
       return classifyWriteResult(attempt, result);

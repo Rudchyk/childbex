@@ -807,6 +807,26 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     return shown && source ? { ...shown, source } : null;
   }, [getDisplayedImage]);
 
+  /** The SOP Instance UIDs of a stack's slices, read from dwv once per load event. */
+  const readSliceUids = useCallback((app: App, dataId: string): (string | undefined)[] => {
+    const cached = sliceUidsRef.current;
+    if (cached && cached.dataId === dataId) return cached.uids;
+    const uids: (string | undefined)[] = [];
+    const image = app.getData(dataId)?.image;
+    const vc = app.getViewLayersByDataId(dataId)?.[0]?.getViewController();
+    if (image && vc) {
+      const vals = vc.getCurrentIndex().getValues();
+      const count = image.getGeometry().getSize().get(2);
+      for (let i = 0; i < count; i++) {
+        const idxVals = [...vals];
+        idxVals[2] = i;
+        uids.push(image.getImageUid(new Index(idxVals)));
+      }
+      sliceUidsRef.current = { dataId, uids };
+    }
+    return uids;
+  }, []);
+
   /**
    * The current load's volume calibration, verified now from dwv (its
    * slices, spacing and unit), the load account and each item's own header
@@ -821,22 +841,8 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       return { status: 'unavailable', code: 'noImages' };
     }
     try {
-      const image = app.getData(dataId)?.image;
       const vc = app.getViewLayersByDataId(dataId)?.[0]?.getViewController();
-      let sliceUids: (string | undefined)[] = [];
-      const cached = sliceUidsRef.current;
-      if (cached && cached.dataId === dataId) {
-        sliceUids = cached.uids;
-      } else if (image && vc) {
-        const vals = vc.getCurrentIndex().getValues();
-        const count = image.getGeometry().getSize().get(2);
-        for (let i = 0; i < count; i++) {
-          const idxVals = [...vals];
-          idxVals[2] = i;
-          sliceUids.push(image.getImageUid(new Index(idxVals)));
-        }
-        sliceUidsRef.current = { dataId, uids: sliceUids };
-      }
+      const sliceUids = readSliceUids(app, dataId);
       return verifyVolume({
         load: tracker.summary(),
         instances: instanceHeadersRef.current,
@@ -847,7 +853,7 @@ export const DicomViewer: FC<DicomViewerProps> = ({
     } catch {
       return { status: 'unavailable', code: 'notVerified' };
     }
-  }, []);
+  }, [readSliceUids]);
   /** `computeVolume`, again only after a load event made it stale. */
   const getVolume = useCallback((): VolumeCalibration => {
     if (volumeStaleRef.current || !volumeRef.current) {
@@ -1242,6 +1248,17 @@ export const DicomViewer: FC<DicomViewerProps> = ({
         return;
       }
       hostedDataIdRef.current = dataId;
+      const isCurrent = () =>
+        isMountedRef.current &&
+        activeDataIdRef.current === dataId &&
+        hostedDataIdRef.current === dataId;
+      const sliceIndexOf = (imageUid: string) => {
+        if (!isCurrent()) return null;
+        const uids = readSliceUids(app, dataId);
+        const index = uids.indexOf(imageUid);
+        return index >= 0 && uids.lastIndexOf(imageUid) === index ? index : null;
+      };
+      const shownImageUid = () => (isCurrent() ? getDisplayedImage()?.imageUid : undefined);
       host.onLoad({
         app,
         dwv,
@@ -1249,10 +1266,16 @@ export const DicomViewer: FC<DicomViewerProps> = ({
         divId: viewConfig0.divId,
         files: [...loadedFilesRef.current],
         getVolume,
-        isCurrent: () =>
-          isMountedRef.current &&
-          activeDataIdRef.current === dataId &&
-          hostedDataIdRef.current === dataId,
+        isCurrent,
+        sliceIndexOf,
+        shownImageUid,
+        showImage: (imageUid) => {
+          const index = sliceIndexOf(imageUid);
+          if (index === null) return false;
+          jumpTo(index);
+          // What dwv shows now, never what was asked for.
+          return shownImageUid() === imageUid;
+        },
         refreshTool: () => {
           if (VIEWER_TOOLS.includes(selectedToolRef.current as ViewerTool))
             onChangeTool(selectedToolRef.current);
@@ -1616,9 +1639,8 @@ export const DicomViewer: FC<DicomViewerProps> = ({
       forgetLoad();
       releaseDwvData(app);
     };
-    // closeMeasurement and getVolume are stable: the dwv App is still
-    // created once.
-  }, [closeMeasurement, getVolume]);
+    // All of them are stable: the dwv App is still created once.
+  }, [closeMeasurement, getVolume, getDisplayedImage, jumpTo, readSliceUids]);
 
   // dwv's dialog hook is module-global: requests for this viewer's own
   // drawings come here (`DicomViewer.roiDialog`), as long as it is mounted.
