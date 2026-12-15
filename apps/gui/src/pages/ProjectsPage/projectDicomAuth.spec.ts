@@ -81,6 +81,27 @@ describe('project DICOM authorization', () => {
     expect(guard.isCurrent()).toBe(true);
   });
 
+  it('keeps session ownership while a POP changes the pathname, but refuses DICOM headers', async () => {
+    const originalPath = window.location.pathname;
+    try {
+      window.history.replaceState(null, '', '/synthetic-review');
+      const adapter = { token: token(), clientId: 'dashboard' };
+      const generation = start(adapter);
+      const guard = projectDicomAuthorization(
+        context(generation),
+        window.location.pathname
+      );
+      expect(guard.isAuthorizedSession()).toBe(true);
+      expect(guard.isCurrent()).toBe(true);
+      window.history.replaceState(null, '', '/synthetic-previous-page');
+      expect(guard.isAuthorizedSession()).toBe(true);
+      expect(guard.isCurrent()).toBe(false);
+      expect(await guard.getHeaders()).toEqual({});
+    } finally {
+      window.history.replaceState(null, '', originalPath);
+    }
+  });
+
   it('rejects a deferred refresh after logout and same-account login', async () => {
     const adapter = { token: token(), clientId: 'dashboard' };
     const generation = start(adapter);
@@ -102,6 +123,7 @@ describe('project DICOM authorization', () => {
     expect(next).not.toBe(generation);
     resolveRefresh?.();
     expect(await pending).toEqual({});
+    expect(guard.isAuthorizedSession()).toBe(false);
     expect(guard.isCurrent()).toBe(false);
   });
 
@@ -122,6 +144,7 @@ describe('project DICOM authorization', () => {
       adapter.token,
       adapter
     );
+    expect(guard.isAuthorizedSession()).toBe(false);
     expect(guard.isCurrent()).toBe(false);
     expect(await guard.getHeaders()).toEqual({});
     expect(ensureFreshToken).not.toHaveBeenCalled();

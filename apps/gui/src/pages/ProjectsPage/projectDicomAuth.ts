@@ -13,11 +13,10 @@ export const projectDicomAuthorization = (
   context: ProjectSeriesContext,
   pathname: string
 ) => {
-  const isCurrent = () => {
+  const isAuthorizedSession = () => {
     const auth = window.keycloak;
     const active = currentProjectSession();
     return (
-      window.location.pathname === pathname &&
       !!auth?.token &&
       active?.generation === context.sessionKey &&
       active.adapter === auth &&
@@ -27,6 +26,10 @@ export const projectDicomAuthorization = (
         projectCapabilitySignature(tokenClaims(auth.token), auth.clientId)
     );
   };
+  // POP changes the browser URL before React Router asks whether to block it.
+  // Only DICOM requests require the original pathname; draft ownership does not.
+  const isCurrent = () =>
+    window.location.pathname === pathname && isAuthorizedSession();
   const getHeaders = async (): Promise<Record<string, string>> => {
     if (!isCurrent()) return {};
     await ensureFreshToken(window.keycloak, DICOM_TOKEN_MIN_VALIDITY_SECONDS);
@@ -34,5 +37,5 @@ export const projectDicomAuthorization = (
       ? { authorization: `Bearer ${window.keycloak?.token}` }
       : {};
   };
-  return { isCurrent, getHeaders };
+  return { isAuthorizedSession, isCurrent, getHeaders };
 };

@@ -173,6 +173,14 @@ back by a draft. If a same-route image-set change replaces the workspace, an
 unsaved draft is discarded with a visible warning rather than applied to the
 new clinical context.
 
+For browser Back and Forward, the address bar can change before React Router
+calls its navigation blocker. Draft protection therefore checks the active
+workspace, authorization generation, subject and trusted clinical capability
+without comparing the browser pathname. DICOM loads and clinical writes still
+require the original route pathname. A blocked POP restores the review URL;
+Keep editing retains the draft, while Discard and leave follows the requested
+history entry.
+
 A synthetic Windows Chrome 159 smoke check on 2026-12-15 loaded two invented
 DICOM instances in the real DWV Viewer. After settling, the review subtree had
 7 React commits at both the 5-second and 10-second observations, no console

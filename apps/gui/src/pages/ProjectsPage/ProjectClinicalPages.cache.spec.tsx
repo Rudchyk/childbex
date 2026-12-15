@@ -90,6 +90,7 @@ jest.mock('../../components/lib/DicomViewer/DicomViewer', () => ({
 }));
 jest.mock('./projectDicomAuth', () => ({
   projectDicomAuthorization: () => ({
+    isAuthorizedSession: () => true,
     isCurrent: () => true,
     getHeaders: async () => ({ authorization: 'synthetic' }),
   }),

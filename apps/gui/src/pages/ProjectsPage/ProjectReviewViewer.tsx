@@ -371,17 +371,21 @@ const ScopedProjectReview = ({
       context.seriesId,
     ]
   );
-  const isCurrent = useCallback(() => {
+  const ownsDraftWorkspace = useCallback(() => {
     const token = window.keycloak?.token;
     return (
       mounted.current &&
       isCurrentProjectClinicalWorkspace(workspaceScope) &&
       currentProjectSession()?.generation === context.sessionKey &&
-      auth.isCurrent() &&
+      auth.isAuthorizedSession() &&
       projectCapabilities(tokenClaims(token), window.keycloak?.clientId)
         .clinicalReview
     );
   }, [auth, context.sessionKey, workspaceScope]);
+  const isCurrent = useCallback(
+    () => ownsDraftWorkspace() && auth.isCurrent(),
+    [auth, ownsDraftWorkspace]
+  );
   const urls = useMemo(() => {
     try {
       return projectDicomUrls(detail, apiBaseUrl, window.location.origin);
@@ -434,20 +438,20 @@ const ScopedProjectReview = ({
     return !image || dirty(draft, image);
   });
   useEffect(() => onDraftChange?.(unresolved), [onDraftChange, unresolved]);
-  const blocker = useBlocker(() => unresolved && isCurrent());
+  const blocker = useBlocker(() => unresolved && ownsDraftWorkspace());
   useEffect(() => {
-    if (blocker.state === 'blocked' && !isCurrent()) blocker.proceed();
-  }, [blocker, isCurrent]);
+    if (blocker.state === 'blocked' && !ownsDraftWorkspace()) blocker.proceed();
+  }, [blocker, ownsDraftWorkspace]);
   useEffect(() => {
     if (!unresolved) return;
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (!isCurrent()) return;
+      if (!ownsDraftWorkspace()) return;
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', beforeUnload);
     return () => window.removeEventListener('beforeunload', beforeUnload);
-  }, [isCurrent, unresolved]);
+  }, [ownsDraftWorkspace, unresolved]);
   const loadedExactly = exactProjectLoad(loadResult, sources);
   const reviewable =
     !!urls &&
