@@ -78,6 +78,12 @@ const KNOWN: { pattern: RegExp; category: LoadErrorCategory; detail: string }[] 
   { pattern: /^Cannot find data to update\b/, category: 'stale', detail: '' },
   { pattern: /^No loader found for\b/, category: 'invalid', detail: 'No viewer loader for this input.' },
   { pattern: /^Input (file|url|data) of different type\b/, category: 'invalid', detail: 'Another type than the other inputs.' },
+  {
+    // The viewer's own (`hashedDownload`).
+    pattern: /^Download stalled$/,
+    category: 'request',
+    detail: 'The server stopped sending data. Reload this Series to try again.',
+  },
   { pattern: /^Not a valid DICOM file\b/, category: 'invalid', detail: 'Not a valid DICOM file.' },
   { pattern: /^No pixel data in DICOM file$/, category: 'invalid', detail: 'No pixel data.' },
   { pattern: /^No image rows or columns in DICOM file$/, category: 'invalid', detail: 'No image rows or columns.' },

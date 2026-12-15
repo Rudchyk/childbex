@@ -8,6 +8,11 @@
  * decodes is what was hashed. At most `batchSize` requests run at a time
  * (issue #83) with the headers resolved once for the whole load, as dwv's own
  * loader does.
+ *
+ * A stalled file must not hold the whole load (F25; dwv's own loader has no
+ * timeout): a response that stops arriving fails as that one input. A request
+ * without any response may only be waiting for a connection, so it fails once
+ * nothing at all arrived for that long, with everything not downloaded yet.
  */
 import { sha256Hex } from '../../../modules/annotationPersistence';
 
@@ -38,30 +43,55 @@ export interface HashedDownload {
   abort(): void;
 }
 
+/** Without any data for this long, a request is given up. */
+export const DOWNLOAD_STALL_MS = 30_000;
+const STALLED = 'Download stalled';
+
 export const downloadHashed = ({
   urls,
   headers,
   batchSize = urls.length,
   onProgress = () => undefined,
+  stallMs = DOWNLOAD_STALL_MS,
 }: {
   urls: readonly string[];
   headers: Readonly<Record<string, string>>;
   batchSize?: number;
   /** Files finished so far (downloaded or failed). */
   onProgress?: (finished: number) => void;
+  stallMs?: number;
 }): HashedDownload => {
   let aborted = false;
   let finished = 0;
   let next = 0;
-  const running = new Set<XMLHttpRequest>();
+  let gaveUp = false;
+  const running = new Map<XMLHttpRequest, { stalled: () => void }>();
+  let silence: ReturnType<typeof setTimeout> | undefined;
+  /** Something arrived: every request that still waits may go on waiting. */
+  const onActivity = () => {
+    clearTimeout(silence);
+    // Nothing is requested while files are hashed or after the last one.
+    if (aborted || gaveUp || !running.size) return;
+    silence = setTimeout(() => {
+      gaveUp = true;
+      for (const { stalled } of [...running.values()]) stalled();
+    }, stallMs);
+  };
   const results: DownloadResult[] = [];
 
   const request = (url: string) =>
     new Promise<ArrayBuffer | FailedInput>((resolve) => {
       const xhr = new XMLHttpRequest();
+      let silent: ReturnType<typeof setTimeout> | undefined;
       const settle = (result: ArrayBuffer | FailedInput) => {
-        running.delete(xhr);
+        clearTimeout(silent);
+        if (!running.delete(xhr)) return;
+        onActivity();
         resolve(result);
+      };
+      const stalled = () => {
+        settle({ source: url, type: 'error', error: STALLED });
+        xhr.abort();
       };
       xhr.open('GET', url, true);
       xhr.responseType = 'arraybuffer';
@@ -74,8 +104,15 @@ export const downloadHashed = ({
         );
       xhr.onerror = () => settle({ source: url, type: 'error' });
       xhr.ontimeout = () => settle({ source: url, type: 'error' });
+      xhr.onprogress = () => {
+        if (!running.has(xhr)) return;
+        onActivity();
+        clearTimeout(silent);
+        silent = setTimeout(stalled, stallMs);
+      };
       xhr.onabort = () => settle({ source: url, type: 'abort' });
-      running.add(xhr);
+      running.set(xhr, { stalled });
+      if (running.size === 1) onActivity();
       xhr.send(null);
     });
 
@@ -83,7 +120,9 @@ export const downloadHashed = ({
     while (!aborted && next < urls.length) {
       const index = next++;
       const url = urls[index];
-      const response = await request(url);
+      const response: ArrayBuffer | FailedInput = gaveUp
+        ? { source: url, type: 'error', error: STALLED }
+        : await request(url);
       if (aborted) return;
       if ('type' in response) {
         results[index] = response;
@@ -107,7 +146,8 @@ export const downloadHashed = ({
     abort() {
       if (aborted) return;
       aborted = true;
-      for (const xhr of [...running]) xhr.abort();
+      clearTimeout(silence);
+      for (const xhr of [...running.keys()]) xhr.abort();
       for (const result of results)
         if (result && isDownloaded(result)) URL.revokeObjectURL(result.objectUrl);
     },
