@@ -45,6 +45,7 @@ import {
   type DicomLoadResult,
   type DicomViewerSidebarRenderProps,
 } from '../../components/lib/DicomViewer/DicomViewer';
+import { SessionOnlyAnnotationsNotice } from '../../components/lib/DicomViewer/SessionOnlyAnnotationsNotice';
 import {
   currentProjectSession,
   isCurrentProjectClinicalWorkspace,
@@ -444,11 +445,7 @@ const ScopedProjectReview = ({
   useEffect(() => onDraftChange?.(unresolved), [onDraftChange, unresolved]);
   // Issue #81: the annotations of exactly this user, project and Series. They
   // never feed the review state above (votes, completion).
-  const {
-    annotations,
-    state: annotationState,
-    host: annotationHost,
-  } = useSeriesAnnotations({
+  const stored = useSeriesAnnotations({
     subject: context.subject,
     scope: {
       projectId: context.projectId,
@@ -460,14 +457,14 @@ const ScopedProjectReview = ({
     isCurrent: ownsDraftWorkspace,
   });
   const annotationsUnsaved =
-    annotationState.summary.unsaved + annotationState.elsewhere > 0;
-  const annotationsUncertain = annotationState.entries.filter(
-    (entry) => entry.unknown
-  ).length;
+    !!stored && stored.state.summary.unsaved + stored.state.elsewhere > 0;
+  const annotationsUncertain =
+    stored?.state.entries.filter((entry) => entry.unknown).length ?? 0;
   // One blocker for both. Leaving loses review drafts; annotations stay in
   // this tab's memory, which has its own `beforeunload` guard.
   const blocker = useBlocker(
-    () => (unresolved || annotations.hasUnsaved()) && ownsDraftWorkspace()
+    () =>
+      (unresolved || !!stored?.annotations.hasUnsaved()) && ownsDraftWorkspace()
   );
   useEffect(() => {
     if (blocker.state === 'blocked' && !ownsDraftWorkspace()) blocker.proceed();
@@ -868,17 +865,21 @@ const ScopedProjectReview = ({
         </DialogActions>
       </Dialog>
       {message && <Alert severity="warning">{message}</Alert>}
-      <AnnotationStatusPanel
-        annotations={annotations}
-        state={annotationState}
-      />
+      {stored ? (
+        <AnnotationStatusPanel
+          annotations={stored.annotations}
+          state={stored.state}
+        />
+      ) : (
+        <SessionOnlyAnnotationsNotice />
+      )}
       <Box data-testid="project-review-workspace">
         <DicomViewer
           list={sources}
           getRequestHeaders={auth.getHeaders}
           canLoadUrls={auth.isCurrent}
           urlBatchSize={8}
-          annotationHost={annotationHost}
+          annotationHost={stored?.host}
           onLoadResult={onLoadResult}
           onCurrentItemChange={onCurrentItemChange}
           sidebarPlacement={stacked ? 'below' : 'beside'}

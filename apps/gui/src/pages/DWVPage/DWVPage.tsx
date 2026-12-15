@@ -1,7 +1,7 @@
-import { Alert } from '@mui/material';
 import { DefaultLayout } from '../../layouts';
 import { PageTmpl } from '../../templates';
 import { DicomViewer } from '../../components';
+import { SessionOnlyAnnotationsNotice } from '../../components/lib/DicomViewer/SessionOnlyAnnotationsNotice';
 
 export const Component = () => {
   return (
@@ -9,9 +9,7 @@ export const Component = () => {
     // whole window.
     <DefaultLayout slotProps={{ ContainerProps: { maxWidth: false } }}>
       <PageTmpl>
-        <Alert severity="info" sx={{ mb: 1 }}>
-          Annotations in this viewer are temporary and are not saved.
-        </Alert>
+        <SessionOnlyAnnotationsNotice />
         <DicomViewer isClean={true} />
       </PageTmpl>
     </DefaultLayout>
