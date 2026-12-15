@@ -1,4 +1,4 @@
-# Issue #81: test matrix (Phase 81.1, 81.1.1, 81.1.2, 81.2b, 81.2c and 81.2d)
+# Issue #81: test matrix (Phase 81.1, 81.1.1, 81.1.2, 81.2b, 81.2c, 81.2d, 81.3a.1 and 81.3b)
 
 ## Legend and sources
 
@@ -23,13 +23,13 @@
 | AC2 | Restored after full reload, Series reopen, re-login, another device | A6–A12 (new page, new dwv App, state via JSON); E4 (another user gets nothing) | PASS (simulated) | Real re-login, another workstation, Keycloak: owner manual acceptance (81.4), **NOT RUN** |
 | AC3 | Exact geometry and image binding regardless of DPR, zoom, load order or partial load; no duplicates, no undo entries, no autosave echo | A7, A8, A11, A12, B1–B3, C0–C4, E1–E3, H1–H4 at DPR 1 and 2 | PASS | — |
 | AC4 | Restored values follow #80; ambiguous cases show no unverified values | A9, A10 (production `readMeasurement` and `canvasLabelText`), C4, D12 | PASS | #80 physician wording: **clinical gate, open** |
-| AC5 | Loading, saving, saved, error and conflict are distinguishable; unsaved is never shown as saved | Q1–Q4; `syncQueue.test` (states, `hasUnsaved`) | PASS (state model) | UI rendering (81.3), **NOT RUN** |
+| AC5 | Loading, saving, saved, error and conflict are distinguishable; unsaved is never shown as saved | Q1–Q4; `syncQueue.test` (states, `hasUnsaved`) | PASS (state model); **PASS in 81.3b** (§2g) | Full browser acceptance (81.4) |
 | AC6 | No silent overwrite on network errors or concurrent tabs; explicit retry and conflict resolution with the draft kept; undo/redo uses the same checks | Q1–Q3, F6–F8, R3, R5, R6, R8, R9; `serverModel.test` (OCC, ABA, replay); `syncQueue.test`; `regressions.test` [F2], [F3], [F4] | PASS | — |
 | AC7 | Access model: two radiologists, unauthorized requests, patient/Series/image substitution, user switch | E4, Q4, R4; `serverModel.test` (own-only, 401/403, uniform 404, image identity and content version); `regressions.test` [F1], [F6] | PASS (reference model) | Real Koa/Keycloak routes (81.2), **NOT RUN** |
-| AC8 | Fast navigation, partial load, image change, logout, user switch and stale callbacks: no loss, duplication or wrong binding | C2–C4, E3, Q4, D1–D11 | PASS (partial) | Logout and route guard (81.3), **NOT RUN** |
-| AC9 | Public `/dwv` stays local: no clinical API, no browser storage, temporary notice | Design §11 only | **NOT RUN** | 81.3 |
+| AC8 | Fast navigation, partial load, image change, logout, user switch and stale callbacks: no loss, duplication or wrong binding | C2–C4, E3, Q4, D1–D11 | PASS (partial); logout, account switch and route guard **PASS in 81.3b** (§2g) | Full browser acceptance (81.4) |
+| AC9 | Public `/dwv` stays local: no clinical API, no browser storage, temporary notice | `DWVPage.spec.tsx`; browser smoke (§2g) | **PASS in 81.3b** | Full browser acceptance (81.4) |
 | AC10 | Real isolated PostgreSQL: migration, constraints, authorization, concurrency, history; backup and rollback documented | Schema proposal (DESIGN §5); semantics in `serverModel.test` | **NOT RUN** (no DB in 81.1, by scope) | 81.2, with owner authorization |
-| AC11 | GUI unit/integration and real DWV browser regressions, including #82 keys | G1, G2 (spike) | PASS (spike) | Production regressions (81.3/81.4) |
+| AC11 | GUI unit/integration and real DWV browser regressions, including #82 keys | G1, G2 (spike) | PASS (spike); GUI integration and browser smoke **PASS in 81.3b** (§2g) | #80/#82 browser scripts and full acceptance (81.4) |
 | AC12 | Source DICOM unchanged; no regressions in votes, completion, snapshots or labels | Design §12; no production code changed (`git status`: only `docs/issue-81/`) | N/A in 81.1 | Regression check (81.2/81.3) |
 | AC13 | Independent audit; access, deletion, retention and freeze decided; owner manual acceptance | Independent reviews of 81.1 and 81.1.1 accepted; [DECISIONS-81.md](DECISIONS-81.md) OD-1 … OD-18 **approved by the owner** (2026-12-11, N = 90 days) | Decisions: **APPROVED**. Manual acceptance: **NOT RUN** | Owner manual acceptance (81.4); acceptance gates F7–F10 and PG (§2b) |
 
@@ -94,9 +94,9 @@ named phase.
 
 | Gate | Phase | Must prove | Result |
 |---|---|---|---|
-| F7 | 81.3 | "Use saved version" validates image SHA-256, identity and geometry before applying the server state; a failing server state is not drawn | Core: **PASS in 81.3a** (`hydration.spec.ts` › gate F7; REPORT-81.3a §7.1). Viewer/browser: **NOT RUN** (81.3b) |
-| F8 | 81.3 | Unpersistable ("not saved") geometry does not silently disappear when the Series is reopened within the page lifetime | Core: **PASS in 81.3a** (`hydration.spec.ts` › gate F8; REPORT-81.3a §7.2); since 81.3a.1 shown again only on the same image (F17, §2f). Viewer/browser: **NOT RUN** (81.3b) |
-| F9 | 81.3 | A discarded queue is disposed: no request after discard, and a late in-flight response cannot revive it or touch dwv | Core: **PASS in 81.3a** (`queueRegistry.spec.ts` › gate F9; REPORT-81.3a §7.3); since 81.3a.1 no request is started after discard, including after token refresh and 401 recovery (F16, §2f). "Cannot touch dwv": **NOT RUN** (81.3b) |
+| F7 | 81.3 | "Use saved version" validates image SHA-256, identity and geometry before applying the server state; a failing server state is not drawn | Core: **PASS in 81.3a** (`hydration.spec.ts` › gate F7; REPORT-81.3a §7.1). Viewer: **PASS in 81.3b** (§2g) |
+| F8 | 81.3 | Unpersistable ("not saved") geometry does not silently disappear when the Series is reopened within the page lifetime | Core: **PASS in 81.3a** (`hydration.spec.ts` › gate F8; REPORT-81.3a §7.2); since 81.3a.1 shown again only on the same image (F17, §2f). Viewer: **PASS in 81.3b** (§2g) |
+| F9 | 81.3 | A discarded queue is disposed: no request after discard, and a late in-flight response cannot revive it or touch dwv | Core: **PASS in 81.3a** (`queueRegistry.spec.ts` › gate F9; REPORT-81.3a §7.3); since 81.3a.1 no request is started after discard, including after token refresh and 401 recovery (F16, §2f). "Cannot touch dwv": **PASS in 81.3b** (§2g) |
 | F10 | 81.2 | `kind` immutable: API refusal with no write; PostgreSQL I1 trigger and kind CHECK | **NOT RUN** (the reference model does not yet refuse at API level) → **PASS in 81.2b** (§2c) |
 | PG | 81.2 | Negative SQL tests for every invariant I1–I10 (DESIGN §5.2): representation change without revision increment, revision skip/decrease, ledger consistency (owner/scope, one row per revision, created row, append-only), invalid JSON representations, identity changes, row delete, restore after purge, unauthorized purge | **NOT RUN** (needs an isolated local PostgreSQL, with owner authorization) → **PASS in 81.2b** (§2c) |
 
@@ -214,7 +214,34 @@ Review of `6f0fe8b` (81.3a). Requirement-to-test mapping of 81.3a itself: REPORT
 | F19 | The acknowledged state rebuilt from a server view keeps its calibration basis | "the acknowledged state rebuilt from a server view…" | FAIL (an equal state was resent) | PASS |
 | F19 | Changing only the calibration basis is stored as an update, as the backend does | "end to end: changing only the calibration basis…" | FAIL (fake answered `unchanged`) | PASS |
 
-Totals: 22 new tests; against 6f0fe8b 20 fail and the 2 controls pass; with 81.3a.1 all module tests pass (11 suites, 148/148). DWV integration and browser acceptance stay **NOT RUN** (81.3b).
+Totals: 22 new tests; against 6f0fe8b 20 fail and the 2 controls pass; with 81.3a.1 all module tests pass (11 suites, 148/148). DWV integration: §2g.
+
+## 2g. Phase 81.3b: Viewer integration → evidence
+
+- `annotations.spec`: `ProjectReviewViewer.annotations.spec.tsx` (real Viewer and dwv 0.35.1, mock API).
+- `dwvBridge.spec`: `annotationViewer/dwvBridge.spec.ts`.
+- Smoke: `verify-81.3b/run.mjs`, evidence in [results/81.3b/](results/81.3b/results.json).
+
+| Requirement | Evidence | Result |
+|---|---|---|
+| Restore before drawing; a saved drawing comes back exactly | `annotations.spec` "restores before drawing is possible…"; smoke | PASS |
+| Create, edit, move, label, note, delete, undo, redo: one write each, one id, no measured value | `annotations.spec` "saves every completed change once…"; smoke (draw, move, note, Delete, Ctrl+Z, Ctrl+Y) | PASS |
+| SHA-256 of the bytes dwv decodes; at most 8 downloads at a time | `annotations.spec` "hashes what dwv decodes…"; smoke | PASS |
+| Other bytes of the same instance: refused and reported | `annotations.spec` "other bytes of the same instance…" | PASS |
+| F7 saved version verified before the draft is given up | `annotations.spec` "a saved version … is refused" (2); `dwvBridge.spec` "F7…" | PASS |
+| Undo and redo never cross "Use saved version" | `annotations.spec` "undo does not go back past it", "redo does not bring back…"; smoke | PASS (redo: FAIL before the correction, REPORT-81.3b §4) |
+| F8, F17 binding kept, never rebound | `dwvBridge.spec` "F17…" | PASS |
+| F9, F16 nothing sent after a discard; a replaced load never changes the queue | `annotations.spec` "a discard sends nothing more"; `dwvBridge.spec` "a replaced or disposed load…" | PASS |
+| F18 stale or not-adopted geometry is not left on screen | `annotations.spec` "an older listed revision…"; `dwvBridge.spec` "F18…" | PASS |
+| A delayed list that omits an acknowledged annotation | `annotations.spec` "missing from the list…", "…deleted elsewhere since"; `omittedAcknowledged.spec.ts` | PASS |
+| Same key and body for unknown outcomes (3 codes, lost response) | `annotations.spec` "unknown outcomes"; smoke | PASS |
+| Series or project change, StrictMode, session change: late answers dropped or kept in their scope | `annotations.spec` "navigation", "the session changed…", "runs the same in StrictMode…" | PASS |
+| Back/Forward, reload, logout and account switch with unresolved requests | `annotations.spec` "navigation", "logout and account switch"; smoke (reload, leave, logout) | PASS |
+| Vote drafts keep their warning; annotations never block voting or completion | `annotations.spec` "a vote draft keeps its own warning…"; #100 suites | PASS |
+| No clinical content in browser storage | `memoryOnly.spec.ts`; smoke | PASS |
+| `/dwv` stays temporary, with the notice | `DWVPage.spec.tsx`; smoke | PASS |
+| Full GUI suite | 6 workers: 1651/1651, one suite does not load on Windows. Default 19 workers: timeouts | PASS / **FAIL** (REPORT-81.3b §6.2) |
+| GUI with the real backend; full browser and owner-guided acceptance | Phase 81.4 | **NOT RUN** |
 
 ## 3. Node tests (`node --test "docs/issue-81/spike/test/*.test.mjs"`)
 
