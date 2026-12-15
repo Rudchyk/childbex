@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
 import { TextDecoder } from 'util';
 import { apiStore, TagTypesEnum } from '../../store/apis/lib/apiStore';
 import { projectApi } from '../../store/apis/lib/projectApi';
@@ -111,6 +111,7 @@ const b = '00000000-0000-4000-8000-000000000002';
 const patientId = '00000000-0000-4000-8000-000000000003';
 const studyId = '00000000-0000-4000-8000-000000000004';
 const seriesId = '00000000-0000-4000-8000-000000000005';
+const otherSeriesId = '00000000-0000-4000-8000-000000000008';
 const imageId = '00000000-0000-4000-8000-000000000006';
 const secondImageId = '00000000-0000-4000-8000-000000000007';
 const path = (projectId: string) =>
@@ -284,6 +285,10 @@ const setup = () => {
       current: boolean;
     }
   >();
+  const revisions = new Map([
+    [a, 'a'.repeat(64)],
+    [b, 'a'.repeat(64)],
+  ]);
   const writes: {
     method: string;
     route: string;
@@ -298,9 +303,13 @@ const setup = () => {
       ...base,
       series: {
         ...base.series,
+        currentImageSetRevision:
+          revisions.get(id) ?? base.currentImageSetRevision,
         ownVotedCount: ownVotes.size,
         ownCompletionCurrent: completions.has(id),
       },
+      currentImageSetRevision:
+        revisions.get(id) ?? base.currentImageSetRevision,
       images: base.images.map((image) => ({
         ...image,
         ownVote: ownVotes.get(image.id) ?? null,
@@ -443,23 +452,33 @@ const setup = () => {
     }
     return json({ message: 'not found' }, 404);
   }) as typeof fetch;
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId',
+        element: (
+          <>
+            <Link to={path(a)}>Open A</Link>
+            <Link to={path(b)}>Open B</Link>
+            <Link to={path(a).replace(seriesId, otherSeriesId)}>
+              Open other Series
+            </Link>
+            <ProjectContextHeader />
+            <ProjectSeriesPage />
+          </>
+        ),
+      },
+    ],
+    { initialEntries: [path(a)] }
+  );
   const view = render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={[path(a)]}>
-        <Link to={path(a)}>Open A</Link>
-        <Link to={path(b)}>Open B</Link>
-        <ProjectContextHeader />
-        <Routes>
-          <Route
-            path="/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId"
-            element={<ProjectSeriesPage />}
-          />
-        </Routes>
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </Provider>
   );
   return {
     store,
+    router,
     view,
     projectStatus,
     failures,
@@ -467,6 +486,7 @@ const setup = () => {
     writes,
     votes,
     completions,
+    revisions,
     causeWriteConflict: () => {
       writeConflict = true;
     },
@@ -977,6 +997,199 @@ describe('project review writes with the real RTK Query store', () => {
         adapter
       );
       fireEvent.click(screen.getByRole('button', { name: 'Save vote' }));
+      expect(test.writes).toHaveLength(0);
+    } finally {
+      test.restore();
+    }
+  });
+
+  it('drops Complete Review eligibility when DWV fails during a deferred canonical read', async () => {
+    const test = setup();
+    try {
+      await screen.findByText('A review evidence');
+      const sources = test.loadAll();
+      const gate = test.delaySeries();
+      fireEvent.click(screen.getByRole('button', { name: 'Complete Review' }));
+      await waitFor(() =>
+        expect(
+          test.requests.filter((route) => route.endsWith(`/series/${seriesId}`))
+            .length
+        ).toBeGreaterThan(1)
+      );
+      act(() =>
+        mockViewerProps.onLoadResult?.({
+          sliceCount: 2,
+          errorCount: 1,
+          metadataErrorCount: 0,
+          loadedSources: sources,
+        })
+      );
+      act(() => gate.resolve());
+      await screen.findByText(/Series or loaded images changed/);
+      expect(test.writes).toHaveLength(0);
+      expect(
+        (
+          screen.getByRole('button', {
+            name: 'Complete Review',
+          }) as HTMLButtonElement
+        ).disabled
+      ).toBe(true);
+    } finally {
+      test.restore();
+    }
+  });
+
+  it('drops Complete Review eligibility during deferred token preparation', async () => {
+    const test = setup();
+    try {
+      await screen.findByText('A review evidence');
+      const sources = test.loadAll();
+      const adapter = window.keycloak;
+      if (!adapter) throw new Error('synthetic adapter is unavailable');
+      const refresh = deferred();
+      const updateToken = jest.fn(() => refresh.promise.then(() => false));
+      adapter.updateToken = updateToken;
+      fireEvent.click(screen.getByRole('button', { name: 'Complete Review' }));
+      await waitFor(() => expect(updateToken).toHaveBeenCalled());
+      act(() =>
+        mockViewerProps.onLoadResult?.({
+          sliceCount: 1,
+          errorCount: 0,
+          metadataErrorCount: 0,
+          loadedSources: [sources[0]],
+        })
+      );
+      act(() => refresh.resolve());
+      await screen.findByText(/Series or loaded images changed/);
+      expect(test.writes).toHaveLength(0);
+    } finally {
+      test.restore();
+    }
+  });
+
+  it('keeps or discards an unsaved draft explicitly when switching projects', async () => {
+    const test = setup();
+    try {
+      await screen.findByText('A review evidence');
+      test.loadAll();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your comment' }), {
+        target: { value: 'unsaved A draft' },
+      });
+      fireEvent.click(screen.getByText('Open B'));
+      await screen.findByText('Discard unsaved review?');
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(screen.getByDisplayValue('unsaved A draft')).toBeTruthy();
+      expect(test.router.state.location.pathname).toBe(path(a));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      fireEvent.click(screen.getByText('Open B'));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Discard and leave' })
+      );
+      await screen.findByText('B review evidence');
+      expect(screen.queryByDisplayValue('unsaved A draft')).toBeNull();
+      expect(test.writes).toHaveLength(0);
+    } finally {
+      test.restore();
+    }
+  });
+
+  it('guards browser history and refresh, but lets a revoked session leave', async () => {
+    const test = setup();
+    try {
+      await screen.findByText('A review evidence');
+      fireEvent.click(screen.getByText('Open B'));
+      await screen.findByText('B review evidence');
+      test.loadAll();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your comment' }), {
+        target: { value: 'unsaved B draft' },
+      });
+      const unload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(unload);
+      expect(unload.defaultPrevented).toBe(true);
+      await act(async () => {
+        await test.router.navigate(-1);
+      });
+      await screen.findByText('Discard unsaved review?');
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(test.router.state.location.pathname).toBe(path(b));
+      await act(async () => {
+        await test.router.navigate(-1);
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Discard and leave' })
+      );
+      await screen.findByText('A review evidence');
+      expect(screen.queryByDisplayValue('unsaved B draft')).toBeNull();
+      const cleanUnload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(cleanUnload);
+      expect(cleanUnload.defaultPrevented).toBe(false);
+      test.loadAll();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your comment' }), {
+        target: { value: 'revoked draft' },
+      });
+      endProjectSession();
+      fireEvent.click(screen.getByText('Open B'));
+      await waitFor(() =>
+        expect(test.router.state.location.pathname).toBe(path(b))
+      );
+      expect(screen.queryByText('Discard unsaved review?')).toBeNull();
+    } finally {
+      test.restore();
+    }
+  });
+
+  it('blocks resource navigation and browser forward until the draft is discarded', async () => {
+    const test = setup();
+    try {
+      await screen.findByText('A review evidence');
+      fireEvent.click(screen.getByText('Open B'));
+      await screen.findByText('B review evidence');
+      await act(async () => {
+        await test.router.navigate(-1);
+      });
+      await screen.findByText('A review evidence');
+      test.loadAll();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your comment' }), {
+        target: { value: 'forward draft' },
+      });
+      await act(async () => {
+        await test.router.navigate(1);
+      });
+      await screen.findByText('Discard unsaved review?');
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(test.router.state.location.pathname).toBe(path(a));
+      fireEvent.click(screen.getByText('Open other Series'));
+      await screen.findByText('Discard unsaved review?');
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Discard and leave' })
+      );
+      await waitFor(() =>
+        expect(test.router.state.location.pathname).toBe(
+          path(a).replace(seriesId, otherSeriesId)
+        )
+      );
+      expect(screen.queryByDisplayValue('forward draft')).toBeNull();
+      expect(test.writes).toHaveLength(0);
+    } finally {
+      test.restore();
+    }
+  });
+
+  it('discards obsolete drafts with visible feedback when the image set changes', async () => {
+    const test = setup();
+    try {
+      await screen.findByText('A review evidence');
+      test.loadAll();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your comment' }), {
+        target: { value: 'draft on old image set' },
+      });
+      test.revisions.set(a, 'b'.repeat(64));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Read current review' })
+      );
+      await screen.findByText(/unsaved review draft was discarded/);
+      expect(screen.queryByDisplayValue('draft on old image set')).toBeNull();
       expect(test.writes).toHaveLength(0);
     } finally {
       test.restore();

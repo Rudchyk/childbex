@@ -1,6 +1,19 @@
 import type { DicomLoadResult } from '../../components/lib/DicomViewer/DicomViewer';
 import type { ProjectSeriesDetail } from '../../store/apis/lib/projectApi';
 
+export const sameDicomLoadResult = (
+  previous: DicomLoadResult | undefined,
+  current: DicomLoadResult
+) =>
+  !!previous &&
+  previous.sliceCount === current.sliceCount &&
+  previous.errorCount === current.errorCount &&
+  previous.metadataErrorCount === current.metadataErrorCount &&
+  previous.loadedSources.length === current.loadedSources.length &&
+  previous.loadedSources.every(
+    (source, index) => source === current.loadedSources[index]
+  );
+
 export const exactProjectLoad = (
   result: DicomLoadResult | undefined,
   expectedSources: readonly string[]

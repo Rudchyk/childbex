@@ -144,3 +144,38 @@ Within a route entry, metadata refetches do not reset the Viewer. A new route
 entry or image-set revision remounts the workspace and resets unsaved drafts.
 Already loaded data in another browser tab is not revoked instantly; every
 new backend request remains independently authorized.
+
+## Phase 100.4.1 clinical workspace lifetime
+
+Every mounted review workspace has a new, non-reusable lifetime ID in addition
+to its route entry key. Clinical mutations carry that ID, the authorization
+generation and subject, the project and physical resource UUIDs, and the
+image-set revision as client-only guards. The request layer checks the active
+workspace before send, after token preparation, before a 401 retry and after
+response. Its cleanup removes only its own registration. These guard fields
+are never sent over HTTP. The backend may still commit a request that was
+already transmitted before navigation.
+
+DWV load callbacks remain stable across review-panel renders. Equivalent load
+reports do not update React state; incremental image arrivals and errors do.
+Each meaningful load change advances a workspace readiness version. Complete
+Review requires that the current version still describes every expected
+decoded source without errors after the canonical read. The request layer
+checks the same version again around token refresh, retry and response. A
+changed image set gets a new workspace and requires a new deliberate Complete
+Review action.
+
+Unsaved vote and comment drafts block project and resource links and browser
+history navigation with explicit Keep editing and Discard and leave choices.
+Refresh and tab close use the browser's native unsaved-changes prompt; browsers
+control its wording. Security-driven logout and permission loss are not held
+back by a draft. If a same-route image-set change replaces the workspace, an
+unsaved draft is discarded with a visible warning rather than applied to the
+new clinical context.
+
+A synthetic Windows Chrome 159 smoke check on 2026-12-15 loaded two invented
+DICOM instances in the real DWV Viewer. After settling, the review subtree had
+7 React commits at both the 5-second and 10-second observations, no console
+errors, and about 1.6 ms of additional browser task time across that interval.
+Complete Review became enabled for the exact decoded set. This check does not
+exercise a live identity provider or backend write authorization.

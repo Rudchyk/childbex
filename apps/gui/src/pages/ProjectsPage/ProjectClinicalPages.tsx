@@ -556,7 +556,9 @@ export const ProjectSeriesPage = () => {
             <Alert severity="warning">
               <AlertTitle>Series cannot be shown as one stack</AlertTitle>Its
               current geometry or multiframe content prevents a complete Series
-              view.
+              view. If the image set changed while you had an unsaved review
+              draft, that draft was discarded; review the current images before
+              editing again.
             </Alert>
           )}
           {access.canReviewProjects && <OwnReview detail={detail} />}

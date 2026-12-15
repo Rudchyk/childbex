@@ -3,21 +3,73 @@ let nextGeneration = 0;
 let active:
   | { signature: string; generation: string; token?: string; adapter?: object }
   | undefined;
-let activeClinicalEntry: string | undefined;
+export type ProjectClinicalWorkspaceScope = {
+  workspaceId: string;
+  entryKey: string;
+  sessionKey: string;
+  subject: string;
+  projectId: string;
+  patientId: string;
+  studyId: string;
+  seriesId: string;
+  imageSetRevision: string;
+};
+type ActiveClinicalWorkspace = ProjectClinicalWorkspaceScope & {
+  readinessVersion: number;
+  ready: boolean;
+};
+let nextWorkspace = 0;
+let activeClinicalWorkspace: ActiveClinicalWorkspace | undefined;
 const refreshOwners = new Set<{ generation?: string; adapter: object }>();
 
 export const currentProjectSession = () => active;
 
-/** Only the mounted clinical workspace may send or retry its scoped writes. */
-export const registerProjectClinicalEntry = (entryKey: string) => {
-  activeClinicalEntry = entryKey;
+/** Route entry keys may recur across image-set remounts; workspace IDs never do. */
+export const newProjectClinicalWorkspaceId = () =>
+  `clinical-workspace-${++nextWorkspace}`;
+
+export const registerProjectClinicalWorkspace = (
+  scope: ProjectClinicalWorkspaceScope
+) => {
+  activeClinicalWorkspace = { ...scope, readinessVersion: 0, ready: false };
   return () => {
-    if (activeClinicalEntry === entryKey) activeClinicalEntry = undefined;
+    if (activeClinicalWorkspace?.workspaceId === scope.workspaceId)
+      activeClinicalWorkspace = undefined;
   };
 };
 
-export const isCurrentProjectClinicalEntry = (entryKey: string) =>
-  activeClinicalEntry === entryKey;
+export const isCurrentProjectClinicalWorkspace = (
+  scope: ProjectClinicalWorkspaceScope & { completionVersion?: number }
+) => {
+  const current = activeClinicalWorkspace;
+  return (
+    !!current &&
+    current.workspaceId === scope.workspaceId &&
+    current.entryKey === scope.entryKey &&
+    current.sessionKey === scope.sessionKey &&
+    current.subject === scope.subject &&
+    current.projectId === scope.projectId &&
+    current.patientId === scope.patientId &&
+    current.studyId === scope.studyId &&
+    current.seriesId === scope.seriesId &&
+    current.imageSetRevision === scope.imageSetRevision &&
+    (scope.completionVersion === undefined ||
+      (current.ready && current.readinessVersion === scope.completionVersion))
+  );
+};
+
+/** Called synchronously on every semantic DWV load change, before React renders. */
+export const updateProjectClinicalReadiness = (
+  scope: ProjectClinicalWorkspaceScope,
+  ready: boolean
+) => {
+  if (!isCurrentProjectClinicalWorkspace(scope)) return undefined;
+  const current = activeClinicalWorkspace;
+  if (!current) return undefined;
+  current.readinessVersion += 1;
+  current.ready = ready;
+  return current.readinessVersion;
+};
 
 export const beginProjectSession = (
   signature: string,
@@ -39,7 +91,7 @@ export const beginProjectSession = (
     token,
     adapter,
   };
-  activeClinicalEntry = undefined;
+  activeClinicalWorkspace = undefined;
   return active.generation;
 };
 
@@ -82,6 +134,6 @@ export const endProjectSession = (expectedGeneration?: string) => {
   if (expectedGeneration && active?.generation !== expectedGeneration)
     return false;
   active = undefined;
-  activeClinicalEntry = undefined;
+  activeClinicalWorkspace = undefined;
   return true;
 };

@@ -33,10 +33,23 @@ export type ProjectSeriesContext = ProjectPatientContext & { seriesId: string };
 export type ProjectReviewContext = ProjectSeriesContext & {
   studyId: string;
   entryKey: string;
+  workspaceId: string;
+  imageSetRevision: string;
 };
 export type ProjectImageReviewContext = ProjectReviewContext & {
   imageId: string;
 };
+const projectClinicalScope = (scope: ProjectReviewContext) => ({
+  workspaceId: scope.workspaceId,
+  entryKey: scope.entryKey,
+  sessionKey: scope.sessionKey,
+  subject: scope.subject,
+  projectId: scope.projectId,
+  patientId: scope.patientId,
+  studyId: scope.studyId,
+  seriesId: scope.seriesId,
+  imageSetRevision: scope.imageSetRevision,
+});
 export type ProjectPatient = typeof ProjectPatientSchema.static;
 export type ProjectPatients = typeof ProjectPatientsSchema.static;
 export type ProjectStudies = typeof ProjectStudiesSchema.static;
@@ -166,29 +179,13 @@ export const projectApi = apiStore.injectEndpoints({
       typeof ProjectVoteResponseSchema.static,
       ProjectImageReviewContext & { body: ProjectVoteCreateBody }
     >({
-      query: ({
-        projectId,
-        patientId,
-        studyId,
-        seriesId,
-        imageId,
-        subject,
-        sessionKey,
-        entryKey,
-        body,
-      }): SubjectBoundArgs => ({
-        url: generatePath(apiRoutes.projectVoteCreate, {
-          projectId,
-          patientId,
-          studyId,
-          seriesId,
-          imageId,
-        }),
+      query: (args): SubjectBoundArgs => ({
+        url: generatePath(apiRoutes.projectVoteCreate, args),
         method: 'POST',
-        body,
-        subject,
-        sessionKey,
-        clinicalEntryKey: entryKey,
+        body: args.body,
+        subject: args.subject,
+        sessionKey: args.sessionKey,
+        clinicalScope: projectClinicalScope(args),
       }),
       invalidatesTags: (result, _error, scope) =>
         result ? [projectTag(scope)] : [],
@@ -197,31 +194,13 @@ export const projectApi = apiStore.injectEndpoints({
       typeof ProjectVoteResponseSchema.static,
       ProjectImageReviewContext & { voteId: string; body: ProjectVotePatchBody }
     >({
-      query: ({
-        projectId,
-        patientId,
-        studyId,
-        seriesId,
-        imageId,
-        voteId,
-        subject,
-        sessionKey,
-        entryKey,
-        body,
-      }): SubjectBoundArgs => ({
-        url: generatePath(apiRoutes.projectVotePatch, {
-          projectId,
-          patientId,
-          studyId,
-          seriesId,
-          imageId,
-          voteId,
-        }),
+      query: (args): SubjectBoundArgs => ({
+        url: generatePath(apiRoutes.projectVotePatch, args),
         method: 'PATCH',
-        body,
-        subject,
-        sessionKey,
-        clinicalEntryKey: entryKey,
+        body: args.body,
+        subject: args.subject,
+        sessionKey: args.sessionKey,
+        clinicalScope: projectClinicalScope(args),
       }),
       invalidatesTags: (result, _error, scope) =>
         result ? [projectTag(scope)] : [],
@@ -230,56 +209,34 @@ export const projectApi = apiStore.injectEndpoints({
       BulkReviewVoteResponse,
       ProjectReviewContext & { body: ProjectBulkVoteBody }
     >({
-      query: ({
-        projectId,
-        patientId,
-        studyId,
-        seriesId,
-        subject,
-        sessionKey,
-        entryKey,
-        body,
-      }): SubjectBoundArgs => ({
-        url: generatePath(apiRoutes.projectBulkVotes, {
-          projectId,
-          patientId,
-          studyId,
-          seriesId,
-        }),
+      query: (args): SubjectBoundArgs => ({
+        url: generatePath(apiRoutes.projectBulkVotes, args),
         method: 'POST',
-        body,
-        subject,
-        sessionKey,
-        clinicalEntryKey: entryKey,
+        body: args.body,
+        subject: args.subject,
+        sessionKey: args.sessionKey,
+        clinicalScope: projectClinicalScope(args),
       }),
       invalidatesTags: (result, _error, scope) =>
         result ? [projectTag(scope)] : [],
     }),
     completeProjectReview: builder.mutation<
       CompleteSeriesReviewResponse,
-      ProjectReviewContext & { body: ProjectCompleteBody }
+      ProjectReviewContext & {
+        body: ProjectCompleteBody;
+        completionVersion: number;
+      }
     >({
-      query: ({
-        projectId,
-        patientId,
-        studyId,
-        seriesId,
-        subject,
-        sessionKey,
-        entryKey,
-        body,
-      }): SubjectBoundArgs => ({
-        url: generatePath(apiRoutes.projectCompleteReview, {
-          projectId,
-          patientId,
-          studyId,
-          seriesId,
-        }),
+      query: (args): SubjectBoundArgs => ({
+        url: generatePath(apiRoutes.projectCompleteReview, args),
         method: 'POST',
-        body,
-        subject,
-        sessionKey,
-        clinicalEntryKey: entryKey,
+        body: args.body,
+        subject: args.subject,
+        sessionKey: args.sessionKey,
+        clinicalScope: {
+          ...projectClinicalScope(args),
+          completionVersion: args.completionVersion,
+        },
       }),
       invalidatesTags: (result, _error, scope) =>
         result ? [projectTag(scope)] : [],

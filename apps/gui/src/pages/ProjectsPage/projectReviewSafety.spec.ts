@@ -1,6 +1,10 @@
 import type { DicomLoadResult } from '../../components/lib/DicomViewer/DicomViewer';
 import type { ProjectSeriesDetail } from '../../store/apis/lib/projectApi';
-import { exactProjectLoad, sameProjectImageSet } from './projectReviewSafety';
+import {
+  exactProjectLoad,
+  sameDicomLoadResult,
+  sameProjectImageSet,
+} from './projectReviewSafety';
 
 const sourceA = 'https://example.invalid/api/v1/projects/a/images/1/file';
 const sourceB = 'https://example.invalid/api/v1/projects/a/images/2/file';
@@ -27,6 +31,17 @@ it('requires every expected decoded source exactly once and no load errors', () 
     exactProjectLoad(result([sourceA, sourceB], 1), [sourceA, sourceB])
   ).toBe(false);
   expect(exactProjectLoad(result([]), [])).toBe(false);
+});
+
+it('deduplicates equivalent Viewer reports but retains incremental loads and failures', () => {
+  const complete = result([sourceA, sourceB]);
+  expect(sameDicomLoadResult(complete, result([sourceA, sourceB]))).toBe(true);
+  expect(sameDicomLoadResult(undefined, complete)).toBe(false);
+  expect(sameDicomLoadResult(result([sourceA]), complete)).toBe(false);
+  expect(sameDicomLoadResult(complete, result([sourceA, sourceB], 1))).toBe(
+    false
+  );
+  expect(sameDicomLoadResult(complete, result([sourceB, sourceA]))).toBe(false);
 });
 
 it('rejects changed or broken physical image sets and changed reviewability', () => {

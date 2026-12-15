@@ -1,10 +1,23 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useBlocker } from 'react-router-dom';
 import {
   Alert,
   Box,
   Button,
   Checkbox,
   Divider,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   FormControl,
   FormControlLabel,
   FormLabel,
@@ -34,8 +47,11 @@ import {
 } from '../../components/lib/DicomViewer/DicomViewer';
 import {
   currentProjectSession,
-  isCurrentProjectClinicalEntry,
-  registerProjectClinicalEntry,
+  isCurrentProjectClinicalWorkspace,
+  newProjectClinicalWorkspaceId,
+  registerProjectClinicalWorkspace,
+  updateProjectClinicalReadiness,
+  type ProjectClinicalWorkspaceScope,
 } from '../../auth/projectSession';
 import {
   projectCapabilities,
@@ -58,6 +74,7 @@ import { projectDicomUrls } from './projectDicomUrl';
 import {
   exactProjectLoad,
   projectReviewErrorCode,
+  sameDicomLoadResult,
   sameProjectImageSet,
 } from './projectReviewSafety';
 
@@ -72,8 +89,9 @@ type Draft = {
 };
 type ReviewProps = {
   detail: ProjectSeriesDetail;
-  context: ProjectReviewContext;
+  context: Omit<ProjectReviewContext, 'workspaceId' | 'imageSetRevision'>;
   reload: () => Promise<ProjectSeriesDetail>;
+  onDraftChange?: (dirty: boolean) => void;
 };
 
 const seenVote = (vote: OwnVote | null): VotePrecondition => ({
@@ -273,7 +291,12 @@ const ProjectSlicePanel = ({
   );
 };
 
-const ScopedProjectReview = ({ detail, context, reload }: ReviewProps) => {
+const ScopedProjectReview = ({
+  detail,
+  context,
+  reload,
+  onDraftChange,
+}: ReviewProps) => {
   const theme = useTheme();
   const stacked = !useMediaQuery(theme.breakpoints.up('lg'), { noSsr: true });
   const [reviewOpen, setReviewOpen] = useState(true);
@@ -284,15 +307,50 @@ const ScopedProjectReview = ({ detail, context, reload }: ReviewProps) => {
   const busyRef = useRef(false);
   const [needsReadAll, setNeedsReadAll] = useState(false);
   const [message, setMessage] = useState<string>();
+  const [workspaceId] = useState(newProjectClinicalWorkspaceId);
+  const workspaceScope = useMemo<ProjectClinicalWorkspaceScope>(
+    () => ({
+      workspaceId,
+      entryKey: context.entryKey,
+      sessionKey: context.sessionKey,
+      subject: context.subject,
+      projectId: context.projectId,
+      patientId: context.patientId,
+      studyId: context.studyId,
+      seriesId: context.seriesId,
+      imageSetRevision: detail.currentImageSetRevision,
+    }),
+    [
+      workspaceId,
+      context.entryKey,
+      context.sessionKey,
+      context.subject,
+      context.projectId,
+      context.patientId,
+      context.studyId,
+      context.seriesId,
+      detail.currentImageSetRevision,
+    ]
+  );
+  const mutationContext = {
+    ...context,
+    workspaceId,
+    imageSetRevision: detail.currentImageSetRevision,
+  };
+  const readinessRef = useRef<{
+    result?: DicomLoadResult;
+    version: number;
+    ready: boolean;
+  }>({ version: 0, ready: false });
   const mounted = useRef(false);
   useLayoutEffect(() => {
     mounted.current = true;
-    const unregister = registerProjectClinicalEntry(context.entryKey);
+    const unregister = registerProjectClinicalWorkspace(workspaceScope);
     return () => {
       mounted.current = false;
       unregister();
     };
-  }, [context.entryKey]);
+  }, [workspaceScope]);
   const auth = useMemo(
     () =>
       projectDicomAuthorization(
@@ -317,13 +375,13 @@ const ScopedProjectReview = ({ detail, context, reload }: ReviewProps) => {
     const token = window.keycloak?.token;
     return (
       mounted.current &&
-      isCurrentProjectClinicalEntry(context.entryKey) &&
+      isCurrentProjectClinicalWorkspace(workspaceScope) &&
       currentProjectSession()?.generation === context.sessionKey &&
       auth.isCurrent() &&
       projectCapabilities(tokenClaims(token), window.keycloak?.clientId)
         .clinicalReview
     );
-  }, [auth, context.entryKey, context.sessionKey]);
+  }, [auth, context.sessionKey, workspaceScope]);
   const urls = useMemo(() => {
     try {
       return projectDicomUrls(detail, apiBaseUrl, window.location.origin);
@@ -332,6 +390,30 @@ const ScopedProjectReview = ({ detail, context, reload }: ReviewProps) => {
     }
   }, [detail]);
   const [sources] = useState(() => urls ?? []);
+  const onLoadResult = useCallback(
+    (result: DicomLoadResult) => {
+      if (
+        !isCurrent() ||
+        sameDicomLoadResult(readinessRef.current.result, result)
+      )
+        return;
+      const ready = exactProjectLoad(result, sources);
+      const version = updateProjectClinicalReadiness(workspaceScope, ready);
+      if (version === undefined) return;
+      readinessRef.current = { result, version, ready };
+      setLoadResult(result);
+    },
+    [isCurrent, sources, workspaceScope]
+  );
+  const onCurrentItemChange = useCallback(
+    (source: string | undefined) => {
+      if (isCurrent())
+        setActiveSource((previous) =>
+          previous === source ? previous : source
+        );
+    },
+    [isCurrent]
+  );
   const imagesBySource = useMemo(
     () =>
       new Map(
@@ -351,6 +433,21 @@ const ScopedProjectReview = ({ detail, context, reload }: ReviewProps) => {
     const image = detail.images.find((item) => item.id === id);
     return !image || dirty(draft, image);
   });
+  useEffect(() => onDraftChange?.(unresolved), [onDraftChange, unresolved]);
+  const blocker = useBlocker(() => unresolved && isCurrent());
+  useEffect(() => {
+    if (blocker.state === 'blocked' && !isCurrent()) blocker.proceed();
+  }, [blocker, isCurrent]);
+  useEffect(() => {
+    if (!unresolved) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!isCurrent()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [isCurrent, unresolved]);
   const loadedExactly = exactProjectLoad(loadResult, sources);
   const reviewable =
     !!urls &&
@@ -451,7 +548,7 @@ const ScopedProjectReview = ({ detail, context, reload }: ReviewProps) => {
       if (!isCurrent()) return false;
       const saved = base.voteId
         ? await patchVote({
-            ...context,
+            ...mutationContext,
             imageId: image.id,
             voteId: base.voteId,
             body: {
@@ -466,7 +563,7 @@ const ScopedProjectReview = ({ detail, context, reload }: ReviewProps) => {
             },
           }).unwrap()
         : await createVote({
-            ...context,
+            ...mutationContext,
             imageId: image.id,
             body: { vote: choice, comment, expected: base },
           }).unwrap();
@@ -546,7 +643,7 @@ const ScopedProjectReview = ({ detail, context, reload }: ReviewProps) => {
       }
       if (!isCurrent()) return false;
       await bulkVotes({
-        ...context,
+        ...mutationContext,
         body: { imageIds: unique, vote, expected },
       }).unwrap();
       accepted = true;
@@ -578,7 +675,13 @@ const ScopedProjectReview = ({ detail, context, reload }: ReviewProps) => {
   };
 
   const completeReview = async () => {
-    if (!reviewable || !loadedExactly || unresolved || !beginAction()) return;
+    const completionVersion = readinessRef.current.version;
+    const stillReady = () =>
+      isCurrent() &&
+      readinessRef.current.version === completionVersion &&
+      readinessRef.current.ready &&
+      exactProjectLoad(readinessRef.current.result, sources);
+    if (!reviewable || !stillReady() || unresolved || !beginAction()) return;
     const presentedImageIds = detail.images
       .filter((image) => !image.isBroken)
       .map((image) => image.id);
@@ -587,18 +690,16 @@ const ScopedProjectReview = ({ detail, context, reload }: ReviewProps) => {
     try {
       const fresh = await readCanonical();
       if (!fresh) return;
-      if (
-        !sameProjectImageSet(detail, fresh) ||
-        !exactProjectLoad(loadResult, sources)
-      ) {
+      if (!sameProjectImageSet(detail, fresh) || !stillReady()) {
         setMessage(
           'The Series or loaded images changed. Reload the Viewer before completing review.'
         );
         return;
       }
-      if (!isCurrent()) return;
+      if (!stillReady()) return;
       await complete({
-        ...context,
+        ...mutationContext,
+        completionVersion,
         body: {
           presentedImageIds,
           expectedImageSetRevision: detail.currentImageSetRevision,
@@ -692,6 +793,24 @@ const ScopedProjectReview = ({ detail, context, reload }: ReviewProps) => {
     );
   return (
     <Stack spacing={1} sx={{ minWidth: 0 }}>
+      <Dialog
+        open={blocker.state === 'blocked'}
+        onClose={() => blocker.reset?.()}
+      >
+        <DialogTitle>Discard unsaved review?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            Your vote or comment draft belongs to this Research Project and
+            Series. Leaving will discard it.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => blocker.reset?.()}>Keep editing</Button>
+          <Button color="error" onClick={() => blocker.proceed?.()}>
+            Discard and leave
+          </Button>
+        </DialogActions>
+      </Dialog>
       {message && <Alert severity="warning">{message}</Alert>}
       <Box data-testid="project-review-workspace">
         <DicomViewer
@@ -699,12 +818,8 @@ const ScopedProjectReview = ({ detail, context, reload }: ReviewProps) => {
           getRequestHeaders={auth.getHeaders}
           canLoadUrls={auth.isCurrent}
           urlBatchSize={8}
-          onLoadResult={(result) => {
-            if (isCurrent()) setLoadResult(result);
-          }}
-          onCurrentItemChange={(source) => {
-            if (isCurrent()) setActiveSource(source);
-          }}
+          onLoadResult={onLoadResult}
+          onCurrentItemChange={onCurrentItemChange}
           sidebarPlacement={stacked ? 'below' : 'beside'}
           leadingPanel={
             <ReviewSidePanel
@@ -909,19 +1024,51 @@ const ScopedProjectReview = ({ detail, context, reload }: ReviewProps) => {
   );
 };
 
-/** A new route entry or image set resets drafts and the DWV load; metadata refetch does not. */
-export const ProjectReviewViewer = (props: ReviewProps) => (
-  <ScopedProjectReview
-    key={[
-      props.context.sessionKey,
-      props.context.subject,
-      props.context.entryKey,
-      props.context.projectId,
-      props.context.patientId,
-      props.context.studyId,
-      props.context.seriesId,
-      props.detail.currentImageSetRevision,
-    ].join(':')}
-    {...props}
-  />
-);
+/** Route changes and image-set changes get a fresh workspace without reviving drafts. */
+export const ProjectReviewViewer = (props: ReviewProps) => {
+  const contextKey = [
+    props.context.sessionKey,
+    props.context.subject,
+    props.context.entryKey,
+    props.context.projectId,
+    props.context.patientId,
+    props.context.studyId,
+    props.context.seriesId,
+  ].join(':');
+  const revision = props.detail.currentImageSetRevision;
+  const tracked = useRef({ contextKey, revision, dirty: false });
+  const [draftInvalidated, setDraftInvalidated] = useState(false);
+  if (tracked.current.contextKey !== contextKey) {
+    tracked.current = { contextKey, revision, dirty: false };
+    if (draftInvalidated) setDraftInvalidated(false);
+  } else if (tracked.current.revision !== revision) {
+    const wasDirty = tracked.current.dirty;
+    tracked.current = { contextKey, revision, dirty: false };
+    if (wasDirty) setDraftInvalidated(true);
+  }
+  const onDraftChange = useCallback(
+    (dirty: boolean) => {
+      if (
+        tracked.current.contextKey === contextKey &&
+        tracked.current.revision === revision
+      )
+        tracked.current.dirty = dirty;
+    },
+    [contextKey, revision]
+  );
+  return (
+    <>
+      {draftInvalidated && (
+        <Alert severity="warning" onClose={() => setDraftInvalidated(false)}>
+          The Series image set changed. Your unsaved review draft was discarded.
+          Review the current images before editing again.
+        </Alert>
+      )}
+      <ScopedProjectReview
+        key={`${contextKey}:${revision}`}
+        {...props}
+        onDraftChange={onDraftChange}
+      />
+    </>
+  );
+};

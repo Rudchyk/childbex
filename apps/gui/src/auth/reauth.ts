@@ -8,8 +8,9 @@ import { DASHBOARD_CLIENT_ID } from './clientConfig';
 import {
   currentProjectSession,
   endProjectSession,
-  isCurrentProjectClinicalEntry,
+  isCurrentProjectClinicalWorkspace,
   trackProjectRefresh,
+  type ProjectClinicalWorkspaceScope,
 } from './projectSession';
 
 /** The part of keycloak-js used for API authentication. */
@@ -143,8 +144,10 @@ export interface SubjectBoundArgs extends FetchArgs {
   subject: string;
   /** Scoped calls bind one runtime authorization generation. */
   sessionKey?: string;
-  /** Present on clinical writes; obsolete route entries are never retried. */
-  clinicalEntryKey?: string;
+  /** Client-only clinical lease; never forwarded to HTTP. */
+  clinicalScope?: ProjectClinicalWorkspaceScope & {
+    completionVersion?: number;
+  };
 }
 
 export const SUBJECT_CHANGED = 'SUBJECT_CHANGED';
@@ -176,15 +179,20 @@ export const createReauthBaseQuery = (
     let request = args;
     let subject: string | undefined;
     let sessionKey: string | undefined;
-    let clinicalEntryKey: string | undefined;
+    let clinicalScope: SubjectBoundArgs['clinicalScope'];
     if (typeof args === 'object' && 'subject' in args) {
       // Never passed on to fetch.
-      ({ subject, sessionKey, clinicalEntryKey, ...request } =
+      ({ subject, sessionKey, clinicalScope, ...request } =
         args as SubjectBoundArgs);
     }
     const matchesScope = () => {
       if (subject === undefined) return true;
-      if (clinicalEntryKey && !isCurrentProjectClinicalEntry(clinicalEntryKey))
+      if (
+        clinicalScope &&
+        (clinicalScope.subject !== subject ||
+          clinicalScope.sessionKey !== sessionKey ||
+          !isCurrentProjectClinicalWorkspace(clinicalScope))
+      )
         return false;
       const auth = getAuth();
       if (tokenSubject(auth?.token) !== subject) return false;
