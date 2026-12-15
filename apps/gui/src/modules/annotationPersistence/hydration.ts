@@ -15,6 +15,11 @@
  *   or listed as not kept so the user is told. It is drawn again only on
  *   the same image it was drawn on (F17: image id, SOP identity, fingerprint,
  *   SHA-256); otherwise it stays in memory and is reported as not shown.
+ * - A live acknowledged annotation the list omits entirely (81.3b) is never
+ *   silently hidden: if it was acknowledged while the request was pending,
+ *   the list is requested again (the first answer may predate the commit);
+ *   if it is omitted by a list requested after its acknowledgement, it was
+ *   deleted elsewhere: not resurrected, and reported.
  * - A listed record is reconciled with the state the queue last had
  *   acknowledged (F18): an older listed revision is never drawn over it, an
  *   acknowledged deletion is never resurrected, and the same revision with
@@ -32,7 +37,7 @@ import {
   validateRepresentation,
   type AnnotationRepresentation,
 } from './representation';
-import type { AcknowledgedState, Draft, SaveQueue } from './saveQueue';
+import type { AcknowledgedState, Draft, LiveAcknowledged, SaveQueue } from './saveQueue';
 import { isFingerprint, isObject, isSha256, isUuid } from './util';
 
 /** A load as hydration sees it: the load index and the ids already shown in it. */
@@ -226,7 +231,21 @@ export interface HydrationMerge {
   readonly superseded: string[];
   /** F18: listed records that contradict the acknowledged state at the same revision. */
   readonly contradicted: { id: string; code: 'revisionContradiction' }[];
+  /** 81.3b: acknowledged before the list was requested and not in it: deleted elsewhere. */
+  readonly removed: { id: string; code: 'notListed' }[];
+  /** 81.3b: acknowledged after the list was requested and not in it: drawn from the acknowledged state. */
+  readonly unconfirmed: string[];
 }
+
+/** 81.3b: live acknowledged annotations that are neither listed nor drafts. */
+export const omittedAcknowledged = (
+  serverItems: readonly unknown[],
+  drafts: readonly Draft[],
+  live: readonly LiveAcknowledged[]
+): LiveAcknowledged[] => {
+  const known = new Set<string | null>([...serverItems.map(reportId), ...drafts.map((d) => d.id)]);
+  return live.filter((a) => !known.has(a.id));
+};
 
 /**
  * F18: what to do with a listed record given the queue's acknowledged state.
@@ -262,7 +281,9 @@ const reconcileListed = (
 export const mergeForHydration = (
   serverItems: readonly unknown[],
   drafts: readonly Draft[],
-  acknowledged: (id: string) => AcknowledgedState | undefined = () => undefined
+  acknowledged: (id: string) => AcknowledgedState | undefined = () => undefined,
+  /** 81.3b: the queue's live acknowledged annotations and its mark when the list was requested. */
+  { live = [], requestedAt = 0 }: { live?: readonly LiveAcknowledged[]; requestedAt?: number } = {}
 ): HydrationMerge => {
   const byId = new Map(drafts.map((d) => [d.id, d]));
   const candidates: HydrationCandidate[] = [];
@@ -318,7 +339,19 @@ export const mergeForHydration = (
     if (!d || !fromDraft(d, true)) fromServer(item, id);
   }
   for (const d of byId.values()) fromDraft(d, false);
-  return { candidates, local, hidden, unsaved, notKept, superseded, contradicted };
+  const removed: { id: string; code: 'notListed' }[] = [];
+  const unconfirmed: string[] = [];
+  for (const { id, at } of omittedAcknowledged(serverItems, drafts, live)) {
+    const ack = acknowledged(id);
+    if (!ack || ack.deleted || !ack.payload) continue;
+    if (at <= requestedAt) {
+      removed.push({ id, code: 'notListed' });
+      continue;
+    }
+    unconfirmed.push(id);
+    candidates.push({ origin: 'local', record: { id, ...ack.payload } });
+  }
+  return { candidates, local, hidden, unsaved, notKept, superseded, contradicted, removed, unconfirmed };
 };
 
 /**
@@ -366,6 +399,10 @@ export type HydrationResult =
       notShown: { id: string; code: string }[];
       /** F18: listed records older than the acknowledged state. */
       superseded: string[];
+      /** 81.3b: saved here before, no longer on the server (deleted elsewhere): not drawn. */
+      removed: { id: string; code: 'notListed' }[];
+      /** 81.3b: committed, but missing from every list requested so far: drawn from the acknowledged state. */
+      unconfirmed: string[];
       /** Server records now "saved" in the queue at their revision. */
       adopted: string[];
       /**
@@ -384,6 +421,9 @@ export interface ListTransport {
   /** `isLive` (F16): false once the queue is discarded; checked before the fetch. */
   list(scope: AnnotationScope, subject: string, isLive?: () => boolean): Promise<ListResult>;
 }
+
+/** How often a list that may predate an acknowledgement is requested again. */
+export const MAX_LIST_REQUESTS = 3;
 
 /**
  * Restores one load (§8.2 steps 4–7): lists the caller's annotations for the
@@ -406,16 +446,31 @@ export const hydrateSeries = async ({
 }): Promise<HydrationResult> => {
   if (queue.isDisposed() || !isCurrent()) return { status: 'stale' };
   let listed: ListResult;
-  try {
-    listed = await transport.list(queue.scope, queue.subject, () => !queue.isDisposed());
-  } catch {
-    listed = { kind: 'failed', code: 'NETWORK' };
+  let requestedAt: number;
+  for (let request = 1; ; request++) {
+    requestedAt = queue.ackMark();
+    try {
+      listed = await transport.list(queue.scope, queue.subject, () => !queue.isDisposed());
+    } catch {
+      listed = { kind: 'failed', code: 'NETWORK' };
+    }
+    if (queue.isDisposed() || !isCurrent()) return { status: 'stale' };
+    if (listed.kind !== 'ok') return { status: 'listFailed', code: listed.code };
+    // 81.3b: acknowledged while this request was pending and not in its
+    // answer: the answer may predate the commit. Only a list requested after
+    // the acknowledgement tells whether the annotation still exists.
+    const mark = requestedAt;
+    const ambiguous = omittedAcknowledged(listed.items, queue.drafts(), queue.liveAcknowledged()).some(
+      (a) => a.at > mark
+    );
+    if (!ambiguous || request >= MAX_LIST_REQUESTS) break;
   }
-  if (queue.isDisposed() || !isCurrent()) return { status: 'stale' };
-  if (listed.kind !== 'ok') return { status: 'listFailed', code: listed.code };
   // Everything below is synchronous: the queue cannot change between the
   // reconciliation with its acknowledged states and the adoption (F18).
-  const merged = mergeForHydration(listed.items, queue.drafts(), (id) => queue.acknowledged(id));
+  const merged = mergeForHydration(listed.items, queue.drafts(), (id) => queue.acknowledged(id), {
+    live: queue.liveAcknowledged(),
+    requestedAt,
+  });
   const plan = planHydration(merged.candidates, load);
   const refused: RefusedRecord[] = [
     ...merged.contradicted.map((c) => ({ id: c.id, code: c.code, origin: 'server' as const })),
@@ -466,6 +521,8 @@ export const hydrateSeries = async ({
     notKept: merged.notKept,
     notShown,
     superseded: merged.superseded,
+    removed: merged.removed,
+    unconfirmed: merged.unconfirmed,
     adopted,
     notAdopted,
   };

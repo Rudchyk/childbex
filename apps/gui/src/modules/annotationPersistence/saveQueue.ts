@@ -144,6 +144,21 @@ export interface SaveQueue {
   /** F18: the state the server last acknowledged for `id` (revision 0: never on the server). */
   acknowledged(id: string): AcknowledgedState | undefined;
   /**
+   * 81.3b: a point in this queue's acknowledgements. A list request started
+   * at mark `m` was answered from a state that includes every
+   * acknowledgement with `at <= m`; a later one may be missing from it.
+   */
+  ackMark(): number;
+  /** 81.3b: the cleanly saved, live annotations, with the mark of their last acknowledgement. */
+  liveAcknowledged(): LiveAcknowledged[];
+  /**
+   * 81.3b: explicitly gives up a local state that is not saved ("not saved",
+   * or refused by the server): the acknowledged state stands again. Sends
+   * nothing. Refused (false) while a request is in flight or its outcome is
+   * unknown, and in a conflict (which has its own two answers).
+   */
+  discardLocal(id: string): boolean;
+  /**
    * Ids with a request started and not answered. Such a request may already
    * have reached the server: discarding the queue does not cancel it (F16).
    */
@@ -167,6 +182,13 @@ export interface AcknowledgedState {
   readonly payload: AnnotationPayload | null;
 }
 
+/** 81.3b: a live annotation the server acknowledged, for the list reconciliation. */
+export interface LiveAcknowledged {
+  readonly id: string;
+  /** `ackMark()` right after this acknowledgement. */
+  readonly at: number;
+}
+
 interface Acked {
   revision: number;
   deleted: boolean;
@@ -176,6 +198,8 @@ interface Acked {
 interface Entry {
   readonly id: string;
   acked: Acked;
+  /** `ackMark()` of the last acknowledgement. */
+  ackedAt: number;
   desired: DesiredState | null;
   inflight: Attempt | null;
   unknown: Attempt | null;
@@ -263,6 +287,12 @@ export const createSaveQueue = ({
   const entries = new Map<string, Entry>();
   const running = new Set<Promise<void>>();
   let disposed = false;
+  let marks = 0;
+  const acknowledge = (e: Entry, acked: Acked) => {
+    e.acked = acked;
+    marks += 1;
+    e.ackedAt = marks;
+  };
 
   const emit = (e: Entry) => {
     if (disposed) return;
@@ -284,6 +314,7 @@ export const createSaveQueue = ({
       e = {
         id,
         acked: { revision: 0, deleted: true, payload: null },
+        ackedAt: 0,
         desired: null,
         inflight: null,
         unknown: null,
@@ -385,16 +416,16 @@ export const createSaveQueue = ({
     if (e.unknown?.mutationId === attempt.mutationId) e.unknown = null;
     if (result.kind === 'committed') {
       const r = result.response;
-      e.acked = { revision: r.revision, deleted: r.deleted, payload: attempt.payload };
+      acknowledge(e, { revision: r.revision, deleted: r.deleted, payload: attempt.payload });
       e.retryable = false;
       if (r.current.revision !== r.revision) {
         // The server moved on after this request (another tab, session or device).
         if (e.desired && !e.unpersistable && desiredEquals(e.desired, r.current)) {
-          e.acked = {
+          acknowledge(e, {
             revision: r.current.revision,
             deleted: r.current.deleted,
             payload: e.desired.deleted ? null : e.desired.payload,
-          };
+          });
         } else {
           e.conflict = r.current;
           settle(e, 'conflict', 'CHANGED_SINCE');
@@ -484,11 +515,11 @@ export const createSaveQueue = ({
     keepMine(id) {
       const e = entries.get(id);
       if (disposed || !e || e.status !== 'conflict' || !e.conflict) return Promise.resolve();
-      e.acked = {
+      acknowledge(e, {
         revision: e.conflict.revision,
         deleted: e.conflict.deleted,
         payload: payloadOfView(e.conflict),
-      };
+      });
       e.conflict = null;
       e.resolutionRefused = null;
       settle(e, 'pending');
@@ -510,7 +541,7 @@ export const createSaveQueue = ({
         emit(e);
         return { ok: false, code: refusal };
       }
-      e.acked = { revision: server.revision, deleted: server.deleted, payload: payloadOfView(server) };
+      acknowledge(e, { revision: server.revision, deleted: server.deleted, payload: payloadOfView(server) });
       e.desired = null;
       e.conflict = null;
       e.resolutionRefused = null;
@@ -523,7 +554,7 @@ export const createSaveQueue = ({
       const view = adoptable(record);
       if (!view) return false;
       const e = entry(view.id);
-      e.acked = { revision: view.revision, deleted: false, payload: payloadOfView(view) };
+      acknowledge(e, { revision: view.revision, deleted: false, payload: payloadOfView(view) });
       e.desired = null;
       settle(e, 'saved');
       return true;
@@ -532,6 +563,20 @@ export const createSaveQueue = ({
     acknowledged(id) {
       const e = entries.get(id);
       return e ? deepFreeze({ revision: e.acked.revision, deleted: e.acked.deleted, payload: e.acked.payload }) : undefined;
+    },
+    ackMark: () => marks,
+    liveAcknowledged: () =>
+      [...entries.values()]
+        .filter((e) => e.status === 'saved' && !e.unknown && e.acked.revision > 0 && !e.acked.deleted && e.acked.payload)
+        .map((e) => ({ id: e.id, at: e.ackedAt })),
+    discardLocal(id) {
+      const e = entries.get(id);
+      if (disposed || !e || e.inflight || e.unknown || !(e.status === 'notSaved' || e.status === 'error')) return false;
+      e.desired = null;
+      e.unpersistable = null;
+      e.retryable = false;
+      settle(e, 'saved');
+      return true;
     },
     inFlightIds: () => [...entries.values()].filter((e) => e.inflight).map((e) => e.id),
     drafts: () =>

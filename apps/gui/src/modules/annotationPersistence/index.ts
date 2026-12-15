@@ -1,9 +1,9 @@
 /**
  * Issue #81 Phase 81.3a: the production persistence core for DICOM
  * annotations (DESIGN-81.md §3–§8). Pure TypeScript: no DWV, no React, no
- * browser storage. Not yet mounted by any viewer: the DWV bridge, the
- * private-viewer integration, the page guards and the status UI are Phase
- * 81.3b (after #100).
+ * browser storage. Since Phase 81.3b mounted by the project-aware private
+ * Viewer only, through `modules/annotationViewer` (DWV bridge, page guards,
+ * status UI); never by the legacy Viewer or the public `/dwv`.
  *
  * How the Viewer uses it (81.3b):
  * 1. One `createQueueRegistry({ transport: createAnnotationTransport(…),
@@ -56,6 +56,7 @@ export {
   createServerStateCheck,
   hydrateSeries,
   mergeForHydration,
+  omittedAcknowledged,
   planHydration,
   recordRefusal,
   unsavedBindingRefusal,
@@ -95,6 +96,7 @@ export {
 export {
   createSaveQueue,
   type AcknowledgedState,
+  type LiveAcknowledged,
   type AnnotationStatus,
   type DesiredState,
   type QueueEntrySnapshot,
@@ -107,5 +109,6 @@ export {
   seriesSaveState,
   type AnnotationSaveState,
   type SeriesSaveStatus,
+  type SeriesSaveSummary,
 } from './selectors';
 export { createAnnotationTransport, type AnnotationTransport, type FetchLike } from './transport';

@@ -373,13 +373,13 @@ export const createFakeAnnotationServer = () => {
       return { status: result.status, text: async () => JSON.stringify(result.body) };
     }) as FetchLike,
     /** Another tab or device of the same user writes directly (synthetic). */
-    writeAs(sub: string, id: string, expected: number, representation: unknown, image = images[0]) {
+    writeAs(sub: string, id: string, expected: number, representation: unknown, image = images[0], fingerprint = FP) {
       const key = crypto.randomUUID();
       return handle(
         'PUT',
         `/api/v1/projects/${scope.projectId}/patients/${scope.patientId}/studies/${scope.studyId}/series/${scope.seriesId}/annotations/${id}`,
         { authorization: `Bearer ${fakeToken(sub)}`, 'idempotency-key': key, 'if-match': `"${expected}"` },
-        JSON.stringify({ patientImageId: image.id, imageSha256: image.fileSha256, imageFingerprint: FP, representation })
+        JSON.stringify({ patientImageId: image.id, imageSha256: image.fileSha256, imageFingerprint: fingerprint, representation })
       );
     },
     deleteAs(sub: string, id: string, expected: number) {
