@@ -235,6 +235,8 @@ const PAGE = `window.__v = {
     guardedLayers: [...document.querySelectorAll('.drawLayer')].map((d) => d.getAttribute('data-measurement-labels')) }; },
 };`;
 
+// A covered headed window must not be suspended (as in #82's accept.mjs).
+const NO_THROTTLE = ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
 const results = { runs: [], started: new Date().toISOString(), headed: HEADED };
 const idxOf = (name) => SCENARIOS.findIndex((s) => s.name === name);
 
@@ -245,7 +247,7 @@ for (const run of RUNS) {
   const rec = { key, scenario: sc.name, viewer: sc.viewer, dpr: run.dpr, steps: {}, requests: [], errors: [] };
   results.runs.push(rec);
   const port = Number(portArg ?? 9480) + results.runs.length;
-  const b = await launch(resolve(outDir, 'chrome'), { port, width: 1366, height: 768, dpr: run.dpr });
+  const b = await launch(resolve(outDir, 'chrome'), { port, width: 1366, height: 768, dpr: run.dpr, args: HEADED ? NO_THROTTLE : [] });
   try {
     await b.send('Browser.grantPermissions', { origin: new URL(base).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => undefined);
     if (sc.viewer === 'private') await b.send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_KEYCLOAK });
