@@ -202,3 +202,14 @@ write directly in SQL and expecting the transaction to fail. At least:
 - **81.3b** (viewer integration) depends on **#100**, the project-aware Viewer. This is a hard prerequisite for switching on persistence. 81.3a (pure modules) does not wait.
 - **#101** is not a prerequisite.
 - The **#80 physician wording acceptance** remains a **mandatory clinical release gate**.
+
+## Owner decision on F25: loading without progressive display (81.4a GO, 2026-12-16)
+
+With persistence on, no slice is shown before every file is downloaded and hashed (REPORT-81.3b.1 §7).
+
+- This is **accepted for controlled functional acceptance only**.
+- Annotation persistence stays **off by default**.
+- **Progressive loading with exact-byte SHA-256 verification** is a separate follow-up and a **gate before clinical enablement**.
+- #81 adds no Service Worker and does not redesign the loader.
+
+Gates before clinical enablement are therefore at least: this follow-up and the #80 physician wording acceptance.

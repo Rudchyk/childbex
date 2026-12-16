@@ -1,0 +1,248 @@
+{
+  "phase": "81.4a",
+  "authentication": "actual (Keycloak 26.4)",
+  "measured": {
+    "baseline100": {
+      "runs": [
+        {
+          "files": 361,
+          "distinct": 361,
+          "mostAtOnce": 8,
+          "status200": 361,
+          "authorized": 361,
+          "finishedWhenFirstImageAppeared": 4,
+          "downloadSeconds": 8
+        },
+        {
+          "files": 361,
+          "distinct": 361,
+          "mostAtOnce": 8,
+          "status200": 361,
+          "authorized": 361,
+          "finishedWhenFirstImageAppeared": 5,
+          "downloadSeconds": 7.94
+        }
+      ]
+    },
+    "disabled": {
+      "runs": [
+        {
+          "files": 361,
+          "distinct": 361,
+          "mostAtOnce": 8,
+          "status200": 361,
+          "authorized": 361,
+          "finishedWhenFirstImageAppeared": 6,
+          "downloadSeconds": 9.08
+        },
+        {
+          "files": 361,
+          "distinct": 361,
+          "mostAtOnce": 8,
+          "status200": 361,
+          "authorized": 361,
+          "finishedWhenFirstImageAppeared": 8,
+          "downloadSeconds": 5.23
+        }
+      ]
+    },
+    "enabled": {
+      "runs": [
+        {
+          "files": 361,
+          "distinct": 361,
+          "mostAtOnce": 8,
+          "status200": 361,
+          "authorized": 361,
+          "finishedWhenFirstImageAppeared": 361,
+          "downloadSeconds": 4.06
+        },
+        {
+          "files": 361,
+          "distinct": 361,
+          "mostAtOnce": 8,
+          "status200": 361,
+          "authorized": 361,
+          "finishedWhenFirstImageAppeared": 361,
+          "downloadSeconds": 3.3
+        }
+      ]
+    }
+  },
+  "results": [
+    {
+      "scenario": "D2 361 slices, baseline100",
+      "name": "each file requested exactly once, with the session token, all answered",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D2 361 slices, baseline100",
+      "name": "never more than 8 file requests at once (#83)",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D2 361 slices, baseline100",
+      "name": "the first image appears while files are still loading",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D3 token before the queued loading (#83), baseline100",
+      "name": "a token with less than 240 s left is refreshed first; all files use the new one; no 401",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D4 a file that fails, baseline100",
+      "name": "the other slices are shown, the failure is said, the review cannot be completed",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D4 a file that fails, baseline100",
+      "name": "a new load without the failure recovers",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D5 whole session, baseline100",
+      "name": "not one annotation request",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D5 whole session, baseline100",
+      "name": "the stored annotation and its history are untouched",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D1 persistence disabled",
+      "name": "the notice says that annotations are temporary",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D1 persistence disabled",
+      "name": "no save status",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D1 persistence disabled",
+      "name": "an annotation stored before is not shown",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D1 persistence disabled",
+      "name": "voting and completing the review work",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D1 persistence disabled",
+      "name": "after a reload the temporary drawing is gone, as the notice says",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D2 361 slices, disabled",
+      "name": "each file requested exactly once, with the session token, all answered",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D2 361 slices, disabled",
+      "name": "never more than 8 file requests at once (#83)",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D2 361 slices, disabled",
+      "name": "the first image appears while files are still loading",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D2 361 slices, disabled",
+      "name": "exactly the requests of the #100 build",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D3 token before the queued loading (#83), disabled",
+      "name": "a token with less than 240 s left is refreshed first; all files use the new one; no 401",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D4 a file that fails, disabled",
+      "name": "the other slices are shown, the failure is said, the review cannot be completed",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D4 a file that fails, disabled",
+      "name": "a new load without the failure recovers",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D5 whole session, disabled",
+      "name": "not one annotation request",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D5 whole session, disabled",
+      "name": "the stored annotation and its history are untouched",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D2 361 slices, enabled",
+      "name": "each file requested exactly once, with the session token, all answered",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D2 361 slices, enabled",
+      "name": "never more than 8 file requests at once (#83)",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D3 token before the queued loading (#83), enabled",
+      "name": "a token with less than 240 s left is refreshed first; all files use the new one; no 401",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D4 a file that fails, enabled",
+      "name": "the other slices are shown, the failure is said, the review cannot be completed",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D4 a file that fails, enabled",
+      "name": "a new load without the failure recovers",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "D6 persistence switched on again",
+      "name": "the annotation stored before is shown again",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "environment",
+      "name": "every database connection: childbex_81_tester in childbex_81_disposable; none refused; nothing left behind",
+      "result": "PASS",
+      "info": ""
+    }
+  ]
+}

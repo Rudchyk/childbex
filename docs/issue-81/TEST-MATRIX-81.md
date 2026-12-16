@@ -273,6 +273,28 @@ Totals: 22 new tests; against 6f0fe8b 20 fail and the 2 controls pass; with 81.3
 | #80 and #82 browser checks | REPORT-81.3b.1 §8.3 | | PASS headless (#80: 4480/4480; #82: 102 PASS, 2 N/A); headed NOT RUN |
 | GUI with the real backend; owner-guided acceptance | Phase 81.4 | | **NOT RUN** |
 
+## 2i. Phase 81.4a: end to end
+
+Production builds, real backend, PostgreSQL 17 and Keycloak. Evidence: [results/81.4a/](results/81.4a/), details in [REPORT-81.4a](REPORT-81.4a.md).
+
+| Requirement | Evidence | Result |
+|---|---|---|
+| Persistence, second workstation | E2, E3 | PASS |
+| Ownership and project isolation | E4, E5 | PASS |
+| Conflicts and retries | E6, E7 | PASS |
+| Temporary drafts, navigation | E8, E9 | PASS |
+| Archived projects | E10 | PASS |
+| Image identity | E11 | PASS |
+| Votes, completion, browser storage, `/dwv`, logs | E12, E13, E16 | PASS |
+| Token refresh, ended session | E14 | PASS; unsaved work when the session ends: **FAIL** (finding 2) |
+| Logout | E15 | **FAIL**: 5 of 8 attempts ended the session (finding 1, also in #100) |
+| Sign-in server answers late | E17 | **FAIL** (finding 3, also in #100) |
+| Snapshots and labels identical with annotations (DESIGN §12) | `dataset-snapshot.integration.spec` "project annotations are no snapshot input…" | PASS |
+| Persistence off; #83 and #100 loading unchanged | `disabled.mjs` D1–D6 | PASS (29/29) |
+| #82 headed, DPR 1 and 2 | `issue-82-headed.json` | PASS (104/104) |
+| #80 headed, DPR 1 and 2 | `issue-80-headed.json` | 8188/8192; 4 **FAIL** (fullscreen refused by Chrome), PASS when repeated alone |
+| Owner's manual acceptance | [ACCEPTANCE-81.4](ACCEPTANCE-81.4.md) | **NOT RUN** |
+
 ## 3. Node tests (`node --test "docs/issue-81/spike/test/*.test.mjs"`)
 
 | File | Tests | Covers |
