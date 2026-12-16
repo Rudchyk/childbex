@@ -2,7 +2,8 @@ export default {
   displayName: 'gui',
   preset: '../../jest.preset.js',
   transform: {
-    'node_modules/keycloak-js/lib/keycloak\\.js$': [
+    // Either separator: Jest matches these keys against native paths (Windows).
+    'node_modules[/\\\\]keycloak-js[/\\\\]lib[/\\\\]keycloak\\.js$': [
       '@swc/jest',
       { jsc: { target: 'es2022' }, module: { type: 'commonjs' } },
     ],

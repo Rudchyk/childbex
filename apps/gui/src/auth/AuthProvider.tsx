@@ -1,6 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { initKeycloak } from './keycloak';
-import { AuthContext, AuthContextType } from './AuthContext';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type Keycloak from 'keycloak-js';
+import { initKeycloak, renewKeycloak } from './keycloak';
+import {
+  AuthContext,
+  AuthContextType,
+  type AuthPhase,
+  type RecoveryProblem,
+} from './AuthContext';
 import {
   projectCapabilities,
   projectCapabilitySignature,
@@ -14,6 +26,8 @@ import {
   ownsProjectRefresh,
   trackProjectRefresh,
 } from './projectSession';
+import { onSignInAnnounced, openSignInWindow } from './signInWindow';
+import { discardUnsavedWork, unsavedWorkSubjects } from './unsavedWork';
 import { apiStore } from '../store/apis';
 import { useAppDispatch } from '../store/useAppStore';
 
@@ -42,19 +56,31 @@ const emptySession: Session = {
   canReviewProjects: false,
 };
 
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
-  children,
-}) => {
+const loadPage = (url: string) => window.location.assign(url);
+
+export const AuthProvider: React.FC<{
+  children: React.ReactNode;
+  /** Loads another page (tests). */
+  leave?: (url: string) => void;
+}> = ({ children, leave = loadPage }) => {
   const dispatch = useAppDispatch();
-  const [ready, setReady] = useState(false);
+  const [phase, setPhaseState] = useState<AuthPhase>('starting');
+  const [recoveryProblem, setRecoveryProblem] = useState<RecoveryProblem>();
   const [session, setSession] = useState<Session>(emptySession);
   const currentKey = useRef<string | undefined>(undefined);
+  /** The phase as it is now, also before React renders it. */
+  const phaseNow = useRef<AuthPhase>('starting');
+  const setPhase = useCallback((next: AuthPhase, problem?: RecoveryProblem) => {
+    phaseNow.current = next;
+    setPhaseState(next);
+    setRecoveryProblem(problem);
+  }, []);
+  /** Adapters of an earlier connection have no say any more. */
+  const connection = useRef(0);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const keycloak = await initKeycloak();
-      if (cancelled) return;
+  const connect = useCallback(
+    (keycloak: Keycloak, own: number) => {
+      const isObsolete = () => connection.current !== own;
 
       const publish = (newAuthentication = false) => {
         const claims =
@@ -63,6 +89,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             : undefined;
         const capability = projectCapabilities(claims, keycloak.clientId);
         const signature = projectCapabilitySignature(claims, keycloak.clientId);
+        // Unsaved work continues only under the account that made it (#114).
+        // Anyone else gets neither the work nor a session beside it.
+        if (
+          signature &&
+          [...unsavedWorkSubjects()].some((s) => s !== capability.subject)
+        ) {
+          failClosed();
+          setPhase('otherAccount');
+          return;
+        }
         const sessionKey = signature
           ? beginProjectSession(
               signature,
@@ -93,8 +129,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         }
         if (!sessionKey) {
           setSession(emptySession);
+          setPhase(unsavedWorkSubjects().size ? 'sessionEnded' : 'ready');
           return;
         }
+        setPhase('ready');
         setSession({
           authenticated: true,
           token: keycloak.token,
@@ -109,14 +147,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       };
 
       const expire = () => {
-        if (cancelled) return;
+        if (isObsolete()) return;
         endProjectSession();
         if (currentKey.current) dispatch(apiStore.util.resetApiState());
         currentKey.current = undefined;
         setSession(emptySession);
+        // A logout stays a logout, and a refused account stays refused.
+        if (
+          phaseNow.current !== 'signingOut' &&
+          phaseNow.current !== 'otherAccount'
+        )
+          setPhase(unsavedWorkSubjects().size ? 'sessionEnded' : 'ready');
       };
       const failClosed = () => {
-        if (cancelled) {
+        if (isObsolete()) {
           keycloak.clearToken();
           return;
         }
@@ -126,12 +170,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         keycloak.clearToken();
       };
       keycloak.onAuthSuccess = () => {
-        if (cancelled) return;
+        if (isObsolete()) return;
         if (hasPendingProjectRefresh(keycloak)) failClosed();
         else publish(true);
       };
       keycloak.onAuthRefreshSuccess = () => {
-        if (cancelled) {
+        if (isObsolete()) {
           keycloak.clearToken();
           return;
         }
@@ -149,7 +193,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       keycloak.onAuthError = failClosed;
       keycloak.onAuthRefreshError = failClosed;
       keycloak.onTokenExpired = async () => {
-        if (cancelled) return;
+        if (isObsolete()) return;
         const generation = currentKey.current;
         if (
           !generation ||
@@ -162,7 +206,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           await trackProjectRefresh(keycloak, () => keycloak.updateToken(60));
         } catch {
           if (
-            !cancelled &&
+            !isObsolete() &&
             currentProjectSession()?.generation === generation &&
             currentProjectSession()?.adapter === keycloak
           )
@@ -171,28 +215,119 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       };
       if (hasPendingProjectRefresh(keycloak)) failClosed();
       else publish(true);
-      setReady(true);
-    })();
+    },
+    [dispatch, setPhase]
+  );
+
+  const start = useCallback(async () => {
+    connection.current += 1;
+    const own = connection.current;
+    setPhase('starting');
+    try {
+      const keycloak = await initKeycloak();
+      if (connection.current === own) connect(keycloak, own);
+    } catch {
+      if (connection.current === own) setPhase('unavailable');
+    }
+  }, [connect, setPhase]);
+
+  useEffect(() => {
+    void start();
     return () => {
-      cancelled = true;
+      connection.current += 1;
     };
-  }, [dispatch]);
+  }, [start]);
+
+  const recover = useCallback(async () => {
+    const from = phaseNow.current;
+    if (from !== 'sessionEnded' && from !== 'otherAccount') return;
+    connection.current += 1;
+    const own = connection.current;
+    setPhase('checking');
+    let keycloak: Keycloak;
+    try {
+      keycloak = await renewKeycloak();
+    } catch {
+      if (connection.current === own) setPhase(from, 'unavailable');
+      return;
+    }
+    if (connection.current !== own) {
+      keycloak.clearToken();
+      return;
+    }
+    if (!keycloak.token) {
+      setPhase('sessionEnded', 'notSignedIn');
+      return;
+    }
+    // In one step with the owner check in `connect`: nothing can use it between.
+    window.keycloak = keycloak;
+    connect(keycloak, own);
+  }, [connect, setPhase]);
+
+  const isWaiting = phase === 'sessionEnded' || phase === 'otherAccount';
+  useEffect(
+    () => (isWaiting ? onSignInAnnounced(() => void recover()) : undefined),
+    [isWaiting, recover]
+  );
+
+  const login = useCallback<AuthContextType['login']>(
+    (opts) => {
+      switch (phaseNow.current) {
+        case 'ready':
+          void window.keycloak?.login({ ...opts });
+          break;
+        case 'sessionEnded':
+        case 'otherAccount':
+          setPhase(
+            phaseNow.current,
+            openSignInWindow(phaseNow.current === 'otherAccount')
+              ? undefined
+              : 'windowBlocked'
+          );
+          break;
+        default: // No answer yet, or leaving: there is nothing to sign in to.
+      }
+    },
+    [setPhase]
+  );
 
   const value = useMemo<AuthContextType>(
     () => ({
-      ready,
+      ready: phase !== 'starting' && phase !== 'unavailable',
+      phase,
+      recoveryProblem,
       ...session,
-      login: (opts) => window.keycloak?.login({ ...opts }),
-      logout: () => {
+      login,
+      logout: (redirectUri = window.location.origin) => {
+        // Before the session is cleared: a page that needs one must not start
+        // a sign-in, which would overtake the logout (#114).
+        setPhase('signingOut');
         endProjectSession();
         dispatch(apiStore.util.resetApiState());
         currentKey.current = undefined;
         setSession(emptySession);
-        return window.keycloak?.logout({ redirectUri: window.location.origin });
+        return window.keycloak?.logout({ redirectUri });
+      },
+      retry: () => void start(),
+      recover: () => void recover(),
+      discardAndLeave: () => {
+        discardUnsavedWork();
+        // A full load: nothing of the previous account stays in memory.
+        leave('/');
       },
       hasRole: (role) => session.roles.includes(role),
     }),
-    [ready, session, dispatch]
+    [
+      phase,
+      recoveryProblem,
+      session,
+      login,
+      dispatch,
+      setPhase,
+      start,
+      recover,
+      leave,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
