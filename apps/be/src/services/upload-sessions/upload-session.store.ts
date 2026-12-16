@@ -17,7 +17,7 @@ import {
   type UploadSessionStatus,
 } from '@libs/schemas';
 
-/** Persisted state of an upload session (`<root>/<uploadId>/session.json`). */
+/** Persisted state of an upload session. The storage namespace is authoritative. */
 interface SessionRecordBase {
   uploadId: string;
   patientId: string;
@@ -73,12 +73,19 @@ export const validProjectIntent = (intent: ProjectSessionIntent) =>
 
 /** File system layout of the session store. */
 export class SessionPaths {
-  constructor(readonly rootDir: string) {}
+  constructor(
+    readonly rootDir: string,
+    readonly kind: 'legacy' | 'project' = 'legacy'
+  ) {}
 
   /** Throws for anything that is not a UUID, before it is used in a path. */
   dir(uploadId: string) {
     if (!isValidUploadId(uploadId)) throw new Error('Invalid upload id');
-    return path.join(this.rootDir, uploadId.toLowerCase());
+    return path.join(
+      this.rootDir,
+      ...(this.kind === 'project' ? ['project-v2'] : []),
+      uploadId.toLowerCase()
+    );
   }
   record(uploadId: string) {
     return path.join(this.dir(uploadId), 'session.json');
@@ -118,11 +125,11 @@ export const readRecord = async (
       await readFile(paths.record(uploadId), 'utf8')
     ) as SessionRecord;
     if (record.uploadId !== uploadId.toLowerCase()) return null;
-    if (record.version === 1) {
+    if (paths.kind === 'legacy' && record.version === 1) {
       // A malformed scoped record must never be interpreted as legacy.
       return record.projectIntent === undefined ? record : null;
     }
-    if (record.version !== 2) return null;
+    if (paths.kind !== 'project' || record.version !== 2) return null;
     const intent = record.projectIntent;
     if (
       !validProjectIntent(intent) ||
@@ -144,6 +151,12 @@ export const writeRecord = async (
   paths: SessionPaths,
   record: SessionRecord
 ) => {
+  if (
+    (paths.kind === 'legacy' && record.version !== 1) ||
+    (paths.kind === 'project' && record.version !== 2)
+  ) {
+    throw new Error('Session storage namespace mismatch');
+  }
   const target = paths.record(record.uploadId);
   const temp = `${target}.${randomBytes(6).toString('hex')}.tmp`;
   await writeFile(temp, JSON.stringify(record, null, 2), { mode: 0o600 });

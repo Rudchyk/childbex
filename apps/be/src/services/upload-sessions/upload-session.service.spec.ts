@@ -791,7 +791,12 @@ describe('project-scoped upload intent (#101.2)', () => {
     expect(session).toMatchObject({ projectId: A, targetKind: 'NEW' });
     expect(session.patientId).not.toBe(PATIENT);
     expect(JSON.stringify(session)).not.toContain('Private draft');
-    const recordPath = path.join(root, session.uploadId, 'session.json');
+    const recordPath = path.join(
+      root,
+      'project-v2',
+      session.uploadId,
+      'session.json'
+    );
     const record = JSON.parse(await readFile(recordPath, 'utf8'));
     expect(record).toMatchObject({
       version: 2,
@@ -861,7 +866,11 @@ describe('project-scoped upload intent (#101.2)', () => {
       service.cancel(first.uploadId, OWNER),
       'SESSION_NOT_FOUND'
     );
-    expect(await sessionFiles(first.uploadId)).toEqual([]);
+    expect(
+      await readdir(
+        path.join(root, 'project-v2', first.uploadId, 'chunks')
+      ).catch(() => [])
+    ).toEqual([]);
   });
 
   it('reuses chunk validation and idempotency, but can never publish via legacy or project complete', async () => {
@@ -896,7 +905,9 @@ describe('project-scoped upload intent (#101.2)', () => {
       status: UploadSessionStatus.UPLOADING,
       missingChunks: [],
     });
-    expect(await sessionFiles(id)).toHaveLength(3);
+    expect(
+      await readdir(path.join(root, 'project-v2', id, 'chunks')).catch(() => [])
+    ).toHaveLength(3);
     await service.cancel(id, OWNER, A);
     await expectCode(service.get(id, OWNER, A), 'SESSION_NOT_FOUND');
   });
@@ -908,9 +919,30 @@ describe('project-scoped upload intent (#101.2)', () => {
     await expectCode(createProject(A), 'TOO_MANY_SESSIONS');
   });
 
+  it('shares the global byte reservation across both namespaces', async () => {
+    service = createService({ maxActiveBytesTotal: FILE.length * 2 });
+    await service.createProject({
+      ownerSub: OWNER,
+      fileName: 'synthetic.zip',
+      fileSize: FILE.length,
+      intent: {
+        projectId: A,
+        ownerName: 'Synthetic admin',
+        target: { kind: 'NEW', name: 'Synthetic draft' },
+      },
+    });
+    await createSession();
+    await expectCode(createProject(B), 'INSUFFICIENT_STORAGE');
+  });
+
   it('never adopts a v1 or malformed v2 record into another mode on recovery', async () => {
     const session = await createProject();
-    const filename = path.join(root, session.uploadId, 'session.json');
+    const filename = path.join(
+      root,
+      'project-v2',
+      session.uploadId,
+      'session.json'
+    );
     const record = JSON.parse(await readFile(filename, 'utf8'));
     await writeFile(filename, JSON.stringify({ ...record, version: 1 }));
     await expectCode(
@@ -918,6 +950,23 @@ describe('project-scoped upload intent (#101.2)', () => {
       'SESSION_NOT_FOUND'
     );
     await expectCode(service.get(session.uploadId, OWNER), 'SESSION_NOT_FOUND');
+    // Both fields can be changed together; the directory still identifies v2.
+    await writeFile(
+      filename,
+      JSON.stringify({ ...record, version: 1, projectIntent: undefined })
+    );
+    service = createService();
+    await service.init();
+    await service.cleanup();
+    await expectCode(service.get(session.uploadId, OWNER), 'SESSION_NOT_FOUND');
+    await expectCode(
+      service.complete(session.uploadId, OWNER),
+      'SESSION_NOT_FOUND'
+    );
+    expect(
+      (await service.listForOwner(OWNER)).map((entry) => entry.uploadId)
+    ).not.toContain(session.uploadId);
+    expect(imported).toEqual([]);
     await writeFile(
       filename,
       JSON.stringify({ ...record, projectIntent: null })
@@ -927,6 +976,41 @@ describe('project-scoped upload intent (#101.2)', () => {
       'SESSION_NOT_FOUND'
     );
     await expectCode(service.get(session.uploadId, OWNER), 'SESSION_NOT_FOUND');
+  });
+
+  it('discards a streamed chunk if the project archives before commit', async () => {
+    const session = await createProject();
+    let releaseStream!: () => void;
+    let markStreaming!: () => void;
+    const streaming = new Promise<void>((resolve) => (markStreaming = resolve));
+    const streamGate = new Promise<void>(
+      (resolve) => (releaseStream = resolve)
+    );
+    const data = chunkOf(0);
+    let active = true;
+    async function* delayedBody() {
+      markStreaming();
+      await streamGate;
+      yield new Uint8Array(data);
+    }
+    const pending = put(session.uploadId, 0, {
+      projectId: A,
+      body: delayedBody(),
+      commitGuard: async (commit) => {
+        if (!active) throw new Error('archived');
+        return commit();
+      },
+    });
+    await streaming;
+    active = false;
+    releaseStream();
+    await expect(pending).rejects.toThrow('archived');
+    expect(
+      await readdir(path.join(root, 'project-v2', session.uploadId, 'chunks'))
+    ).toEqual([]);
+    expect(await service.get(session.uploadId, OWNER, A)).toMatchObject({
+      receivedChunks: [],
+    });
   });
 
   it('rejects a malformed intent before creating a session directory', async () => {

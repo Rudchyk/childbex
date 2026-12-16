@@ -33,6 +33,16 @@ jest.mock('../../../services/patients.service', () => ({
 jest.mock('../../../services/project-access.service', () => ({
   ...jest.requireActual('../../../services/project-access.service'),
   withProjectRead: (read: (transaction: unknown) => unknown) => read({}),
+  withActiveProjectWrite: (
+    projectId: string,
+    write: (transaction: unknown) => unknown
+  ) => {
+    if (mockArchived || projectId === UNKNOWN) {
+      const { HTTPError } = jest.requireActual('fets');
+      throw new HTTPError(404, 'Not found', {}, { message: 'Not found.' });
+    }
+    return write({});
+  },
 }));
 jest.mock('../../../services/project-read.service', () => ({
   ...jest.requireActual('../../../services/project-read.service'),
@@ -299,7 +309,7 @@ describe('project upload HTTP', () => {
       status: 'uploading',
     });
     const raw = JSON.parse(
-      await readFile(path.join(root, id, 'session.json'), 'utf8')
+      await readFile(path.join(root, 'project-v2', id, 'session.json'), 'utf8')
     );
     expect(raw).toMatchObject({ version: 2, projectIntent: { projectId: A } });
     expect(patientCreate).not.toHaveBeenCalled();

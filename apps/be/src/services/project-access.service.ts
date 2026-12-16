@@ -121,6 +121,22 @@ export const requireActiveProject = async (
   return project;
 };
 
+/** Serialize short upload state commits with setProjectArchived's row update. */
+export const withActiveProjectWrite = <T>(
+  projectId: string,
+  write: (transaction: Transaction) => Promise<T>
+) =>
+  sequelize.transaction(async (transaction) => {
+    if (!validProjectId(projectId)) throw notFound();
+    const project = await ResearchProject.findByPk(projectId, {
+      lock: transaction.LOCK.UPDATE,
+      transaction,
+    });
+    if (!project || project.status !== ResearchProjectStatus.ACTIVE)
+      throw notFound();
+    return write(transaction);
+  });
+
 export const getManagedProject = async (projectId: string) => {
   if (!validProjectId(projectId)) throw notFound();
   const project = await ResearchProject.findByPk(projectId);

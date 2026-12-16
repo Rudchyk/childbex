@@ -40,7 +40,7 @@ import {
   getManagedProject,
   requireActiveProject,
   requireProjectAdmin,
-  withProjectRead,
+  withActiveProjectWrite,
 } from '../../../services/project-access.service';
 import { projectPatient } from '../../../services/project-read.service';
 import { isArchiveError } from '../../../services/archive/archive.errors';
@@ -343,35 +343,46 @@ router
         if (target.kind === 'NEW' && !target.name.trim()) {
           throw getInvalidRequestError('A patient name is required.');
         }
-        const project = await requireActiveProject(request.params.projectId);
-        // No global patient discovery from an arbitrary patient ID. The
-        // archive selection workflow belongs to #102.
-        const scopedTarget =
-          target.kind === 'EXISTING'
-            ? await withProjectRead(async (transaction) => {
-                const patient = await projectPatient(
-                  project.id,
-                  target.patientId,
-                  transaction
-                );
-                if (!patient) throw getNotFoundError('patient');
-                return { kind: 'EXISTING' as const, patientId: patient.id };
-              })
-            : { ...target, name: target.name.trim() };
+        const session = await withActiveProjectWrite(
+          request.params.projectId,
+          async (transaction) => {
+            // No global patient discovery from an arbitrary patient ID. The
+            // archive selection workflow belongs to #102.
+            const patient =
+              target.kind === 'EXISTING'
+                ? await projectPatient(
+                    request.params.projectId,
+                    target.patientId,
+                    transaction
+                  )
+                : null;
+            const patientId = patient?.id;
+            if (target.kind === 'EXISTING' && !patientId)
+              throw getNotFoundError('patient');
+            const scopedTarget =
+              target.kind === 'EXISTING'
+                ? { kind: 'EXISTING' as const, patientId: patientId as string }
+                : { ...target, name: target.name.trim() };
 
-        const token = getSecurityContentFromResponse(ctx as Ctx);
-        const ownerName =
-          [token.name, token.preferred_username, actor.id].find(
-            (value): value is string =>
-              typeof value === 'string' && !!value.trim()
-          ) ?? actor.id;
-        const session = await uploadSessionService.createProject({
-          ownerSub: actor.id,
-          fileName,
-          fileSize,
-          clientFingerprint,
-          intent: { projectId: project.id, target: scopedTarget, ownerName },
-        });
+            const token = getSecurityContentFromResponse(ctx as Ctx);
+            const ownerName =
+              [token.name, token.preferred_username, actor.id].find(
+                (value): value is string =>
+                  typeof value === 'string' && !!value.trim()
+              ) ?? actor.id;
+            return uploadSessionService.createProject({
+              ownerSub: actor.id,
+              fileName,
+              fileSize,
+              clientFingerprint,
+              intent: {
+                projectId: request.params.projectId,
+                target: scopedTarget,
+                ownerName,
+              },
+            });
+          }
+        );
         return Response.json(projectView(session), {
           status: 201,
           headers: projectHeaders(),
@@ -469,6 +480,8 @@ router
           sha256: headers.get(UPLOAD_CHUNK_SHA256_HEADER),
           contentLength: headers.get('content-length'),
           body: request.body as unknown as AsyncIterable<Uint8Array> | null,
+          commitGuard: (commit) =>
+            withActiveProjectWrite(project.id, () => commit()),
         });
         if (stored)
           return Response.json(projectView(session), {

@@ -66,6 +66,8 @@ export interface PutChunkInput {
   sha256: string | null;
   contentLength: string | null;
   body: AsyncIterable<Uint8Array> | null;
+  /** Runs only after the HTTP body has been received and verified. */
+  commitGuard?: <T>(commit: () => Promise<T>) => Promise<T>;
 }
 
 const { UPLOADING, ASSEMBLING, PROCESSING, COMPLETED, FAILED } =
@@ -129,6 +131,7 @@ const rethrowStorageError = (error: unknown): never => {
  */
 export class UploadSessionService {
   private readonly paths: SessionPaths;
+  private readonly projectPaths: SessionPaths;
   private readonly mutex = new KeyedMutex();
   private readonly jobs = new Map<string, Promise<void>>();
   private readonly chunkWrites = new Map<string, number>();
@@ -140,6 +143,7 @@ export class UploadSessionService {
     private readonly deps: UploadSessionDeps
   ) {
     this.paths = new SessionPaths(config.rootDir);
+    this.projectPaths = new SessionPaths(config.rootDir, 'project');
   }
 
   private now() {
@@ -244,7 +248,7 @@ export class UploadSessionService {
     projectId?: string
   ) {
     if (!isValidUploadId(uploadId)) throw sessionNotFound();
-    const record = await readRecord(this.paths, uploadId);
+    const record = await readRecord(this.pathsFor(projectId), uploadId);
     if (
       !record ||
       record.ownerSub !== ownerSub ||
@@ -254,6 +258,10 @@ export class UploadSessionService {
       throw sessionNotFound();
     }
     return record;
+  }
+
+  private pathsFor(projectId?: string) {
+    return projectId === undefined ? this.paths : this.projectPaths;
   }
 
   private inScope(record: SessionRecord, projectId?: string) {
@@ -271,16 +279,19 @@ export class UploadSessionService {
   }
 
   private async listRecords(): Promise<SessionRecord[]> {
-    let names: string[];
-    try {
-      names = await readdir(this.config.rootDir);
-    } catch {
-      return [];
-    }
-    const records = await Promise.all(
-      names.filter(isValidUploadId).map((id) => readRecord(this.paths, id))
+    const lists = await Promise.all(
+      [this.paths, this.projectPaths].map(async (paths) => {
+        const root =
+          paths.kind === 'project'
+            ? path.join(paths.rootDir, 'project-v2')
+            : paths.rootDir;
+        const names = await readdir(root).catch(() => []);
+        return Promise.all(
+          names.filter(isValidUploadId).map((id) => readRecord(paths, id))
+        );
+      })
     );
-    return records.filter((r): r is SessionRecord => !!r);
+    return lists.flat().filter((r): r is SessionRecord => !!r);
   }
 
   private holdsStorage(record: SessionRecord) {
@@ -408,14 +419,15 @@ export class UploadSessionService {
         expiresAt: now,
       };
       this.touch(record);
+      const paths = this.pathsFor(projectIntent?.projectId);
       try {
-        await mkdir(this.paths.chunksDir(uploadId), {
+        await mkdir(paths.chunksDir(uploadId), {
           recursive: true,
           mode: 0o700,
         });
-        await writeRecord(this.paths, record);
+        await writeRecord(paths, record);
       } catch (error) {
-        await removeSessionDir(this.paths, uploadId).catch(() => undefined);
+        await removeSessionDir(paths, uploadId).catch(() => undefined);
         rethrowStorageError(error);
       }
       logger.info(
@@ -561,18 +573,20 @@ export class UploadSessionService {
     }
     this.chunkWrites.set(uploadId, writes + 1);
 
-    const temp = this.paths.incoming(uploadId, index);
+    const temp = this.pathsFor(input.projectId).incoming(uploadId, index);
     this.incomingFiles.add(temp);
     try {
       await this.receiveBody(input.body, temp, expectedSize, sha256);
       return await this.mutex.run(uploadId, () =>
-        this.commitChunk(
-          uploadId,
-          input.ownerSub,
-          input.projectId,
-          index,
-          sha256,
-          temp
+        (input.commitGuard ?? ((commit) => commit()))(() =>
+          this.commitChunk(
+            uploadId,
+            input.ownerSub,
+            input.projectId,
+            index,
+            sha256,
+            temp
+          )
         )
       );
     } catch (error) {
@@ -646,7 +660,8 @@ export class UploadSessionService {
         'A different chunk with this index was already uploaded.'
       );
     }
-    const target = this.paths.chunk(uploadId, index);
+    const paths = this.pathsFor(projectId);
+    const target = paths.chunk(uploadId, index);
     try {
       await link(temp, target);
     } catch (error) {
@@ -658,7 +673,7 @@ export class UploadSessionService {
     }
     record.chunks[index] = sha256;
     this.touch(record);
-    await writeRecord(this.paths, record);
+    await writeRecord(paths, record);
     return { stored: true, session: this.toView(record) };
   }
 
@@ -926,7 +941,7 @@ export class UploadSessionService {
           'The archive is already being processed and cannot be cancelled.'
         );
       }
-      await removeSessionDir(this.paths, record.uploadId);
+      await removeSessionDir(this.pathsFor(projectId), record.uploadId);
       logger.info({ uploadId: record.uploadId }, 'upload session cancelled');
     });
   }
@@ -978,38 +993,42 @@ export class UploadSessionService {
    * sessions whose assembly/import was interrupted by a restart.
    */
   async cleanup() {
-    let names: string[];
-    try {
-      names = await readdir(this.config.rootDir);
-    } catch {
-      return;
-    }
-    for (const name of names.filter(isValidUploadId)) {
-      await this.mutex
-        .run(name, () => this.cleanupSession(name))
-        .catch((error) =>
-          logger.error({ err: error, uploadId: name }, 'session cleanup failed')
-        );
+    for (const paths of [this.paths, this.projectPaths]) {
+      const root =
+        paths.kind === 'project'
+          ? path.join(paths.rootDir, 'project-v2')
+          : paths.rootDir;
+      const names = await readdir(root).catch(() => []);
+      for (const name of names.filter(isValidUploadId)) {
+        await this.mutex
+          .run(name, () => this.cleanupSession(name, paths))
+          .catch((error) =>
+            logger.error(
+              { err: error, uploadId: name },
+              'session cleanup failed'
+            )
+          );
+      }
     }
   }
 
-  private async cleanupSession(uploadId: string) {
+  private async cleanupSession(uploadId: string, paths: SessionPaths) {
     if (this.jobs.has(uploadId)) return;
-    const dir = this.paths.dir(uploadId);
-    const record = await readRecord(this.paths, uploadId);
+    const dir = paths.dir(uploadId);
+    const record = await readRecord(paths, uploadId);
     if (!record) {
       // Unreadable or half-created session directory.
       const info = await stat(dir).catch(() => null);
       if (info && this.now() - info.mtimeMs > this.config.sessionTtlMs) {
-        await removeSessionDir(this.paths, uploadId);
+        await removeSessionDir(paths, uploadId);
       }
       return;
     }
 
     if (record.status === ASSEMBLING || record.status === PROCESSING) {
       // No job runs in this process: it was interrupted by a restart.
-      await rm(this.paths.assembling(uploadId), { force: true });
-      const assembled = await exists(this.paths.assembled(uploadId));
+      await rm(paths.assembling(uploadId), { force: true });
+      const assembled = await exists(paths.assembled(uploadId));
       if (assembled && record.sha256) {
         record.status = FAILED;
         record.retryable = true;
@@ -1019,31 +1038,31 @@ export class UploadSessionService {
         };
       } else {
         // Chunks are only deleted after a successful assembly.
-        await rm(this.paths.assembled(uploadId), { force: true });
+        await rm(paths.assembled(uploadId), { force: true });
         record.status = UPLOADING;
       }
       this.touch(record);
-      await writeRecord(this.paths, record);
-      await releaseLock(this.paths, uploadId);
+      await writeRecord(paths, record);
+      await releaseLock(paths, uploadId);
       logger.warn({ uploadId }, 'interrupted upload session recovered');
       return;
     }
 
     if (this.now() > Date.parse(record.expiresAt)) {
-      await removeSessionDir(this.paths, uploadId);
+      await removeSessionDir(paths, uploadId);
       return;
     }
 
     // The patient was deleted (e.g. before sessions were removed on delete):
     // the upload can never be imported. Only a definite "no" removes data.
     if (!(await this.patientExists(record))) {
-      await removeSessionDir(this.paths, uploadId);
+      await removeSessionDir(paths, uploadId);
       logger.info({ uploadId }, 'removed upload session of a deleted patient');
       return;
     }
 
     if (record.status === UPLOADING) {
-      const chunksDir = this.paths.chunksDir(uploadId);
+      const chunksDir = paths.chunksDir(uploadId);
       for (const file of await readdir(chunksDir).catch(() => [])) {
         const full = path.join(chunksDir, file);
         if (!file.startsWith('.incoming-') || this.incomingFiles.has(full)) {

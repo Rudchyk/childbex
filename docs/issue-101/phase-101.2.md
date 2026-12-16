@@ -39,13 +39,29 @@ by both versions; a mode switch cannot bypass quotas.
 
 ## Storage and safety boundary
 
-Legacy records remain v1; v2 records contain a private, immutable project
-intent (project ID, token owner and target). Atomic private session records
-survive backend restarts. NEW targets are not subject to deleted-patient cleanup
-before the Patient exists. Malformed scoped records fail closed. A v2 record
-cannot enter legacy completion or ingestion; the completion route remains gated
-even after all chunks have been uploaded. No migration or new DB row is needed
-for this phase. Do not enable a GUI import workflow based on this API alone.
+Legacy v1 sessions remain under `<root>/<uploadId>`; project v2 sessions
+live under `<root>/project-v2/<uploadId>`. Both namespaces share one
+reservation scan, global byte limit, and per-user session limit. The path
+namespace is authoritative: a record whose version does not match its
+directory is unreadable. In particular, changing both `version` to 1 and
+removing `projectIntent` from a v2 record cannot expose it through the
+legacy API, even after restart or cleanup. Existing v1 sessions need no
+migration. Unreadable directories are only expired by normal cleanup.
+
+Project creation and chunk commit acquire the ResearchProject row UPDATE lock
+used by `setProjectArchived()`, and check ACTIVE while holding it. Chunk
+streaming and checksum verification finish before the transaction starts.
+The order is project row → session creation mutex for create, and session
+mutex → project row for chunk commit; neither path acquires the other's
+mutex, and archive only takes the project row. A rejected chunk removes its
+temporary file. Read and cancel remain available to the owner after archive.
+
+The namespace boundary protects against edits to session metadata alone. It
+does not protect against full compromise of the filesystem (including moving
+or rewriting directories) or the backend. v2 records retain their private
+intent (project ID, token owner and target); no Patient is created in this
+phase. Project completion remains gated even after every chunk is uploaded.
+Do not enable a GUI import workflow based on this API alone.
 
 #101.3 must implement the scoped publication transaction, final authorization and
 project/target validation under the appropriate locks, exact UID/content conflict
