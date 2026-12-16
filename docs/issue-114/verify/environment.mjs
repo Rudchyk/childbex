@@ -100,6 +100,8 @@ const startKeycloak = async (dir, origins) => {
       keys = r.body.keys;
       return r.status === 200;
     }, 180);
+    // The first sign-in page of a new container can take longer than the GUI waits.
+    await request('GET', `/realms/childbex/protocol/openid-connect/auth?client_id=dashboard&response_type=code&scope=openid&code_challenge=${'x'.repeat(43)}&code_challenge_method=S256&redirect_uri=${encodeURIComponent(`${origins[0]}/`)}`);
   } catch (error) {
     stop();
     throw error;

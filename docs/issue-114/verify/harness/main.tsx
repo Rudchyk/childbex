@@ -9,7 +9,7 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { AuthProvider } from '../../../../apps/gui/src/auth/AuthProvider';
 import { ProtectedRoute } from '../../../../apps/gui/src/auth/ProtectedRoute';
-import { tokenSubject } from '../../../../apps/gui/src/auth/reauth';
+import { ensureFreshToken, tokenSubject } from '../../../../apps/gui/src/auth/reauth';
 import { registerUnsavedWork } from '../../../../apps/gui/src/auth/unsavedWork';
 import { HeadProvider } from '../../../../apps/gui/src/head/HeadProvider';
 import { HeaderAuth } from '../../../../apps/gui/src/components/lib/Header/HeaderAuth';
@@ -29,6 +29,8 @@ const set = (next: Draft[]) => {
 registerUnsavedWork({ subjects: () => drafts.map((d) => d.subject), discard: () => set([]) });
 
 const send = async (draft: Draft) => {
+  // As the application's own requests do: refresh first, then check the user.
+  await ensureFreshToken(window.keycloak);
   const token = window.keycloak?.token;
   if (tokenSubject(token) !== draft.subject) return;
   const response = await fetch('/api/v1/synthetic-draft', {

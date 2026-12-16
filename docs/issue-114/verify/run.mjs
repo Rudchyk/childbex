@@ -3,7 +3,7 @@
 //
 //   npx nx build gui                                              # dist/apps/gui
 //   npx vite build -c docs/issue-114/verify/harness/vite.config.ts   # dist/114/harness
-//   node docs/issue-114/verify/run.mjs dist/apps/gui <outDir> [A1,H1,...]
+//   node docs/issue-114/verify/run.mjs dist/apps/gui <outDir> [A1,H1,...] [test page build]
 //
 // Scenarios A* use the production GUI build. Scenarios H* need unsaved work,
 // which nothing on `main` registers yet: they use the same sign-in code in the
@@ -17,7 +17,8 @@ import { openBrowser } from './browser.mjs';
 
 const build = resolve(process.argv[2]);
 const out = resolve(process.argv[3]);
-const only = process.argv[4] ? new Set(process.argv[4].split(',')) : null;
+const only = process.argv[4] && process.argv[4] !== 'all' ? new Set(process.argv[4].split(',')) : null;
+const testPage = process.argv[5] ?? 'dist/114/harness';
 mkdirSync(out, { recursive: true });
 const results = [];
 let current = '';
@@ -26,7 +27,7 @@ const check = (name, ok, info = '') => {
   console.log(ok ? 'PASS' : 'FAIL', current, name, ok ? '' : results.at(-1).info);
 };
 
-await withEnvironment({ gui: { dir: build, port: 4820 }, ...(only && ![...only].some((id) => id.startsWith('H')) ? {} : { harness: { dir: 'dist/114/harness', port: 4821 } }) }, async (env) => {
+await withEnvironment({ gui: { dir: build, port: 4820 }, ...(only && ![...only].some((id) => id.startsWith('H')) ? {} : { harness: { dir: testPage, port: 4821 } }) }, async (env) => {
   const { keycloak, servers } = env;
   const gui = servers.gui;
   let port = 9840;
@@ -169,6 +170,52 @@ await withEnvironment({ gui: { dir: build, port: 4820 }, ...(only && ![...only].
     check('the idle page notices the end of the session when its first token expires', left, { at: await w.ev('location.href'), text: await w.text() });
   });
 
+  /** F114-1: how long after the expiry of an access token the page may take to close. */
+  const LIMIT_MS = 10_000;
+  /** Keycloak stops answering 3 s before the access token of this page expires. */
+  const stallBeforeExpiry = async (w) => {
+    let expiry = 0;
+    await until('a token with some life left', async () => {
+      expiry = (await w.ev('(window.keycloak.tokenParsed.exp + window.keycloak.timeSkew) * 1000')) || 0;
+      return expiry - Date.now() > 8000;
+    }, 40);
+    await sleep(expiry - Date.now() - 3000);
+    keycloak.pause();
+    return expiry;
+  };
+  /** Milliseconds after the expiry at which `test` became true. */
+  const closedAfter = async (expiry, test) => {
+    const closed = await until('the page to close', test, 45).then(() => true, () => false);
+    return closed ? Date.now() - expiry : null;
+  };
+  // 1.5 s more: the polling and the rendering.
+  const inTime = (ms) => ms !== null && ms > 0 && ms <= LIMIT_MS + 1500;
+
+  await scenario('A8', 'Keycloak stops answering just before the token expires, nothing unsaved', async () => {
+    await keycloak.realm({ accessTokenLifespan: 20 });
+    const w = await browser('a8');
+    await enter(w, 'alpha', `${gui.origin}/dashboard`);
+    await w.ev('window.sameDocument = true');
+    const first = await w.ev('window.keycloak.token');
+    await until('a refreshed token', async () => (await w.ev('window.keycloak?.token')) !== first, 40);
+    check('a normal refresh keeps the session and the page', (await signedIn(w)) && (await w.ev('window.sameDocument === true')));
+    // The closed page leaves for the sign-in at once, and Chrome runs no script of
+    // the tools while that waits for an answer: the page notes the time itself.
+    await w.ev(`void setInterval(() => {
+      if (!localStorage.closedAt && !window.keycloak?.token && /Redirecting to login/.test(document.body.innerText)) localStorage.closedAt = Date.now();
+    }, 100)`);
+    const expiry = await stallBeforeExpiry(w);
+    try {
+      await sleep(expiry + LIMIT_MS + 3000 - Date.now());
+    } finally {
+      keycloak.unpause();
+    }
+    await until('a session again', () => signedIn(w), 40);
+    const closedAt = Number(await w.ev('localStorage.closedAt ?? 0'));
+    check('the page closed within the limit after the expiry', inTime(closedAt ? closedAt - expiry : null), { ms: closedAt ? closedAt - expiry : null });
+    check('when Keycloak answers again, the user is back on the page', (await w.ev('location.pathname')) === '/dashboard');
+  });
+
   // ------------------------------------------------------------ unsaved work
   const harness = servers.harness;
   const SECRET = /synthetic-secret/;
@@ -254,6 +301,68 @@ await withEnvironment({ gui: { dir: build, port: 4820 }, ...(only && ![...only].
     }
   });
 
+  /** The page with a draft closes although the refresh is never answered. Keycloak stays paused. */
+  const closesWhileStalled = async (w) => {
+    const expiry = await stallBeforeExpiry(w);
+    w.tokenAnswers.length = 0;
+    // A request the user starts now has to wait for the refresh.
+    await w.press('Retry');
+    const ms = await closedAfter(expiry, async () => (await w.text()).includes('Your session has ended'));
+    check('the page closes within the limit after the expiry', inTime(ms), { ms });
+    const state = await hidden(w);
+    check('the work is hidden and kept, this tab has no token, and the waiting request was not sent', isHidden(state) && writes().length === 1 && w.asked === 0, { state, writes: writes().length });
+  };
+  /** The answer to the stalled refresh arrives now; it must change nothing. */
+  const lateAnswer = async (w) => {
+    keycloak.unpause();
+    await until('the late answer of the refresh', () => w.tokenAnswers.length > 0, 40);
+    await sleep(3000);
+    const state = await hidden(w);
+    check('the late answer of the refresh restores nothing', w.tokenAnswers[0] === 200 && isHidden(state) && writes().length === 1 && (await w.text()).includes('Your session has ended'), { answers: w.tokenAnswers, state });
+  };
+
+  /** The tab still holds the work, hidden, and nothing of it was sent. */
+  const waitsForOwner = async (w) => isHidden(await hidden(w)) && (await w.text()).includes('belongs to another account') && (await w.ev('window.sameDocument === true')) && w.asked === 0 && writes().length === 1;
+
+  await scenario('H5', 'Keycloak stops answering just before the token expires, unsaved work, same user', async () => {
+    await keycloak.realm({ accessTokenLifespan: 20 });
+    const { w, first } = await withDraft('h5');
+    try {
+      await closesWhileStalled(w);
+      await w.shot('H5-closed');
+      await lateAnswer(w);
+    } finally {
+      await Promise.resolve().then(keycloak.unpause).catch(() => undefined);
+    }
+    await w.press('I have signed in');
+    await continues(w, first);
+  });
+
+  await scenario('H6', 'as H5, but another account signs in, then the owner comes back', async () => {
+    await keycloak.realm({ accessTokenLifespan: 20 });
+    const { w, first } = await withDraft('h6');
+    try {
+      await closesWhileStalled(w);
+      await lateAnswer(w);
+    } finally {
+      await Promise.resolve().then(keycloak.unpause).catch(() => undefined);
+    }
+    await keycloak.realm({ accessTokenLifespan: 300 });
+    await keycloak.revoke('alpha');
+    await w.press('Sign in again');
+    const beta = await w.window();
+    await beta.signIn('beta');
+    await beta.gone();
+    await w.says('belongs to another account', 40);
+    check('the other account sees and sends nothing', await waitsForOwner(w));
+
+    await w.press('Sign in with that account');
+    const owner = await w.window();
+    await owner.signIn('alpha');
+    await owner.gone();
+    await continues(w, first);
+  });
+
   /** The session of alpha ends in another tab, and beta signs in there. */
   const betaSignsIn = async (w) => {
     const tab = await w.tab(`${gui.origin}/patients`);
@@ -301,6 +410,58 @@ await withEnvironment({ gui: { dir: build, port: 4820 }, ...(only && ![...only].
     await enter(w, 'beta', `${harness.origin}/draft`);
     await w.says('Nothing unsaved');
     check('the other account then works normally and finds nothing; nothing was sent', writes().length === 1 && (await w.ev('window.keycloak.tokenParsed.sub')) === keycloak.users.beta.id, writes());
+  });
+
+  await scenario('H7', 'switching accounts: the sign-out of the other account is aborted, then stalls', async () => {
+    const { w, first } = await withDraft('h7');
+    await betaSignsIn(w);
+    // The window the button will use, opened early so that its requests can be held.
+    // Chrome lets no script of the tools run in a window whose navigation waits
+    // for an answer: its page (same origin) is read through the waiting tab.
+    await w.ev("void (window.signInWindow = window.open('about:blank', 'childbex-sign-in', 'popup,width=520,height=720'))");
+    const window = await w.window();
+    const text = () => w.ev('window.signInWindow.document.body.innerText');
+    const button = "[...window.signInWindow.document.querySelectorAll('button')].find((x) => x.textContent === 'Sign out again')";
+    const says = (what, seconds) => until(`the window says "${what}"`, async () => (await text()).includes(what), seconds);
+    const again = () => w.ev(`void ${button}.click()`);
+    const offered = () => w.ev(`!!${button}`);
+    const asked = { logout: 0, signIn: 0 };
+    window.listeners.push((m) => {
+      if (m.method === 'Network.requestWillBeSent' && m.params.type === 'Document' && /openid-connect\/auth/.test(m.params.request.url) && !/prompt=none/.test(m.params.request.url)) asked.signIn += 1;
+      if (m.method !== 'Fetch.requestPaused') return;
+      asked.logout += 1;
+      const { requestId } = m.params;
+      // 1st: the navigation is aborted. 2nd: Keycloak stops answering. Later: normal.
+      if (asked.logout === 1) void window.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' });
+      else {
+        if (asked.logout === 2) keycloak.pause();
+        void window.send('Fetch.continueRequest', { requestId });
+      }
+    });
+    await window.send('Network.enable');
+    await window.send('Fetch.enable', { patterns: [{ urlPattern: '*/protocol/openid-connect/logout*', requestStage: 'Request' }] });
+    try {
+      await w.press('Sign in with that account');
+      const saysStuck = () => says('You may still be signed in', 30).then(() => true, () => false);
+      const stuck = await saysStuck();
+      check('a sign-out that was aborted is explained in the window', stuck && asked.logout === 1, { asked, text: await text() });
+      if (!stuck) return;
+      await again();
+      await sleep(1500);
+      check('while the second attempt runs, no other one is offered', asked.logout === 2 && !(await offered()), asked);
+      check('a sign-out that stalls is explained too', await saysStuck(), asked);
+      const image = await window.send('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(out, 'H7-sign-out-stalled.png'), Buffer.from(image.data, 'base64'));
+      check('no sign-in was started meanwhile, and the waiting tab is unchanged', asked.signIn === 0 && (await waitsForOwner(w)), asked);
+      await again();
+      await until('the third attempt', () => asked.logout === 3);
+    } finally {
+      await Promise.resolve().then(keycloak.unpause).catch(() => undefined);
+    }
+    await window.signIn('alpha');
+    await window.gone();
+    check('then one sign-out and one sign-in follow, and the other account has no session in Keycloak', asked.logout === 3 && asked.signIn === 1 && (await keycloak.sessions('beta')) === 0 && (await keycloak.sessions('alpha')) === 1, asked);
+    await continues(w, first);
   });
 });
 current = 'environment';

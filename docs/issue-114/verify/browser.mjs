@@ -7,11 +7,12 @@ const SIGN_IN = `location.host === 'auth.childbex.com' && !!document.querySelect
 
 /** A second CDP connection, for a window opened by the page. */
 const attach = async (url) => {
+  const listeners = [];
   const ws = new WebSocket(url);
   await new Promise((done, fail) => { ws.onopen = done; ws.onerror = fail; });
   let id = 0;
   const pending = new Map();
-  ws.onmessage = (e) => { const m = JSON.parse(e.data); pending.get(m.id)?.(m); pending.delete(m.id); };
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); for (const l of listeners) l(m); pending.get(m.id)?.(m); pending.delete(m.id); };
   ws.onclose = () => { for (const done of pending.values()) done({ error: { message: 'the window closed' } }); };
   const send = (method, params = {}) => new Promise((done, fail) => {
     if (ws.readyState !== WebSocket.OPEN) { fail(new Error('the window closed')); return; }
@@ -20,7 +21,7 @@ const attach = async (url) => {
     ws.send(JSON.stringify({ id: own, method, params }));
   });
   return {
-    send, open: () => ws.readyState === WebSocket.OPEN, close: () => ws.close(),
+    send, listeners, open: () => ws.readyState === WebSocket.OPEN, close: () => ws.close(),
     evaluate: async (expression) => {
       const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture: true });
       if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 300));
@@ -43,11 +44,13 @@ export const openBrowser = async (env, out, name, port) => {
   const b = await launch(join(out, 'chrome', name), { port, width: 1200, height: 800, args: env.chromeArgs });
   const documents = [];
   const exceptions = [];
+  /** Statuses of Keycloak's answers to token requests (refreshes). */
+  const tokenAnswers = [];
   let slow = null;
   /** Tabs and windows already attached to. */
   const known = new Set();
   const w = {
-    b, documents, exceptions, leave: true, asked: 0,
+    b, documents, exceptions, tokenAnswers, leave: true, asked: 0,
     ev: (x) => b.evaluate(x),
     open: (url) => b.send('Page.navigate', { url }),
     text: () => b.evaluate('document.body.innerText'),
@@ -96,6 +99,8 @@ export const openBrowser = async (env, out, name, port) => {
     if (m.method === 'Runtime.exceptionThrown') exceptions.push((m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text).slice(0, 300));
     if (m.method === 'Network.requestWillBeSent' && m.params.type === 'Document')
       documents.push({ url: m.params.request.url, at: m.params.timestamp });
+    if (m.method === 'Network.responseReceived' && /openid-connect\/token$/.test(m.params.response.url))
+      tokenAnswers.push(m.params.response.status);
     if (m.method === 'Fetch.requestPaused')
       void sleep(slow?.ms ?? 0).then(() => b.send('Fetch.continueRequest', { requestId: m.params.requestId })).catch(() => undefined);
   });

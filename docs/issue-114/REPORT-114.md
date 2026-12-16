@@ -74,6 +74,51 @@ Failed runs on the way: the first browser run had 16 of 19. H1 failed because of
 - **Unsaved vote and comment drafts (#100) are still lost when the session ends.** They live inside the page that is removed. Outside this issue.
 - Not tested: production Keycloak, HTTPS, Cloudflare Access, browsers other than Chrome, the real backend.
 
-## 7. Run it again
+## 7. Phase 114.1: corrections after the independent review
+
+Sections 1 to 6 describe the reviewed version, `12f5a65`, and are unchanged, as is its evidence.
+
+### F114-1: the token expires while Keycloak does not answer
+
+**Cause.** The refresh starts when the access token expires, and keycloak-js waits for its answer without a limit. Until the browser itself gave up, the page stayed open: 37 s after the expiry in our runs.
+
+**Now.**
+- If the token has not been replaced **10 s after its expiry**, the session is closed: content hidden, cached API data dropped, authorization ended, token cleared. Unsaved work stays in memory and recovery works as in §2.
+- During those 10 s the content is still visible, but the application's API requests wait for the refresh. Images the Viewer has already queued keep the header they were queued with; with an expired token the backend refuses them.
+- When a session ends in any way, requests that wait for a refresh end at once, **unsent**. Before, they could wait for good, or go out later.
+- A late answer restores nothing: the old adapter has its new tokens cleared at once, also when a new session is already running.
+
+### F114-2: the sign-out stalls in the account-switch window
+
+`/sign-in?switch=1` now shows the same "Signing out…" as the protected pages, and after 5 s "You may still be signed in" with "Sign out again". After a click the button disappears for another 5 s, so there is one attempt at a time. No sign-in starts during a sign-out.
+
+### Checks
+
+| Real Keycloak, simulated backend | Reviewed build | Corrected |
+|---|---|---|
+| A8 Stalled refresh, nothing unsaved; normal refresh before it | **FAIL** | PASS |
+| H5 Stalled refresh, unsaved work, late answer, same user | **FAIL** (37 s) | PASS |
+| H6 As H5, then another account, then the owner | **FAIL** (37 s) | PASS |
+| H7 Switching accounts: sign-out aborted, then stalled | **FAIL** (empty window) | PASS |
+| A1 to A7, H1 to H4, assertions unchanged | 32 of 32 (§3) | 32 of 32 |
+| **Checks** | A8, H5 to H7: 4 of 10 | all scenarios: **56 of 56** |
+
+On the reviewed build H5 to H7 stop at the failure, so their later checks did not run there.
+
+- GUI unit tests: 1488 of 1488 in one full run. The unstable vote test of §4 passed this time; it was not changed.
+- New unit tests use a refresh that never settles: the limit, waiting requests, late success and late failure, recovery, another account, a refresh in time, a logout meanwhile. They failed before the correction, except the last two and the request bound to a user, which already behaved correctly.
+- One earlier unit test now handles the rejection of the refresh it starts, because a waiting refresh can now be rejected. Its assertions are unchanged.
+- Typecheck passes; ESLint has no errors.
+
+Changes to the test kit: the test page waits for a refresh before it sends, as the application does; the script warms up the new container. Failed runs on the way came from the script: a cold Keycloak start, and Chrome not running the tools' scripts in a window whose navigation is waiting.
+
+Evidence: [corrected](results/114.1-fixed.json), [reviewed build](results/114.1-reviewed-build.json), [page closed](results/01-H5-closed.png), [stalled sign-out](results/H7-sign-out-stalled.png).
+
+### Limits
+
+- The 10 s count from the browser's expiry timer. If the computer sleeps, that timer may fire late, so the page can stay visible for a while after waking. Requests still check the clock and refresh first. Not tested.
+- If the **sign-in** (not the sign-out) stalls in the window, it still shows only a progress bar. The waiting tab keeps the work, and the window can be closed and opened again.
+
+## 8. Run it again
 
 Docker and Chrome are needed. The commands are at the top of [run.mjs](verify/run.mjs); the full run takes several minutes.
