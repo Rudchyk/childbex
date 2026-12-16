@@ -486,6 +486,71 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
     expect(await splits(b.id)).toEqual(await splits(a.id));
   });
 
+  it('project annotations are no snapshot input: preview, labels, split and manifest are identical with them (issue #81)', async () => {
+    const output = async (id: string) => {
+      const { patients, items, exclusions } = await membership(id);
+      const own = ['id', 'snapshotId', 'createdAt'];
+      const same = (list: Record<string, unknown>[]) =>
+        list.map((row) => Object.fromEntries(Object.entries(row).filter(([column]) => !own.includes(column))));
+      return { patients: same(patients), items: same(items), exclusions: same(exclusions) };
+    };
+    // Both snapshots see the same images; annotations need the SOP Class the shared fixture leaves out.
+    const CT = '1.2.840.10008.5.1.4.1.1.2';
+    await sequelize.query('UPDATE patients_images SET "sopClassUid" = $1', { bind: [CT] });
+    const [before, after] = [await draft(SEED), await draft(SEED)];
+    const previewBefore = await snapshots.previewSnapshot(before.id);
+    await finalizeFrozen(before.id);
+
+    // One annotation on an included NORMAL image, one on an excluded (conflicted) one.
+    const project = uuid('8', 1);
+    await sequelize.query(
+      `INSERT INTO research_projects (id, slug, name, status, "createdAt", "updatedAt")
+       VALUES ($1, 'synthetic-81', 'Synthetic', 'ACTIVE', now(), now())`,
+      { bind: [project] }
+    );
+    for (const [n, series] of [[1, 1], [13, 5]]) {
+      await sequelize.query(
+        `INSERT INTO project_series ("projectId", "seriesId", "addedById", "addedByName", "addedAt", provenance)
+         VALUES ($1, $2, 'synthetic', 'Synthetic', now(), 'initial')`,
+        { bind: [project, seriesId(series)] }
+      );
+      const representation = {
+        schemaVersion: 1,
+        kind: 'ruler',
+        image: { sopInstanceUid: `${UID_PREFIX}${n}`, sopClassUid: CT, frame: null },
+        geometry: { points: [[0.5, 0.5], [3, 3]] },
+        label: { expression: 'abnormal (synthetic note)', position: [1, 1] },
+        style: { colour: '#ffff80' },
+      };
+      await sequelize.transaction(async (transaction) => {
+        await sequelize.query(
+          `INSERT INTO project_image_annotations (id, "projectId", "seriesId", "patientImageId", "ownerId", "imageSha256",
+             revision, "schemaVersion", kind, representation, "imageFingerprint", "createdAt", "updatedAt")
+           VALUES ($1, $2, $3, $4, 'sub-a', $5, 1, 1, 'ruler', $6::jsonb, $7, now(), now())`,
+          {
+            bind: [uuid('9', n), project, seriesId(series), imageId(n), sha(fileBytes(n)), JSON.stringify(representation), `v1:${'c'.repeat(64)}`],
+            transaction,
+          }
+        );
+        await sequelize.query(
+          `INSERT INTO project_image_annotation_mutations ("annotationId", "mutationId", "ownerId", "projectId", "seriesId",
+             "actorId", action, "revisionBefore", "revisionAfter", "resultDeleted", "requestHash", "responseStatus", "createdAt")
+           VALUES ($1, $2, 'sub-a', $3, $4, 'sub-a', 'created', 0, 1, false, $5, 201, now())`,
+          { bind: [uuid('9', n), uuid('7', n), project, seriesId(series), 'e'.repeat(64)], transaction }
+        );
+      });
+    }
+    expect(await count('project_image_annotations')).toBe(2);
+
+    await review.unfreezeReview(ADMIN);
+    const previewAfter = await snapshots.previewSnapshot(after.id);
+    expect(previewAfter).toEqual({ ...previewBefore, snapshotId: after.id });
+    await finalizeFrozen(after.id);
+    const result = await output(after.id);
+    expect(result.items.length).toBeGreaterThan(0);
+    expect(JSON.stringify(result)).toBe(JSON.stringify(await output(before.id)));
+  });
+
   it('freezes the review provenance, hashes, ids, creator, finalizer and configuration', async () => {
     const snapshot = await draft(SEED);
     await finalizeFrozen(snapshot.id);
