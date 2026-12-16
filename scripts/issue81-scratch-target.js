@@ -124,7 +124,7 @@ const createTarget = async (env = process.env) => {
     },
     /** Proves that `sequelize` works in `schema` (and only there). */
     async assertPinned(sequelize, schema) {
-      const [row] = await sequelize.query('SELECT current_schema() AS name, current_schemas(false) AS path', {
+      const [row] = await sequelize.query('SELECT current_schema() AS name, current_schemas(false)::text[] AS path', {
         type: QueryTypes.SELECT,
       });
       if (row.name !== schema || row.path.length !== 1) throw new Error('Scratch schema isolation failed.');
