@@ -365,6 +365,9 @@ for (const run of RUNS) {
       await phase('pending-wait');
     }
     await b.waitFor(LOADED, 30000);
+    // Issue #81: the "temporary" notice of /dwv stands above the viewer. Scroll
+    // by its height, as a user would: the strokes below stay inside the window.
+    await b.evaluate(`(() => { const n = [...document.querySelectorAll('[role="alert"]')].find((e) => e.textContent.trim() === 'Annotations in this viewer are temporary and are not saved.'); if (n) window.scrollBy(0, n.offsetHeight + parseFloat(getComputedStyle(n).marginBottom)); })()`);
     const c = await centre();
     const pendingShapes = [];
     // Private viewer: every file the load asked for has completed (XHR
