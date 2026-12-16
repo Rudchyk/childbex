@@ -1025,6 +1025,13 @@ export class UploadSessionService {
       return;
     }
 
+    // After a restart no job owns this session. Expiration takes precedence
+    // over recovery so abandoned processing cannot reserve storage forever.
+    if (this.now() > Date.parse(record.expiresAt)) {
+      await removeSessionDir(paths, uploadId);
+      return;
+    }
+
     if (record.status === ASSEMBLING || record.status === PROCESSING) {
       // No job runs in this process: it was interrupted by a restart.
       await rm(paths.assembling(uploadId), { force: true });
@@ -1045,11 +1052,6 @@ export class UploadSessionService {
       await writeRecord(paths, record);
       await releaseLock(paths, uploadId);
       logger.warn({ uploadId }, 'interrupted upload session recovered');
-      return;
-    }
-
-    if (this.now() > Date.parse(record.expiresAt)) {
-      await removeSessionDir(paths, uploadId);
       return;
     }
 

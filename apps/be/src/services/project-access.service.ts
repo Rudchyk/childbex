@@ -129,7 +129,7 @@ export const withActiveProjectWrite = <T>(
   sequelize.transaction(async (transaction) => {
     if (!validProjectId(projectId)) throw notFound();
     const project = await ResearchProject.findByPk(projectId, {
-      lock: transaction.LOCK.UPDATE,
+      lock: transaction.LOCK.SHARE,
       transaction,
     });
     if (!project || project.status !== ResearchProjectStatus.ACTIVE)

@@ -785,6 +785,79 @@ describe('project-scoped upload intent (#101.2)', () => {
       },
     });
 
+  it('expires both namespaces on restart and releases shared reservations', async () => {
+    const legacy = await createSession();
+    const scoped = await createProject();
+    for (const [file, status] of [
+      [path.join(root, legacy.uploadId, 'session.json'), 'assembling'],
+      [
+        path.join(root, 'project-v2', scoped.uploadId, 'session.json'),
+        'processing',
+      ],
+    ]) {
+      const record = JSON.parse(await readFile(file, 'utf8'));
+      await writeFile(file, JSON.stringify({ ...record, status }));
+    }
+    now += config().sessionTtlMs + 1;
+    service = createService();
+    await service.init();
+    await expectCode(service.get(legacy.uploadId, OWNER), 'SESSION_NOT_FOUND');
+    await expectCode(
+      service.get(scoped.uploadId, OWNER, A),
+      'SESSION_NOT_FOUND'
+    );
+    expect(
+      await readdir(path.join(root, legacy.uploadId)).catch(() => [])
+    ).toEqual([]);
+    expect(
+      await readdir(path.join(root, 'project-v2', scoped.uploadId)).catch(
+        () => []
+      )
+    ).toEqual([]);
+    await createSession();
+    await createProject();
+    await createProject(B);
+    expect(imported).toEqual([]);
+  });
+
+  it('recovers interrupted v1 assembly and v2 processing without ingestion', async () => {
+    const legacy = await createSession();
+    const scoped = await createProject();
+    const legacyPath = path.join(root, legacy.uploadId);
+    const projectPath = path.join(root, 'project-v2', scoped.uploadId);
+    for (const [directory, status] of [
+      [legacyPath, 'assembling'],
+      [projectPath, 'processing'],
+    ]) {
+      const recordPath = path.join(directory, 'session.json');
+      const record = JSON.parse(await readFile(recordPath, 'utf8'));
+      await writeFile(
+        recordPath,
+        JSON.stringify({
+          ...record,
+          status,
+          ...(status === 'processing' ? { sha256: sha(FILE) } : {}),
+        })
+      );
+      await mkdir(path.join(directory, 'assemble.lock'));
+    }
+    await writeFile(path.join(projectPath, 'assembled.bin'), FILE);
+    service = createService();
+    await service.init();
+    expect(await service.get(legacy.uploadId, OWNER)).toMatchObject({
+      status: UploadSessionStatus.UPLOADING,
+    });
+    expect(await service.get(scoped.uploadId, OWNER, A)).toMatchObject({
+      status: UploadSessionStatus.FAILED,
+      retryable: true,
+    });
+    await expectCode(
+      service.completeProject(scoped.uploadId, OWNER, A),
+      'PROJECT_IMPORT_NOT_READY'
+    );
+    expect(imported).toEqual([]);
+  });
+
   it('persists a private v2 intent, reserves an ID, and survives restart without a patient row', async () => {
     patientExists = false;
     const session = await createProject();

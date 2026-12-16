@@ -48,13 +48,41 @@ removing `projectIntent` from a v2 record cannot expose it through the
 legacy API, even after restart or cleanup. Existing v1 sessions need no
 migration. Unreadable directories are only expired by normal cleanup.
 
-Project creation and chunk commit acquire the ResearchProject row UPDATE lock
-used by `setProjectArchived()`, and check ACTIVE while holding it. Chunk
-streaming and checksum verification finish before the transaction starts.
+Project creation and chunk commit acquire a ResearchProject row SHARE lock
+that conflicts with `setProjectArchived()`'s UPDATE lock, and check ACTIVE
+while holding it. Chunk streaming and checksum verification finish before
+the transaction starts.
 The order is project row → session creation mutex for create, and session
 mutex → project row for chunk commit; neither path acquires the other's
 mutex, and archive only takes the project row. A rejected chunk removes its
 temporary file. Read and cancel remain available to the owner after archive.
+
+At backend startup, both LEGACY and PROJECT_SCOPED modes initialize the shared
+store before the HTTP listener opens and start periodic cleanup. The privacy
+check on `UPLOAD_SESSIONS_DIR` therefore applies in either mode. Startup
+cleanup scans both namespaces, expires old sessions, releases their quota and
+disk reservation, and recovers interrupted assembly/processing as upload
+state only. Recovery never starts legacy ingestion automatically.
+
+Upload preparation uses `FOR SHARE` on the project row. It conflicts with
+`setProjectArchived()`'s UPDATE lock while allowing compatible project
+read/clinical operations to share the row. The project ACTIVE check occurs
+after acquiring the lock. Three archive race cases and compatible SHARE
+lock acquisition are exercised against a disposable PostgreSQL database in
+`project-upload-archive.integration.spec.ts`; the local integration gate
+requires that suite.
+
+Residual L2 risks: requests waiting for a project row lock each occupy a
+PostgreSQL connection, so enough concurrent waiters can exhaust the pool.
+The filesystem quota and session mutex assume exactly one backend process;
+multiple backend processes require a shared coordination mechanism before
+this phase can be deployed that way. Filesystem changes happen inside the
+transaction callback but are not rolled back by PostgreSQL: if COMMIT fails
+after a session or chunk is written, the HTTP request fails while the private
+file may remain. The owner can inspect the session and retry a chunk while
+the project remains ACTIVE; normal expiry cleanup eventually releases disk
+and quota. An ambiguous COMMIT must
+not trigger automatic deletion or any clinical publication.
 
 The namespace boundary protects against edits to session metadata alone. It
 does not protect against full compromise of the filesystem (including moving

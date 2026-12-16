@@ -213,4 +213,35 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
     await archive;
     expect((await project.findByPk(projectId))?.status).toBe('ARCHIVED');
   });
+
+  it('allows two active upload preparations to share the project row', async () => {
+    await project.update({ status: 'ACTIVE' }, { where: { id: projectId } });
+    let release!: () => void;
+    let acquired!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const locked = new Promise<void>((resolve) => (acquired = resolve));
+    const first = access.withActiveProjectWrite(projectId, async () => {
+      acquired();
+      await gate;
+      return 'first';
+    });
+    await locked;
+    const second = access.withActiveProjectWrite(
+      projectId,
+      async () => 'second'
+    );
+    try {
+      await expect(
+        Promise.race([
+          second,
+          new Promise<string>((_resolve, reject) =>
+            setTimeout(() => reject(new Error('FOR SHARE was blocked')), 2000)
+          ),
+        ])
+      ).resolves.toBe('second');
+    } finally {
+      release();
+    }
+    await expect(first).resolves.toBe('first');
+  });
 });

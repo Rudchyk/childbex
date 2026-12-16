@@ -14,7 +14,7 @@ import { setupAPIRoutes } from './api/v1/api';
 import { readApiMode } from './api/v1/api-mode';
 import { logger } from './services/logger.service';
 import { setupSecurity } from './services/security.service';
-import { apiDocFullRoute, apiDocRoute, apiRoute } from '@libs/constants';
+import { apiDocFullRoute } from '@libs/constants';
 import { dbSetup } from './db/sequelize';
 import { uploadSessionService } from './services/upload-sessions';
 import {
@@ -35,10 +35,8 @@ const setupServer = async () => {
 
     await dbSetup();
     // Recovers uploads interrupted by a restart, then cleans up periodically.
-    if (apiMode === 'LEGACY') {
-      await uploadSessionService.init();
-      uploadSessionService.startCleanupTimer();
-    }
+    await uploadSessionService.init();
+    uploadSessionService.startCleanupTimer();
 
     app.set('port', port);
 

@@ -36,7 +36,7 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const SPEC_ROOT = 'apps/be/src';
 
-/** Every PostgreSQL-dependent suite; all are required. */
+/** Suites driven by TEST_DATABASE_URL; each must pass the local gate. */
 const REQUIRED_SUITES = [
   'apps/be/src/db/backfill/dicom-metadata.integration.spec.ts',
   'apps/be/src/db/backfill/review-state.integration.spec.ts',
@@ -49,6 +49,15 @@ const REQUIRED_SUITES = [
   'apps/be/src/services/hierarchy.integration.spec.ts',
   'apps/be/src/services/instance-dedup.integration.spec.ts',
   'apps/be/src/services/review.integration.spec.ts',
+  'apps/be/src/services/upload-sessions/project-upload-archive.integration.spec.ts',
+];
+
+/** Separate opt-in suites use their own approved disposable database flags. */
+const OPTIONAL_SUITES = [
+  'apps/be/src/db/backfill/research-project.integration.spec.ts',
+  'apps/be/src/db/project-archive-race.integration.spec.ts',
+  'apps/be/src/db/research-project-foundation.integration.spec.ts',
+  'apps/be/src/services/project-read.integration.spec.ts',
 ];
 
 /** The only allowed base test database (the suites derive "<it>_<suffix>"). */
@@ -92,11 +101,11 @@ const discoverSuites = () =>
     .filter((file) => file.endsWith('.integration.spec.ts'))
     .sort();
 
-const inventoryProblems = (discovered, required = REQUIRED_SUITES) => [
-  ...required.filter((f) => !discovered.includes(f)).map((f) => `Required suite is missing: ${f}`),
+const inventoryProblems = (discovered, required = REQUIRED_SUITES, optional = OPTIONAL_SUITES) => [
+  ...[...required, ...optional].filter((f) => !discovered.includes(f)).map((f) => `Inventory suite is missing: ${f}`),
   ...discovered
-    .filter((f) => !required.includes(f))
-    .map((f) => `Integration suite not in the gate inventory (add it to REQUIRED_SUITES): ${f}`),
+    .filter((f) => !required.includes(f) && !optional.includes(f))
+    .map((f) => `Integration suite not in the gate inventory: ${f}`),
 ];
 
 /**
@@ -300,9 +309,9 @@ const selfTest = () => {
   // Zero tests in total.
   assert.match(evaluateReport(report(), required).problems.join(), /zero tests/);
   // Inventory drift.
-  assert.deepEqual(inventoryProblems(required, required), []);
-  assert.match(inventoryProblems([required[0]], required).join(), /missing: .*b\.integration/);
-  assert.match(inventoryProblems([...required, 'apps/be/src/c.integration.spec.ts'], required).join(), /not in the gate inventory/);
+  assert.deepEqual(inventoryProblems(required, required, []), []);
+  assert.match(inventoryProblems([required[0]], required, []).join(), /missing: .*b\.integration/);
+  assert.match(inventoryProblems([...required, 'apps/be/src/c.integration.spec.ts'], required, []).join(), /not in the gate inventory/);
   // Database URLs: only childbex_test on the local server, nothing that overrides the connection.
   assert.deepEqual(checkDatabaseUrl('postgres://u:p@localhost:5432/childbex_test'), []);
   assert.deepEqual(checkDatabaseUrl('postgresql://u:p@127.0.0.1/childbex_test'), []);
