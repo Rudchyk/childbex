@@ -30,6 +30,11 @@ jest.mock('./services/security.service', () => ({
 jest.mock('./routes/routes', () => ({
   serverRoutes: {},
   setupRoutes: jest.fn(),
+  getPublicStaticRoots: () => ({
+    clientDir: '/synthetic/gui',
+    oauthDir: '/synthetic/oauth',
+    assetsDir: '/synthetic/assets',
+  }),
 }));
 jest.mock('./api/v1/api', () => ({ setupAPIRoutes }));
 jest.mock('./services/server.service', () => ({
@@ -61,6 +66,11 @@ it.each(['LEGACY', 'PROJECT_SCOPED'] as ApiMode[])(
     await new Promise((resolve) => setImmediate(resolve));
     expect(dbSetup).toHaveBeenCalledTimes(1);
     expect(init).toHaveBeenCalledTimes(1);
+    expect(init).toHaveBeenCalledWith([
+      '/synthetic/gui',
+      '/synthetic/oauth',
+      '/synthetic/assets',
+    ]);
     expect(startCleanupTimer).toHaveBeenCalledTimes(1);
     expect(setupAPIRoutes).toHaveBeenCalledWith(app, expect.anything(), mode);
     expect(listen).toHaveBeenCalledTimes(1);
@@ -70,22 +80,25 @@ it.each(['LEGACY', 'PROJECT_SCOPED'] as ApiMode[])(
   }
 );
 
-it('does not listen when upload storage fails its startup checks', async () => {
-  jest.clearAllMocks();
-  process.env.CHILDBEX_API_MODE = 'PROJECT_SCOPED';
-  init.mockRejectedValueOnce(
-    new Error('UPLOAD_SESSIONS_DIR must not be public')
-  );
-  const exit = jest
-    .spyOn(process, 'exit')
-    .mockImplementation(() => undefined as never);
-  try {
-    jest.isolateModules(() => require('./main'));
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(startCleanupTimer).not.toHaveBeenCalled();
-    expect(listen).not.toHaveBeenCalled();
-    expect(exit).toHaveBeenCalledWith(1);
-  } finally {
-    exit.mockRestore();
+it.each(['LEGACY', 'PROJECT_SCOPED'] as ApiMode[])(
+  'does not listen when upload storage overlaps GUI in %s mode',
+  async (mode) => {
+    jest.clearAllMocks();
+    process.env.CHILDBEX_API_MODE = mode;
+    init.mockRejectedValueOnce(
+      new Error('UPLOAD_SESSIONS_DIR must not be public')
+    );
+    const exit = jest
+      .spyOn(process, 'exit')
+      .mockImplementation(() => undefined as never);
+    try {
+      jest.isolateModules(() => require('./main'));
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(startCleanupTimer).not.toHaveBeenCalled();
+      expect(listen).not.toHaveBeenCalled();
+      expect(exit).toHaveBeenCalledWith(1);
+    } finally {
+      exit.mockRestore();
+    }
   }
-});
+);

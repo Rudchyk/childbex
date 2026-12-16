@@ -19,9 +19,19 @@ export const serverRoutes = {
   uploads: '/uploads',
 };
 
-export const setupRoutes = (app: Express) => {
+/** Keep the startup privacy check and static serving on the same paths. */
+export const getPublicStaticRoots = () => ({
+  clientDir: path.join(__dirname, process.env.GUI_DIR || '../gui'),
+  oauthDir: path.join(__dirname, 'html', 'oauth2-redirect'),
+  assetsDir: path.join(__dirname, 'assets'),
+});
+
+export const setupRoutes = (
+  app: Express,
+  staticRoots = getPublicStaticRoots()
+) => {
   const router = Router();
-  const clientDir = path.join(__dirname, process.env.GUI_DIR || '../gui');
+  const { clientDir, oauthDir, assetsDir } = staticRoots;
   logger.debug({ clientDir });
   // Image files are never served statically (DICOM headers contain PHI):
   // only via the authenticated patient image file API route. An explicit
@@ -29,10 +39,7 @@ export const setupRoutes = (app: Express) => {
   router.use(serverRoutes.uploads, (_req, res) => {
     res.status(404).json({ message: 'Not found.' });
   });
-  router.use(
-    apiRoute,
-    express.static(path.join(__dirname, 'html', 'oauth2-redirect'))
-  );
+  router.use(apiRoute, express.static(oauthDir));
   // Keep every remaining API request out of the GUI static and SPA handlers.
   // The authenticated API router is registered after this router.
   router.use(apiRoute, (_req, _res, next) => next('router'));
@@ -41,10 +48,7 @@ export const setupRoutes = (app: Express) => {
       index: false,
     })
   );
-  router.use(
-    serverRoutes.assets,
-    express.static(path.join(__dirname, 'assets'))
-  );
+  router.use(serverRoutes.assets, express.static(assetsDir));
   router.get('*', (req, res, next) => {
     if (
       req.path.startsWith(apiRoute) ||

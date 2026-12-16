@@ -6,11 +6,13 @@ import {
   readFile,
   rm,
   stat,
+  symlink,
   utimes,
   writeFile,
 } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import express from 'express';
 import { UploadSessionStatus, type UploadSessionResult } from '@libs/schemas';
 import { ArchiveError } from '../archive/archive.errors';
 import type { UploadSessionConfig } from './upload-session.config';
@@ -763,6 +765,91 @@ describe('cleanup', () => {
       }
     );
     await expect(unsafe.init()).rejects.toThrow(/publicly served/);
+  });
+
+  it.each(['gui', 'oauth', 'assets'])(
+    'rejects a session store inside the %s static root',
+    async (name) => {
+      const publicRoot = path.join(root, name);
+      const unsafe = createService({
+        rootDir: path.join(publicRoot, 'sessions'),
+      });
+      await expect(unsafe.init([publicRoot])).rejects.toThrow(
+        /publicly served/
+      );
+    }
+  );
+
+  it('rejects a session store containing a static root after path normalization', async () => {
+    const unsafe = createService({ rootDir: path.join(root, 'private', '..') });
+    await expect(unsafe.init([path.join(root, 'gui')])).rejects.toThrow(
+      /publicly served/
+    );
+  });
+
+  it('resolves symlinks on either side of the static boundary', async () => {
+    const gui = path.join(root, 'gui');
+    await mkdir(gui);
+    await symlink(gui, path.join(root, 'gui-link'));
+    const storeThroughLink = createService({
+      rootDir: path.join(root, 'gui-link', 'sessions'),
+    });
+    await expect(storeThroughLink.init([gui])).rejects.toThrow(
+      /publicly served/
+    );
+
+    const privateRoot = path.join(root, 'private');
+    await mkdir(privateRoot);
+    await symlink(privateRoot, path.join(root, 'public-link'));
+    const storeContainingLink = createService({ rootDir: privateRoot });
+    await expect(
+      storeContainingLink.init([path.join(root, 'public-link', 'gui')])
+    ).rejects.toThrow(/publicly served/);
+  });
+
+  it('fails closed on a dangling symlink in a static root', async () => {
+    await symlink(path.join(root, 'missing'), path.join(root, 'dangling'));
+    await expect(
+      createService().init([path.join(root, 'dangling', 'gui')])
+    ).rejects.toThrow(/Unresolvable symbolic link/);
+  });
+
+  it('blocks the previously public HTTP route to a v2 session record', async () => {
+    const gui = path.join(root, 'gui');
+    const sessionRoot = path.join(gui, 'sessions');
+    const unguarded = createService({ rootDir: sessionRoot });
+    await unguarded.init();
+    const session = await unguarded.createProject({
+      ownerSub: OWNER,
+      fileName: 'synthetic.zip',
+      fileSize: FILE.length,
+      intent: {
+        projectId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        ownerName: 'Synthetic admin',
+        target: { kind: 'NEW', name: 'Synthetic' },
+      },
+    });
+    const app = express();
+    app.use(express.static(gui));
+    const server = app.listen(0);
+    try {
+      await new Promise<void>((resolve) => server.once('listening', resolve));
+      const address = server.address();
+      if (!address || typeof address === 'string')
+        throw new Error('No HTTP port');
+      const response = await fetch(
+        `http://127.0.0.1:${address.port}/sessions/project-v2/${session.uploadId}/session.json`
+      );
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain(session.uploadId);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve()))
+      );
+    }
+    await expect(
+      createService({ rootDir: sessionRoot }).init([gui])
+    ).rejects.toThrow(/publicly served/);
   });
 });
 

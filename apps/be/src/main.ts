@@ -9,7 +9,11 @@ import {
   port,
 } from './services/server.service';
 import { isProd, JSON_BODY_LIMIT } from './constants/defaults';
-import { serverRoutes, setupRoutes } from './routes/routes';
+import {
+  getPublicStaticRoots,
+  serverRoutes,
+  setupRoutes,
+} from './routes/routes';
 import { setupAPIRoutes } from './api/v1/api';
 import { readApiMode } from './api/v1/api-mode';
 import { logger } from './services/logger.service';
@@ -34,8 +38,9 @@ const setupServer = async () => {
     }
 
     await dbSetup();
+    const staticRoots = getPublicStaticRoots();
     // Recovers uploads interrupted by a restart, then cleans up periodically.
-    await uploadSessionService.init();
+    await uploadSessionService.init(Object.values(staticRoots));
     uploadSessionService.startCleanupTimer();
 
     app.set('port', port);
@@ -45,7 +50,7 @@ const setupServer = async () => {
     app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
     const security = setupSecurity(app);
-    setupRoutes(app);
+    setupRoutes(app, staticRoots);
     setupAPIRoutes(app, security.keycloak, apiMode);
 
     app.use(errorHandler);

@@ -9,14 +9,14 @@ create or change a patient, link a series, or publish to the global archive.
 All routes require the dashboard client admin role and a valid token subject.
 The project ID comes only from the path; the owner comes only from the token.
 
-| Method | Path relative to `/projects/:projectId/upload-sessions` | Success |
-| --- | --- | --- |
-| POST | `/` | 201 session |
-| GET | `/` | 200 caller's unfinished sessions |
-| GET | `/:uploadId` | 200 session |
-| PUT | `/:uploadId/chunks/:index` | 201 stored / 200 duplicate |
-| DELETE | `/:uploadId` | 204 cancelled |
-| POST | `/:uploadId/complete` | **409 PROJECT_IMPORT_NOT_READY** |
+| Method | Path relative to `/projects/:projectId/upload-sessions` | Success                          |
+| ------ | ------------------------------------------------------- | -------------------------------- |
+| POST   | `/`                                                     | 201 session                      |
+| GET    | `/`                                                     | 200 caller's unfinished sessions |
+| GET    | `/:uploadId`                                            | 200 session                      |
+| PUT    | `/:uploadId/chunks/:index`                              | 201 stored / 200 duplicate       |
+| DELETE | `/:uploadId`                                            | 204 cancelled                    |
+| POST   | `/:uploadId/complete`                                   | **409 PROJECT_IMPORT_NOT_READY** |
 
 Create accepts `fileName`, `fileSize`, optional `clientFingerprint`, and exactly
 one `target`: `{ "kind": "EXISTING", "patientId": "<uuid>" }` or
@@ -59,7 +59,14 @@ temporary file. Read and cancel remain available to the owner after archive.
 
 At backend startup, both LEGACY and PROJECT_SCOPED modes initialize the shared
 store before the HTTP listener opens and start periodic cleanup. The privacy
-check on `UPLOAD_SESSIONS_DIR` therefore applies in either mode. Startup
+check on `UPLOAD_SESSIONS_DIR` covers every static root used by the server:
+the GUI, OAuth redirect files, and assets. It compares normalized, resolved
+paths and symlinked ancestors in both directions, including a public root
+nested inside the session store. An overlap or unresolvable symlink aborts
+startup before the HTTP listener opens in either API mode. A synthetic HTTP
+regression demonstrates that a v2 `session.json` would be served through a
+GUI static route without this guard, then verifies that guarded startup
+rejects that configuration. Startup
 cleanup scans both namespaces, expires old sessions, releases their quota and
 disk reservation, and recovers interrupted assembly/processing as upload
 state only. Recovery never starts legacy ingestion automatically.
@@ -71,7 +78,12 @@ after acquiring the lock. Three archive race cases and compatible SHARE
 lock acquisition are exercised in a fresh scratch schema of
 `childbex_test` by `project-upload-archive.integration.spec.ts`. The spec
 does not create a database or touch `public`; the local integration gate
-requires it.
+requires it. The spec accepts localhost on Windows and Linux without
+`iproute2`. In WSL, a non-localhost test host requires
+`CHILDBEX_TEST_WSL_HOST` set to the WSL default gateway from `/proc/net/route`;
+the URL host must match it. The exact database, port, and scratch-schema
+guards remain mandatory. A partial initialization failure drops its own
+scratch schema, and a regression test checks this cleanup.
 
 Residual L2 risks: requests waiting for a project row lock each occupy a
 PostgreSQL connection, so enough concurrent waiters can exhaust the pool.

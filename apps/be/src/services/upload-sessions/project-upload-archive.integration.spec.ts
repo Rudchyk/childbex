@@ -1,11 +1,78 @@
 /** Run with TEST_DATABASE_URL pointing at childbex_test.
  * Creates and drops only its own scratch schema; never touches clinical data. */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { QueryTypes, Sequelize } from 'sequelize';
+
+/** WSL exposes the Windows host gateway in procfs; no iproute2 dependency. */
+const wslGateway = () => {
+  if (!/microsoft/i.test(os.release())) return undefined;
+  try {
+    const route = readFileSync('/proc/net/route', 'utf8')
+      .split('\n')
+      .slice(1)
+      .map((line) => line.trim().split(/\s+/))
+      .find(
+        (fields) =>
+          fields[1] === '00000000' && /^[0-9A-Fa-f]{8}$/.test(fields[2])
+      );
+    if (!route) return undefined;
+    return route[2]
+      .match(/../g)
+      ?.reverse()
+      .map((byte) => parseInt(byte, 16))
+      .join('.');
+  } catch {
+    return undefined;
+  }
+};
+
+const assertTestDatabaseUrl = (value: string) => {
+  const parsed = new URL(value);
+  const gateway = wslGateway();
+  const explicitlyAllowedWslHost = process.env.CHILDBEX_TEST_WSL_HOST;
+  const allowedHosts = ['localhost', '127.0.0.1', '[::1]'];
+  if (gateway && explicitlyAllowedWslHost === gateway)
+    allowedHosts.push(gateway);
+  if (
+    !['postgres:', 'postgresql:'].includes(parsed.protocol) ||
+    parsed.pathname !== '/childbex_test' ||
+    (parsed.port && parsed.port !== '5432') ||
+    parsed.search ||
+    parsed.hash ||
+    !allowedHosts.includes(parsed.hostname)
+  )
+    throw new Error(
+      'TEST_DATABASE_URL must name childbex_test on port 5432 at an allowed local host'
+    );
+  return parsed;
+};
+
+const assertOwnedSchema = (name: string) => {
+  if (!/^issue101_upload_[0-9a-f]{16}$/.test(name))
+    throw new Error('Refusing to drop an unowned schema');
+  return `"${name}"`;
+};
+
+const dropOwnedSchema = (connection: Sequelize, name: string) =>
+  connection.query(`DROP SCHEMA IF EXISTS ${assertOwnedSchema(name)} CASCADE`);
+
+const initializeOwnedSchema = async (
+  connection: Sequelize,
+  name: string,
+  initialize: () => Promise<void>
+) => {
+  await connection.query(`CREATE SCHEMA ${assertOwnedSchema(name)}`);
+  try {
+    await initialize();
+  } catch (error) {
+    await dropOwnedSchema(connection, name);
+    throw error;
+  }
+};
 
 const url = process.env.TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
@@ -29,20 +96,7 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
   const projectId = randomUUID();
 
   beforeAll(async () => {
-    const parsed = new URL(url as string);
-    const gateway = execFileSync('ip', ['route', 'show', 'default'], {
-      encoding: 'utf8',
-    }).match(/\bvia\s+(\S+)/)?.[1];
-    if (
-      parsed.pathname !== '/childbex_test' ||
-      (parsed.port && parsed.port !== '5432') ||
-      parsed.search ||
-      parsed.hash ||
-      !['localhost', '127.0.0.1', gateway].includes(parsed.hostname)
-    )
-      throw new Error(
-        'TEST_DATABASE_URL must name childbex_test on port 5432 without overrides'
-      );
+    const parsed = assertTestDatabaseUrl(url as string);
     schema = `issue101_upload_${randomBytes(8).toString('hex')}`;
     admin = new Sequelize(url as string, { logging: false });
     const [identity] = await admin.query<{ database: string }>(
@@ -51,61 +105,64 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
     );
     if (identity.database !== 'childbex_test')
       throw new Error('Wrong test database');
-    await admin.query(`CREATE SCHEMA "${schema}"`);
-    schemaCreated = true;
-    process.env.DB_HOST = parsed.hostname;
-    process.env.DB_USER = decodeURIComponent(parsed.username);
-    process.env.DB_PASS = decodeURIComponent(parsed.password);
-    process.env.DB_NAME = 'childbex_test';
-    jest.resetModules();
-    ({ sequelize: db } = require('../../db/sequelize'));
-    db.addHook('afterConnect', async (connection) => {
-      const client = connection as { query: (sql: string) => Promise<unknown> };
-      await client.query(`SET search_path TO "${schema}"`);
-      await client.query(
-        "SET application_name TO 'childbex_issue101_upload_test'"
+    await initializeOwnedSchema(admin, schema, async () => {
+      schemaCreated = true;
+      process.env.DB_HOST = parsed.hostname;
+      process.env.DB_USER = decodeURIComponent(parsed.username);
+      process.env.DB_PASS = decodeURIComponent(parsed.password);
+      process.env.DB_NAME = 'childbex_test';
+      jest.resetModules();
+      ({ sequelize: db } = require('../../db/sequelize'));
+      db.addHook('afterConnect', async (connection) => {
+        const client = connection as {
+          query: (sql: string) => Promise<unknown>;
+        };
+        await client.query(`SET search_path TO "${schema}"`);
+        await client.query(
+          "SET application_name TO 'childbex_issue101_upload_test'"
+        );
+      });
+      const [searchPath] = await db.query<{ schema: string }>(
+        'SELECT current_schema() AS schema',
+        { type: QueryTypes.SELECT }
       );
-    });
-    const [searchPath] = await db.query<{ schema: string }>(
-      'SELECT current_schema() AS schema',
-      { type: QueryTypes.SELECT }
-    );
-    if (searchPath.schema !== schema)
-      throw new Error('Scratch schema not active');
-    ({
-      ResearchProject: project,
-    } = require('../../db/models/ResearchProject.model'));
-    access = require('../project-access.service');
-    root = await mkdtemp(path.join(os.tmpdir(), 'childbex-101-pg-'));
-    const { UploadSessionService } = require('./upload-session.service');
-    uploadService = new UploadSessionService(
-      {
-        rootDir: root,
-        chunkSizeBytes: 3,
-        maxFileBytes: 100,
-        maxActiveSessionsPerUser: 20,
-        maxActiveBytesTotal: 1000,
-        sessionTtlMs: 60000,
-        finishedRetentionMs: 10000,
-        incomingMaxAgeMs: 5000,
-        cleanupIntervalMs: 60000,
-        maxConcurrentChunkWrites: 4,
-        minFreeDiskBytes: 0,
-      },
-      {
-        importArchive: async () => {
-          throw new Error('no import');
+      if (searchPath.schema !== schema)
+        throw new Error('Scratch schema not active');
+      ({
+        ResearchProject: project,
+      } = require('../../db/models/ResearchProject.model'));
+      access = require('../project-access.service');
+      root = await mkdtemp(path.join(os.tmpdir(), 'childbex-101-pg-'));
+      const { UploadSessionService } = require('./upload-session.service');
+      uploadService = new UploadSessionService(
+        {
+          rootDir: root,
+          chunkSizeBytes: 3,
+          maxFileBytes: 100,
+          maxActiveSessionsPerUser: 20,
+          maxActiveBytesTotal: 1000,
+          sessionTtlMs: 60000,
+          finishedRetentionMs: 10000,
+          incomingMaxAgeMs: 5000,
+          cleanupIntervalMs: 60000,
+          maxConcurrentChunkWrites: 4,
+          minFreeDiskBytes: 0,
         },
-        patientExists: async () => true,
-      }
-    );
-    await uploadService.init();
-    await project.sync();
-    await project.create({
-      id: projectId,
-      slug: 'synthetic',
-      name: 'Synthetic',
-      status: 'ACTIVE',
+        {
+          importArchive: async () => {
+            throw new Error('no import');
+          },
+          patientExists: async () => true,
+        }
+      );
+      await uploadService.init();
+      await project.sync();
+      await project.create({
+        id: projectId,
+        slug: 'synthetic',
+        name: 'Synthetic',
+        status: 'ACTIVE',
+      });
     });
   });
 
@@ -120,9 +177,7 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
     };
     if (db) await cleanup(() => db.close());
     if (admin && schemaCreated) {
-      if (!/^issue101_upload_[0-9a-f]{16}$/.test(schema))
-        throw new Error('Refusing to drop an unowned schema');
-      await cleanup(() => admin.query(`DROP SCHEMA "${schema}" CASCADE`));
+      await cleanup(() => dropOwnedSchema(admin, schema));
     }
     if (admin) await cleanup(() => admin.close());
     if (root) await cleanup(() => rm(root, { recursive: true, force: true }));
@@ -147,6 +202,20 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
     }
     throw new Error('Expected PostgreSQL row-lock waiter');
   };
+
+  it('drops a scratch schema after a partial initialization failure', async () => {
+    const failedSchema = `issue101_upload_${randomBytes(8).toString('hex')}`;
+    await expect(
+      initializeOwnedSchema(admin, failedSchema, async () => {
+        throw new Error('synthetic setup failure');
+      })
+    ).rejects.toThrow('synthetic setup failure');
+    const [state] = await admin.query<{ present: boolean }>(
+      'SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = :name) AS present',
+      { replacements: { name: failedSchema }, type: QueryTypes.SELECT }
+    );
+    expect(state.present).toBe(false);
+  });
 
   it.each(['create session', 'commit chunk'])(
     'serializes %s behind archive and rejects its ACTIVE check',
