@@ -83,3 +83,59 @@ export const UploadSessionSchema = Type.Object({
 });
 
 export type UploadSession = Static<typeof UploadSessionSchema>;
+
+/** Project import targets are explicit; a pending new patient is not yet a
+ * patient record. Bound lengths keep the private pending intent bounded. */
+export const ProjectUploadTargetSchema = Type.Union([
+  Type.Object(
+    {
+      kind: Type.Literal('EXISTING'),
+      patientId: Type.String({
+        pattern:
+          '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
+      }),
+    },
+    { additionalProperties: false }
+  ),
+  Type.Object(
+    {
+      kind: Type.Literal('NEW'),
+      name: Type.String({ minLength: 1, maxLength: 255 }),
+      slug: Type.Optional(
+        Type.String({ pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$', maxLength: 255 })
+      ),
+      notes: Type.Optional(Type.String({ maxLength: 4096 })),
+    },
+    { additionalProperties: false }
+  ),
+]);
+export type ProjectUploadTarget = Static<typeof ProjectUploadTargetSchema>;
+
+export const CreateProjectUploadSessionBodySchema = Type.Object(
+  {
+    ...CreateUploadSessionRequestBodySchema.properties,
+    target: ProjectUploadTargetSchema,
+  },
+  { additionalProperties: false }
+);
+export type CreateProjectUploadSessionBody = Static<
+  typeof CreateProjectUploadSessionBodySchema
+>;
+
+export const ProjectUploadSessionParamsSchema = Type.Object({
+  projectId: Type.String({ format: 'uuid' }),
+  ...UploadSessionParamsSchema.properties,
+});
+export const ProjectUploadSessionChunkParamsSchema = Type.Object({
+  projectId: Type.String({ format: 'uuid' }),
+  ...UploadSessionChunkParamsSchema.properties,
+});
+
+/** For NEW, patientId is a reserved target UUID, not an existing patient.
+ * The draft name/slug/notes and owner are intentionally absent. */
+export const ProjectUploadSessionSchema = Type.Object({
+  ...UploadSessionSchema.properties,
+  projectId: Type.String({ format: 'uuid' }),
+  targetKind: Type.Union([Type.Literal('NEW'), Type.Literal('EXISTING')]),
+});
+export type ProjectUploadSession = Static<typeof ProjectUploadSessionSchema>;

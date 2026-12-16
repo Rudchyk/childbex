@@ -9,11 +9,16 @@ import {
 } from 'node:fs/promises';
 import path from 'node:path';
 import type { ArchiveExtension } from '@libs/constants';
-import type { UploadSessionResult, UploadSessionStatus } from '@libs/schemas';
+import {
+  ProjectUploadTargetSchema,
+  Value,
+  type ProjectUploadTarget,
+  type UploadSessionResult,
+  type UploadSessionStatus,
+} from '@libs/schemas';
 
 /** Persisted state of an upload session (`<root>/<uploadId>/session.json`). */
-export interface SessionRecord {
-  version: 1;
+interface SessionRecordBase {
   uploadId: string;
   patientId: string;
   /** Keycloak subject of the user who created the session. */
@@ -38,10 +43,33 @@ export interface SessionRecord {
   expiresAt: string;
 }
 
+/** v1 is legacy-only. v2 is a private, immutable project upload intent.
+ * NEW reserves patientId but does not create a Patient until final import. */
+export interface ProjectSessionIntent {
+  projectId: string;
+  target: ProjectUploadTarget;
+  ownerName: string;
+}
+
+export type SessionRecord = SessionRecordBase &
+  (
+    | { version: 1; projectIntent?: never }
+    | { version: 2; projectIntent: ProjectSessionIntent }
+  );
+
 const UUID_RX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export const isValidUploadId = (value: string) => UUID_RX.test(value);
+export const isValidUploadId = (value: string) =>
+  typeof value === 'string' && UUID_RX.test(value);
+
+export const validProjectIntent = (intent: ProjectSessionIntent) =>
+  !!intent &&
+  isValidUploadId(intent.projectId) &&
+  typeof intent.ownerName === 'string' &&
+  !!intent.ownerName.trim() &&
+  Value.Check(ProjectUploadTargetSchema, intent.target) &&
+  (intent.target.kind === 'EXISTING' || !!intent.target.name.trim());
 
 /** File system layout of the session store. */
 export class SessionPaths {
@@ -89,9 +117,23 @@ export const readRecord = async (
     const record = JSON.parse(
       await readFile(paths.record(uploadId), 'utf8')
     ) as SessionRecord;
-    return record.version === 1 && record.uploadId === uploadId.toLowerCase()
-      ? record
-      : null;
+    if (record.uploadId !== uploadId.toLowerCase()) return null;
+    if (record.version === 1) {
+      // A malformed scoped record must never be interpreted as legacy.
+      return record.projectIntent === undefined ? record : null;
+    }
+    if (record.version !== 2) return null;
+    const intent = record.projectIntent;
+    if (
+      !validProjectIntent(intent) ||
+      !isValidUploadId(record.patientId) ||
+      typeof record.ownerSub !== 'string' ||
+      !record.ownerSub ||
+      (intent.target.kind === 'EXISTING' &&
+        intent.target.patientId !== record.patientId)
+    )
+      return null;
+    return record;
   } catch {
     return null;
   }

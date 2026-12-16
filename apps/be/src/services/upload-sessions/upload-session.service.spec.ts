@@ -765,3 +765,184 @@ describe('cleanup', () => {
     await expect(unsafe.init()).rejects.toThrow(/publicly served/);
   });
 });
+
+describe('project-scoped upload intent (#101.2)', () => {
+  const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const createProject = (projectId = A, kind: 'NEW' | 'EXISTING' = 'NEW') =>
+    service.createProject({
+      ownerSub: OWNER,
+      fileName: 'synthetic.zip',
+      fileSize: FILE.length,
+      clientFingerprint: 'same-file-hint-123456',
+      intent: {
+        projectId,
+        ownerName: 'Synthetic admin',
+        target:
+          kind === 'NEW'
+            ? { kind, name: 'Synthetic draft', notes: 'Private draft' }
+            : { kind, patientId: PATIENT },
+      },
+    });
+
+  it('persists a private v2 intent, reserves an ID, and survives restart without a patient row', async () => {
+    patientExists = false;
+    const session = await createProject();
+    expect(session).toMatchObject({ projectId: A, targetKind: 'NEW' });
+    expect(session.patientId).not.toBe(PATIENT);
+    expect(JSON.stringify(session)).not.toContain('Private draft');
+    const recordPath = path.join(root, session.uploadId, 'session.json');
+    const record = JSON.parse(await readFile(recordPath, 'utf8'));
+    expect(record).toMatchObject({
+      version: 2,
+      ownerSub: OWNER,
+      patientId: session.patientId,
+      projectIntent: {
+        projectId: A,
+        target: { kind: 'NEW', name: 'Synthetic draft' },
+      },
+    });
+    if (process.platform !== 'win32')
+      expect((await stat(recordPath)).mode & 0o777).toBe(0o600);
+
+    await put(session.uploadId, 0, { projectId: A });
+    service = createService();
+    await service.init();
+    expect(await service.get(session.uploadId, OWNER, A)).toMatchObject({
+      patientId: session.patientId,
+      projectId: A,
+      receivedChunks: [0],
+    });
+    expect(await service.listForOwner(OWNER, A)).toHaveLength(1);
+    expect(imported).toEqual([]);
+  });
+
+  it('separates project/list/owner and legacy paths even for the same file hint', async () => {
+    const first = await createProject(A, 'EXISTING');
+    const second = await createProject(B, 'EXISTING');
+    const legacy = await createSession();
+    expect(
+      (await service.listForOwner(OWNER, A)).map((s) => s.uploadId)
+    ).toEqual([first.uploadId]);
+    expect(
+      (await service.listForOwner(OWNER, B)).map((s) => s.uploadId)
+    ).toEqual([second.uploadId]);
+    expect((await service.listForOwner(OWNER)).map((s) => s.uploadId)).toEqual([
+      legacy.uploadId,
+    ]);
+    expect(await service.listForOwner('other-owner', A)).toEqual([]);
+    await expectCode(service.get(first.uploadId, OWNER), 'SESSION_NOT_FOUND');
+    await expectCode(
+      service.get(first.uploadId, OWNER, B),
+      'SESSION_NOT_FOUND'
+    );
+    await expectCode(
+      service.get(first.uploadId, 'other-owner', A),
+      'SESSION_NOT_FOUND'
+    );
+    await expectCode(
+      service.get(legacy.uploadId, OWNER, A),
+      'SESSION_NOT_FOUND'
+    );
+    await expectCode(
+      put(first.uploadId, 0, { projectId: B }),
+      'SESSION_NOT_FOUND'
+    );
+    await expectCode(put(first.uploadId, 0), 'SESSION_NOT_FOUND');
+    await expectCode(
+      put(legacy.uploadId, 0, { projectId: A }),
+      'SESSION_NOT_FOUND'
+    );
+    await expectCode(
+      service.cancel(first.uploadId, OWNER, B),
+      'SESSION_NOT_FOUND'
+    );
+    await expectCode(
+      service.cancel(first.uploadId, OWNER),
+      'SESSION_NOT_FOUND'
+    );
+    expect(await sessionFiles(first.uploadId)).toEqual([]);
+  });
+
+  it('reuses chunk validation and idempotency, but can never publish via legacy or project complete', async () => {
+    const session = await createProject();
+    const id = session.uploadId;
+    await expectCode(
+      put(id, 0, { projectId: A, sha256: '0'.repeat(64) }),
+      'CHUNK_CHECKSUM_MISMATCH'
+    );
+    for (const index of [2, 0, 1]) await put(id, index, { projectId: A });
+    expect((await put(id, 0, { projectId: A })).stored).toBe(false);
+    await expectCode(
+      service.completeProject(id, OWNER, B),
+      'SESSION_NOT_FOUND'
+    );
+    await expectCode(
+      service.completeProject(id, 'other-owner', A),
+      'SESSION_NOT_FOUND'
+    );
+    await expectCode(service.complete(id, OWNER), 'SESSION_NOT_FOUND');
+    await expectCode(
+      service.completeProject(id, OWNER, A),
+      'PROJECT_IMPORT_NOT_READY'
+    );
+    await expectCode(
+      service.completeProject(id, OWNER, A),
+      'PROJECT_IMPORT_NOT_READY'
+    );
+    await service.whenIdle();
+    expect(imported).toEqual([]);
+    expect(await service.get(id, OWNER, A)).toMatchObject({
+      status: UploadSessionStatus.UPLOADING,
+      missingChunks: [],
+    });
+    expect(await sessionFiles(id)).toHaveLength(3);
+    await service.cancel(id, OWNER, A);
+    await expectCode(service.get(id, OWNER, A), 'SESSION_NOT_FOUND');
+  });
+
+  it('does not bypass global session limits by using another project', async () => {
+    await createProject(A);
+    await createProject(B);
+    await createSession();
+    await expectCode(createProject(A), 'TOO_MANY_SESSIONS');
+  });
+
+  it('never adopts a v1 or malformed v2 record into another mode on recovery', async () => {
+    const session = await createProject();
+    const filename = path.join(root, session.uploadId, 'session.json');
+    const record = JSON.parse(await readFile(filename, 'utf8'));
+    await writeFile(filename, JSON.stringify({ ...record, version: 1 }));
+    await expectCode(
+      service.get(session.uploadId, OWNER, A),
+      'SESSION_NOT_FOUND'
+    );
+    await expectCode(service.get(session.uploadId, OWNER), 'SESSION_NOT_FOUND');
+    await writeFile(
+      filename,
+      JSON.stringify({ ...record, projectIntent: null })
+    );
+    await expectCode(
+      service.get(session.uploadId, OWNER, A),
+      'SESSION_NOT_FOUND'
+    );
+    await expectCode(service.get(session.uploadId, OWNER), 'SESSION_NOT_FOUND');
+  });
+
+  it('rejects a malformed intent before creating a session directory', async () => {
+    await expectCode(
+      service.createProject({
+        ownerSub: OWNER,
+        fileName: 'synthetic.zip',
+        fileSize: FILE.length,
+        intent: {
+          projectId: A,
+          ownerName: 'Synthetic',
+          target: { kind: 'NEW', name: '  ' },
+        },
+      }),
+      'INVALID_REQUEST'
+    );
+    expect(await readdir(root)).toEqual([]);
+  });
+});

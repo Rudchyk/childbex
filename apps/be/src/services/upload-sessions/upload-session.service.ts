@@ -16,6 +16,7 @@ import {
   UploadSessionStatus,
   type UploadSession,
   type UploadSessionResult,
+  type ProjectUploadSession,
 } from '@libs/schemas';
 import { logger } from '../logger.service';
 import { withPhase } from '../diagnostics/event-loop.diagnostics';
@@ -32,7 +33,9 @@ import {
   removeSessionDir,
   tryAcquireLock,
   writeRecord,
+  validProjectIntent,
   type SessionRecord,
+  type ProjectSessionIntent,
 } from './upload-session.store';
 
 export interface ImportArchiveRequest {
@@ -56,6 +59,8 @@ export interface UploadSessionDeps {
 export interface PutChunkInput {
   uploadId: string;
   ownerSub: string;
+  /** Missing means legacy-only, not any project. */
+  projectId?: string;
   index: string;
   chunkCount: string | null;
   sha256: string | null;
@@ -183,7 +188,7 @@ export class UploadSessionService {
       : record.fileSize - record.chunkSize * (record.totalChunks - 1);
   }
 
-  private toView(record: SessionRecord): UploadSession {
+  private toView(record: SessionRecord): UploadSession | ProjectUploadSession {
     const received = Object.keys(record.chunks)
       .map(Number)
       .sort((a, b) => a - b);
@@ -195,6 +200,12 @@ export class UploadSessionService {
     return {
       uploadId: record.uploadId,
       patientId: record.patientId,
+      ...(record.version === 2
+        ? {
+            projectId: record.projectIntent.projectId,
+            targetKind: record.projectIntent.target.kind,
+          }
+        : {}),
       status: record.status,
       fileSize: record.fileSize,
       extension: record.extension,
@@ -227,13 +238,36 @@ export class UploadSessionService {
   }
 
   /** Loads a session of the given owner; anything else is "not found". */
-  private async loadOwned(uploadId: string, ownerSub: string) {
+  private async loadOwned(
+    uploadId: string,
+    ownerSub: string,
+    projectId?: string
+  ) {
     if (!isValidUploadId(uploadId)) throw sessionNotFound();
     const record = await readRecord(this.paths, uploadId);
-    if (!record || record.ownerSub !== ownerSub || this.isExpired(record)) {
+    if (
+      !record ||
+      record.ownerSub !== ownerSub ||
+      !this.inScope(record, projectId) ||
+      this.isExpired(record)
+    ) {
       throw sessionNotFound();
     }
     return record;
+  }
+
+  private inScope(record: SessionRecord, projectId?: string) {
+    return projectId === undefined
+      ? record.version === 1
+      : record.version === 2 && record.projectIntent.projectId === projectId;
+  }
+
+  private patientExists(record: SessionRecord) {
+    // A new patient's UUID is reserved, not inserted. Do not delete its
+    // session on restart/cleanup just because the Patient does not exist yet.
+    return record.version === 2 && record.projectIntent.target.kind === 'NEW'
+      ? Promise.resolve(true)
+      : this.deps.patientExists(record.patientId);
   }
 
   private async listRecords(): Promise<SessionRecord[]> {
@@ -268,6 +302,43 @@ export class UploadSessionService {
     fileSize: number;
     clientFingerprint?: string;
   }): Promise<UploadSession> {
+    return this.createRecord(input);
+  }
+
+  /** Project API only; never allocates a Patient row in this phase. */
+  async createProject(input: {
+    ownerSub: string;
+    fileName: string;
+    fileSize: number;
+    clientFingerprint?: string;
+    intent: ProjectSessionIntent;
+  }): Promise<UploadSession> {
+    const { intent: requestedIntent, ...common } = input;
+    const intent = structuredClone(requestedIntent);
+    if (!validProjectIntent(intent) || !common.ownerSub) {
+      throw new UploadSessionError(
+        'INVALID_REQUEST',
+        'Invalid project upload intent.'
+      );
+    }
+    const patientId =
+      intent.target.kind === 'EXISTING'
+        ? intent.target.patientId
+        : randomUUID();
+    if (!isValidUploadId(patientId)) throw sessionNotFound();
+    return this.createRecord({ ...common, patientId }, intent);
+  }
+
+  private async createRecord(
+    input: {
+      patientId: string;
+      ownerSub: string;
+      fileName: string;
+      fileSize: number;
+      clientFingerprint?: string;
+    },
+    projectIntent?: ProjectSessionIntent
+  ): Promise<UploadSession> {
     const extension = requireAllowedExtension(input.fileName);
     const { clientFingerprint } = input;
     if (
@@ -318,7 +389,9 @@ export class UploadSessionService {
       const uploadId = randomUUID();
       const now = new Date(this.now()).toISOString();
       const record: SessionRecord = {
-        version: 1,
+        ...(projectIntent
+          ? { version: 2 as const, projectIntent }
+          : { version: 1 as const }),
         uploadId,
         patientId: input.patientId,
         ownerSub: input.ownerSub,
@@ -348,7 +421,7 @@ export class UploadSessionService {
       logger.info(
         {
           uploadId,
-          patientId: record.patientId,
+          ...(record.version === 1 ? { patientId: record.patientId } : {}),
           fileSize,
           totalChunks: record.totalChunks,
         },
@@ -382,13 +455,19 @@ export class UploadSessionService {
    * retryable), most recently active first. Used to resume after the client
    * lost its state, e.g. after a page reload.
    */
-  async listForOwner(ownerSub: string): Promise<UploadSession[]> {
+  async listForOwner(
+    ownerSub: string,
+    projectId?: string
+  ): Promise<UploadSession[]> {
     const records = (await this.listRecords())
-      .filter((record) => record.ownerSub === ownerSub)
+      .filter(
+        (record) =>
+          record.ownerSub === ownerSub && this.inScope(record, projectId)
+      )
       .filter((record) => this.holdsStorage(record));
     // Sessions of deleted patients can never be imported: not offered.
     const alive = await Promise.all(
-      records.map((record) => this.deps.patientExists(record.patientId))
+      records.map((record) => this.patientExists(record))
     );
     return records
       .filter((_record, i) => alive[i])
@@ -396,8 +475,12 @@ export class UploadSessionService {
       .map((record) => this.toView(record));
   }
 
-  async get(uploadId: string, ownerSub: string): Promise<UploadSession> {
-    return this.toView(await this.loadOwned(uploadId, ownerSub));
+  async get(
+    uploadId: string,
+    ownerSub: string,
+    projectId?: string
+  ): Promise<UploadSession> {
+    return this.toView(await this.loadOwned(uploadId, ownerSub, projectId));
   }
 
   // ------------------------------------------------------------- chunk ---
@@ -409,7 +492,11 @@ export class UploadSessionService {
   async putChunk(
     input: PutChunkInput
   ): Promise<{ stored: boolean; session: UploadSession }> {
-    const record = await this.loadOwned(input.uploadId, input.ownerSub);
+    const record = await this.loadOwned(
+      input.uploadId,
+      input.ownerSub,
+      input.projectId
+    );
     const uploadId = record.uploadId;
 
     if (
@@ -479,7 +566,14 @@ export class UploadSessionService {
     try {
       await this.receiveBody(input.body, temp, expectedSize, sha256);
       return await this.mutex.run(uploadId, () =>
-        this.commitChunk(uploadId, index, sha256, temp)
+        this.commitChunk(
+          uploadId,
+          input.ownerSub,
+          input.projectId,
+          index,
+          sha256,
+          temp
+        )
       );
     } catch (error) {
       return rethrowStorageError(error);
@@ -530,12 +624,13 @@ export class UploadSessionService {
 
   private async commitChunk(
     uploadId: string,
+    ownerSub: string,
+    projectId: string | undefined,
     index: number,
     sha256: string,
     temp: string
   ) {
-    const record = await readRecord(this.paths, uploadId);
-    if (!record) throw sessionNotFound();
+    const record = await this.loadOwned(uploadId, ownerSub, projectId);
     if (record.status !== UPLOADING) {
       throw new UploadSessionError(
         'SESSION_NOT_UPLOADING',
@@ -568,6 +663,20 @@ export class UploadSessionService {
   }
 
   // ---------------------------------------------------------- complete ---
+
+  /** #101.2: publication is intentionally unavailable until the scoped
+   * transaction/receipt implementation exists. Never call legacy ingestion. */
+  async completeProject(
+    uploadId: string,
+    ownerSub: string,
+    projectId: string
+  ): Promise<UploadSession> {
+    await this.loadOwned(uploadId, ownerSub, projectId);
+    throw new UploadSessionError(
+      'PROJECT_IMPORT_NOT_READY',
+      'Project import publication is not available yet.'
+    );
+  }
 
   /**
    * Starts assembly + import in the background once all chunks are stored.
@@ -641,6 +750,9 @@ export class UploadSessionService {
     try {
       let record = await readRecord(this.paths, uploadId);
       if (!record) return;
+      // Defense in depth: a scoped session must never enter legacy ingestion.
+      if (record.version !== 1)
+        throw new Error('Project import publication is unavailable.');
 
       if (!(await exists(assembledPath)) || !record.sha256) {
         const current = record;
@@ -800,10 +912,10 @@ export class UploadSessionService {
 
   // ------------------------------------------------------------ cancel ---
 
-  async cancel(uploadId: string, ownerSub: string) {
-    await this.loadOwned(uploadId, ownerSub);
+  async cancel(uploadId: string, ownerSub: string, projectId?: string) {
+    await this.loadOwned(uploadId, ownerSub, projectId);
     await this.mutex.run(uploadId.toLowerCase(), async () => {
-      const record = await this.loadOwned(uploadId, ownerSub);
+      const record = await this.loadOwned(uploadId, ownerSub, projectId);
       if (
         record.status === ASSEMBLING ||
         record.status === PROCESSING ||
@@ -838,6 +950,7 @@ export class UploadSessionService {
         const record = await readRecord(this.paths, uploadId);
         if (
           !record ||
+          record.version !== 1 ||
           record.patientId !== patientId ||
           this.jobs.has(uploadId) ||
           record.status === ASSEMBLING ||
@@ -923,7 +1036,7 @@ export class UploadSessionService {
 
     // The patient was deleted (e.g. before sessions were removed on delete):
     // the upload can never be imported. Only a definite "no" removes data.
-    if (!(await this.deps.patientExists(record.patientId))) {
+    if (!(await this.patientExists(record))) {
       await removeSessionDir(this.paths, uploadId);
       logger.info({ uploadId }, 'removed upload session of a deleted patient');
       return;

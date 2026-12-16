@@ -1,0 +1,54 @@
+# #101.2 — Project-scoped upload preparation
+
+Contract: [#101.1](https://github.com/Rudchyk/childbex/issues/101#issuecomment-7750726654).
+This phase prepares resumable project uploads only. It does **not** import DICOM,
+create or change a patient, link a series, or publish to the global archive.
+
+## HTTP surface (`/api/v1`, PROJECT_SCOPED mode)
+
+All routes require the dashboard client admin role and a valid token subject.
+The project ID comes only from the path; the owner comes only from the token.
+
+| Method | Path relative to `/projects/:projectId/upload-sessions` | Success |
+| --- | --- | --- |
+| POST | `/` | 201 session |
+| GET | `/` | 200 caller's unfinished sessions |
+| GET | `/:uploadId` | 200 session |
+| PUT | `/:uploadId/chunks/:index` | 201 stored / 200 duplicate |
+| DELETE | `/:uploadId` | 204 cancelled |
+| POST | `/:uploadId/complete` | **409 PROJECT_IMPORT_NOT_READY** |
+
+Create accepts `fileName`, `fileSize`, optional `clientFingerprint`, and exactly
+one `target`: `{ "kind": "EXISTING", "patientId": "<uuid>" }` or
+`{ "kind": "NEW", "name": "...", "slug": "...", "notes": "..." }`
+(slug and notes optional). EXISTING must already be visible in the requested
+project. Global archive selection is #102. NEW reserves a UUID without a
+Patient insert; the response's `patientId` is that reserved ID, not an existing
+patient. The name, slug, notes, and owner identity are not returned in the session
+view. The session view adds `projectId` and `targetKind` to the legacy fields.
+
+Create/chunk/complete require an active project; read/list/cancel remain available
+to the session owner on archived projects. Unknown projects, different owners,
+wrong project IDs, and legacy/scoped session mismatches do not reveal sessions.
+The existing mode gate rejects the wrong API family. Responses from the project
+handlers (including errors) are private, no-store. Chunk count, digest, stream
+length, size restrictions,
+retries, duplicate handling, storage quotas, expiration and cancellation use
+existing upload-session mechanisms. The same storage root and quotas are used
+by both versions; a mode switch cannot bypass quotas.
+
+## Storage and safety boundary
+
+Legacy records remain v1; v2 records contain a private, immutable project
+intent (project ID, token owner and target). Atomic private session records
+survive backend restarts. NEW targets are not subject to deleted-patient cleanup
+before the Patient exists. Malformed scoped records fail closed. A v2 record
+cannot enter legacy completion or ingestion; the completion route remains gated
+even after all chunks have been uploaded. No migration or new DB row is needed
+for this phase. Do not enable a GUI import workflow based on this API alone.
+
+#101.3 must implement the scoped publication transaction, final authorization and
+project/target validation under the appropriate locks, exact UID/content conflict
+rules, and a durable DB receipt so retries are safe. Original archive publication
+and its reconciliation remain a later phase; this phase does not alter existing
+clinical data or archive storage.

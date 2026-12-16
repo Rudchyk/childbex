@@ -1,4 +1,4 @@
-import { Response } from 'fets';
+import { HTTPError, Response } from 'fets';
 import { router } from '../apiRouter';
 import {
   apiRoutes,
@@ -8,6 +8,12 @@ import {
 import { defaultResponses, unauthorizedResponse } from '../schemas/schemas';
 import {
   CreateUploadSessionRequestBodySchema,
+  CreateProjectUploadSessionBodySchema,
+  ProjectIdParamsSchema,
+  ProjectUploadSessionParamsSchema,
+  ProjectUploadSessionChunkParamsSchema,
+  ProjectUploadSessionSchema,
+  type UploadSession,
   IDPropertySchema,
   UploadSessionChunkParamsSchema,
   UploadSessionParamsSchema,
@@ -27,8 +33,16 @@ import {
   getInvalidRequestError,
   getNotFoundError,
   getUploadSessionHttpError,
+  readJsonBody,
 } from '../lib/helpers';
 import { Patient } from '../../../db/models/Patient.model';
+import {
+  getManagedProject,
+  requireActiveProject,
+  requireProjectAdmin,
+  withProjectRead,
+} from '../../../services/project-access.service';
+import { projectPatient } from '../../../services/project-read.service';
 import { isArchiveError } from '../../../services/archive/archive.errors';
 import {
   isUploadSessionError,
@@ -261,6 +275,273 @@ router
         return Response.json(null, { status: 204 });
       } catch (error) {
         throw toHttpError(error);
+      }
+    },
+  });
+
+// #101.2: project upload preparation only. Project-scoped completion is
+// denied by the service until the transactional ingestion/receipt phase.
+const projectSecurity = getKeycloakSecurity(['dashboard:admin']);
+// fets may mutate the headers supplied to a response (e.g. Content-Length).
+// Allocate a fresh object every time.
+const projectHeaders = () => ({
+  'Cache-Control': 'private, no-store',
+  Vary: 'Authorization',
+});
+
+// Keep database/storage exception payloads (which can contain clinical IDs or
+// SQL parameters) out of project-route logs and responses.
+const toProjectHttpError = (error: unknown) => {
+  let safe: HTTPError;
+  if (isUploadSessionError(error)) safe = getUploadSessionHttpError(error);
+  else if (isArchiveError(error)) safe = getArchiveHttpError(error);
+  else if (error instanceof HTTPError) safe = error;
+  else {
+    logger.error('project upload session request failed');
+    safe = getInternalServerRequestError('The upload request failed.');
+  }
+  return new HTTPError(
+    safe.status,
+    safe.message,
+    projectHeaders(),
+    safe.details
+  );
+};
+
+const projectView = (session: UploadSession) => {
+  if (!Value.Check(ProjectUploadSessionSchema, session)) {
+    throw getInternalServerRequestError('The upload request failed.');
+  }
+  return session;
+};
+
+router
+  .route({
+    description:
+      'Prepare a private upload for a patient target in an active Research Project',
+    method: 'POST',
+    path: apiRoutes.projectUploadSessions,
+    tags: [Tags.UPLOADS],
+    ...projectSecurity,
+    schemas: {
+      request: {
+        params: ProjectIdParamsSchema,
+        json: CreateProjectUploadSessionBodySchema,
+      },
+      responses: { 201: ProjectUploadSessionSchema, ...sessionResponses },
+    },
+    async handler(request, ctx) {
+      try {
+        const actor = requireProjectAdmin(ctx as Ctx);
+        const body = await readJsonBody(request);
+        if (!Value.Check(CreateProjectUploadSessionBodySchema, body)) {
+          throw getInvalidRequestError(
+            'A valid patient target and archive are required.'
+          );
+        }
+        const { fileName, fileSize, clientFingerprint, target } = body;
+        if (target.kind === 'NEW' && !target.name.trim()) {
+          throw getInvalidRequestError('A patient name is required.');
+        }
+        const project = await requireActiveProject(request.params.projectId);
+        // No global patient discovery from an arbitrary patient ID. The
+        // archive selection workflow belongs to #102.
+        const scopedTarget =
+          target.kind === 'EXISTING'
+            ? await withProjectRead(async (transaction) => {
+                const patient = await projectPatient(
+                  project.id,
+                  target.patientId,
+                  transaction
+                );
+                if (!patient) throw getNotFoundError('patient');
+                return { kind: 'EXISTING' as const, patientId: patient.id };
+              })
+            : { ...target, name: target.name.trim() };
+
+        const token = getSecurityContentFromResponse(ctx as Ctx);
+        const ownerName =
+          [token.name, token.preferred_username, actor.id].find(
+            (value): value is string =>
+              typeof value === 'string' && !!value.trim()
+          ) ?? actor.id;
+        const session = await uploadSessionService.createProject({
+          ownerSub: actor.id,
+          fileName,
+          fileSize,
+          clientFingerprint,
+          intent: { projectId: project.id, target: scopedTarget, ownerName },
+        });
+        return Response.json(projectView(session), {
+          status: 201,
+          headers: projectHeaders(),
+        });
+      } catch (error) {
+        throw toProjectHttpError(error);
+      }
+    },
+  })
+  .route({
+    description:
+      'List the caller’s unfinished uploads in this Research Project',
+    method: 'GET',
+    path: apiRoutes.projectUploadSessions,
+    tags: [Tags.UPLOADS],
+    ...projectSecurity,
+    schemas: {
+      request: { params: ProjectIdParamsSchema },
+      responses: {
+        200: Type.Array(ProjectUploadSessionSchema),
+        ...sessionResponses,
+      },
+    },
+    async handler(request, ctx) {
+      try {
+        const actor = requireProjectAdmin(ctx as Ctx);
+        const project = await getManagedProject(request.params.projectId);
+        const sessions = await uploadSessionService.listForOwner(
+          actor.id,
+          project.id
+        );
+        return Response.json(sessions.map(projectView), {
+          status: 200,
+          headers: projectHeaders(),
+        });
+      } catch (error) {
+        throw toProjectHttpError(error);
+      }
+    },
+  })
+  .route({
+    description: 'Read the caller’s project upload session',
+    method: 'GET',
+    path: apiRoutes.projectUploadSession,
+    tags: [Tags.UPLOADS],
+    ...projectSecurity,
+    schemas: {
+      request: { params: ProjectUploadSessionParamsSchema },
+      responses: { 200: ProjectUploadSessionSchema, ...sessionResponses },
+    },
+    async handler(request, ctx) {
+      try {
+        const actor = requireProjectAdmin(ctx as Ctx);
+        const project = await getManagedProject(request.params.projectId);
+        const session = await uploadSessionService.get(
+          request.params.uploadId,
+          actor.id,
+          project.id
+        );
+        return Response.json(projectView(session), {
+          status: 200,
+          headers: projectHeaders(),
+        });
+      } catch (error) {
+        throw toProjectHttpError(error);
+      }
+    },
+  })
+  .route({
+    description:
+      'Upload a checked chunk to a session in an active Research Project',
+    method: 'PUT',
+    path: apiRoutes.projectUploadSessionChunk,
+    tags: [Tags.UPLOADS],
+    ...projectSecurity,
+    schemas: {
+      request: { params: ProjectUploadSessionChunkParamsSchema },
+      responses: {
+        200: ProjectUploadSessionSchema,
+        201: ProjectUploadSessionSchema,
+        ...sessionResponses,
+      },
+    },
+    async handler(request, ctx) {
+      const headers = request.headers as unknown as Headers;
+      try {
+        const actor = requireProjectAdmin(ctx as Ctx);
+        const project = await requireActiveProject(request.params.projectId);
+        const { stored, session } = await uploadSessionService.putChunk({
+          uploadId: request.params.uploadId,
+          ownerSub: actor.id,
+          projectId: project.id,
+          index: request.params.index,
+          chunkCount: headers.get(UPLOAD_CHUNK_COUNT_HEADER),
+          sha256: headers.get(UPLOAD_CHUNK_SHA256_HEADER),
+          contentLength: headers.get('content-length'),
+          body: request.body as unknown as AsyncIterable<Uint8Array> | null,
+        });
+        if (stored)
+          return Response.json(projectView(session), {
+            status: 201,
+            headers: projectHeaders(),
+          });
+        await discardBody(request.body);
+        return Response.json(projectView(session), {
+          status: 200,
+          headers: projectHeaders(),
+        });
+      } catch (error) {
+        await discardBody(request.body);
+        throw toProjectHttpError(error);
+      }
+    },
+  })
+  .route({
+    description:
+      'Project import completion — unavailable until scoped publication is implemented',
+    method: 'POST',
+    path: apiRoutes.projectUploadSessionComplete,
+    tags: [Tags.UPLOADS],
+    ...projectSecurity,
+    schemas: {
+      request: { params: ProjectUploadSessionParamsSchema },
+      responses: {
+        202: ProjectUploadSessionSchema,
+        409: { description: 'Project import publication is not ready' },
+        ...sessionResponses,
+      },
+    },
+    async handler(request, ctx) {
+      try {
+        const actor = requireProjectAdmin(ctx as Ctx);
+        const project = await requireActiveProject(request.params.projectId);
+        const session = await uploadSessionService.completeProject(
+          request.params.uploadId,
+          actor.id,
+          project.id
+        );
+        return Response.json(projectView(session), {
+          status: 202,
+          headers: projectHeaders(),
+        });
+      } catch (error) {
+        throw toProjectHttpError(error);
+      }
+    },
+  })
+  .route({
+    description:
+      'Cancel the caller’s uncommitted project upload (including archived projects)',
+    method: 'DELETE',
+    path: apiRoutes.projectUploadSession,
+    tags: [Tags.UPLOADS],
+    ...projectSecurity,
+    schemas: {
+      request: { params: ProjectUploadSessionParamsSchema },
+      responses: { 204: { description: 'Cancelled' }, ...sessionResponses },
+    },
+    async handler(request, ctx) {
+      try {
+        const actor = requireProjectAdmin(ctx as Ctx);
+        const project = await getManagedProject(request.params.projectId);
+        await uploadSessionService.cancel(
+          request.params.uploadId,
+          actor.id,
+          project.id
+        );
+        return new Response(null, { status: 204, headers: projectHeaders() });
+      } catch (error) {
+        throw toProjectHttpError(error);
       }
     },
   });

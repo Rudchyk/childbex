@@ -1,4 +1,5 @@
 export type UploadSessionErrorCode =
+  | 'PROJECT_IMPORT_NOT_READY'
   | 'SESSION_NOT_FOUND'
   | 'INVALID_REQUEST'
   | 'INVALID_CHUNK'
@@ -15,6 +16,7 @@ export type UploadSessionErrorCode =
   | 'INSUFFICIENT_STORAGE';
 
 const statusByCode: Record<UploadSessionErrorCode, number> = {
+  PROJECT_IMPORT_NOT_READY: 409,
   SESSION_NOT_FOUND: 404,
   INVALID_REQUEST: 400,
   INVALID_CHUNK: 400,

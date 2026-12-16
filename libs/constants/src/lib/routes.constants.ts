@@ -67,6 +67,12 @@ const projects = {
   project: '/projects/:projectId',
   projectArchive: '/projects/:projectId/archive',
   projectRestore: '/projects/:projectId/restore',
+  projectUploadSessions: '/projects/:projectId/upload-sessions',
+  projectUploadSession: '/projects/:projectId/upload-sessions/:uploadId',
+  projectUploadSessionChunk:
+    '/projects/:projectId/upload-sessions/:uploadId/chunks/:index',
+  projectUploadSessionComplete:
+    '/projects/:projectId/upload-sessions/:uploadId/complete',
   projectPatients: '/projects/:projectId/patients',
   projectPatient: '/projects/:projectId/patients/:patientId',
   projectPatientStudies: '/projects/:projectId/patients/:patientId/studies',
