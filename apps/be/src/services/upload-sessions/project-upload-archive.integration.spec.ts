@@ -1,6 +1,7 @@
-/** Run with TEST_DATABASE_URL pointing at a disposable PostgreSQL test database.
- * Creates and drops its own randomly named database; never touches clinical data. */
+/** Run with TEST_DATABASE_URL pointing at childbex_test.
+ * Creates and drops only its own scratch schema; never touches clinical data. */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,7 +16,8 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
   let db: Sequelize;
   let project: typeof import('../../db/models/ResearchProject.model').ResearchProject;
   let access: typeof import('../project-access.service');
-  let database: string;
+  let schema: string;
+  let schemaCreated = false;
   let root: string;
   let uploadService: import('./upload-session.service').UploadSessionService;
   const previousDbEnv = {
@@ -28,23 +30,48 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
 
   beforeAll(async () => {
     const parsed = new URL(url as string);
-    const base = parsed.pathname.slice(1);
+    const gateway = execFileSync('ip', ['route', 'show', 'default'], {
+      encoding: 'utf8',
+    }).match(/\bvia\s+(\S+)/)?.[1];
     if (
-      (!base.endsWith('_test') && !base.includes('disposable')) ||
-      (parsed.port && parsed.port !== '5432')
+      parsed.pathname !== '/childbex_test' ||
+      (parsed.port && parsed.port !== '5432') ||
+      parsed.search ||
+      parsed.hash ||
+      !['localhost', '127.0.0.1', gateway].includes(parsed.hostname)
     )
       throw new Error(
-        'TEST_DATABASE_URL must name a disposable test database on port 5432'
+        'TEST_DATABASE_URL must name childbex_test on port 5432 without overrides'
       );
-    database = `childbex_101_${randomBytes(8).toString('hex')}`;
+    schema = `issue101_upload_${randomBytes(8).toString('hex')}`;
     admin = new Sequelize(url as string, { logging: false });
-    await admin.query(`CREATE DATABASE "${database}"`);
+    const [identity] = await admin.query<{ database: string }>(
+      'SELECT current_database() AS database',
+      { type: QueryTypes.SELECT }
+    );
+    if (identity.database !== 'childbex_test')
+      throw new Error('Wrong test database');
+    await admin.query(`CREATE SCHEMA "${schema}"`);
+    schemaCreated = true;
     process.env.DB_HOST = parsed.hostname;
     process.env.DB_USER = decodeURIComponent(parsed.username);
     process.env.DB_PASS = decodeURIComponent(parsed.password);
-    process.env.DB_NAME = database;
+    process.env.DB_NAME = 'childbex_test';
     jest.resetModules();
     ({ sequelize: db } = require('../../db/sequelize'));
+    db.addHook('afterConnect', async (connection) => {
+      const client = connection as { query: (sql: string) => Promise<unknown> };
+      await client.query(`SET search_path TO "${schema}"`);
+      await client.query(
+        "SET application_name TO 'childbex_issue101_upload_test'"
+      );
+    });
+    const [searchPath] = await db.query<{ schema: string }>(
+      'SELECT current_schema() AS schema',
+      { type: QueryTypes.SELECT }
+    );
+    if (searchPath.schema !== schema)
+      throw new Error('Scratch schema not active');
     ({
       ResearchProject: project,
     } = require('../../db/models/ResearchProject.model'));
@@ -83,23 +110,36 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
   });
 
   afterAll(async () => {
-    if (root) await rm(root, { recursive: true, force: true });
-    if (db) await db.close();
-    if (admin && database) {
-      await admin.query(`DROP DATABASE "${database}"`);
-      await admin.close();
+    const failures: unknown[] = [];
+    const cleanup = async (action: () => Promise<unknown>) => {
+      try {
+        await action();
+      } catch (error) {
+        failures.push(error);
+      }
+    };
+    if (db) await cleanup(() => db.close());
+    if (admin && schemaCreated) {
+      if (!/^issue101_upload_[0-9a-f]{16}$/.test(schema))
+        throw new Error('Refusing to drop an unowned schema');
+      await cleanup(() => admin.query(`DROP SCHEMA "${schema}" CASCADE`));
     }
+    if (admin) await cleanup(() => admin.close());
+    if (root) await cleanup(() => rm(root, { recursive: true, force: true }));
     for (const [key, value] of Object.entries(previousDbEnv)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+    if (failures.length) throw failures[0];
   });
 
   const waitForRowWaiter = async () => {
     for (let attempt = 0; attempt < 100; attempt++) {
       const [state] = await db.query<{ count: number }>(
         `SELECT count(*)::int AS count FROM pg_stat_activity
-         WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+         WHERE datname = current_database()
+           AND application_name = 'childbex_issue101_upload_test'
+           AND wait_event_type = 'Lock'`,
         { type: QueryTypes.SELECT }
       );
       if (state.count > 0) return;
@@ -230,16 +270,22 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
       projectId,
       async () => 'second'
     );
+    let timeout: NodeJS.Timeout | undefined;
     try {
       await expect(
         Promise.race([
           second,
-          new Promise<string>((_resolve, reject) =>
-            setTimeout(() => reject(new Error('FOR SHARE was blocked')), 2000)
+          new Promise<string>(
+            (_resolve, reject) =>
+              (timeout = setTimeout(
+                () => reject(new Error('FOR SHARE was blocked')),
+                2000
+              ))
           ),
         ])
       ).resolves.toBe('second');
     } finally {
+      if (timeout) clearTimeout(timeout);
       release();
     }
     await expect(first).resolves.toBe('first');

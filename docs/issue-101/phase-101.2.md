@@ -68,9 +68,10 @@ Upload preparation uses `FOR SHARE` on the project row. It conflicts with
 `setProjectArchived()`'s UPDATE lock while allowing compatible project
 read/clinical operations to share the row. The project ACTIVE check occurs
 after acquiring the lock. Three archive race cases and compatible SHARE
-lock acquisition are exercised against a disposable PostgreSQL database in
-`project-upload-archive.integration.spec.ts`; the local integration gate
-requires that suite.
+lock acquisition are exercised in a fresh scratch schema of
+`childbex_test` by `project-upload-archive.integration.spec.ts`. The spec
+does not create a database or touch `public`; the local integration gate
+requires it.
 
 Residual L2 risks: requests waiting for a project row lock each occupy a
 PostgreSQL connection, so enough concurrent waiters can exhaust the pool.
