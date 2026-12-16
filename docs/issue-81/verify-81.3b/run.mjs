@@ -3,8 +3,12 @@
 // real dwv 0.35.1, real mouse and keyboard input, synthetic DICOM files and an
 // in-memory mock API. No backend, no database, no patient data.
 //
-//   VITE_CHILDBEX_API_MODE=PROJECT_SCOPED npx nx build gui --skip-nx-cache
+//   VITE_CHILDBEX_ANNOTATION_PERSISTENCE=ENABLED VITE_CHILDBEX_API_MODE=PROJECT_SCOPED npx nx build gui --skip-nx-cache
 //   node docs/issue-81/verify-81.3b/run.mjs <outDir> [port]
+//
+// Phase 81.3b.1: also locating an annotation (F23), an origin without secure
+// context (F22) and, with PERSISTENCE=DISABLED, a build without annotation
+// persistence (F24). DIST=<folder>: another build than dist/apps/gui.
 //
 // Writes <outDir>/results.json and screenshots; exits 1 when a check fails.
 import { execFileSync } from 'node:child_process';
@@ -18,7 +22,8 @@ import { importFiles, launch, sleep } from '../../issue-80/verify/cdp.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
-const dist = join(repo, 'dist/apps/gui');
+const dist = resolve(process.env.DIST ?? join(repo, 'dist/apps/gui'));
+const DISABLED = process.env.PERSISTENCE === 'DISABLED';
 const out = resolve(process.argv[2] ?? join(repo, 'tmp/81.3b'));
 const port = Number(process.argv[3] ?? 4381);
 mkdirSync(out, { recursive: true });
@@ -134,13 +139,17 @@ await new Promise((done) => server.listen(port, '127.0.0.1', done));
 const payload = Buffer.from(JSON.stringify({ sub: ME, name: 'Synthetic Reviewer', realm_access: { roles: ['doctor'] } })).toString('base64url');
 const KEYCLOAK = `window.keycloak = { authenticated: true, clientId: 'dashboard', token: 'h.${payload}.s',
   updateToken: async () => false, clearToken() { this.token = undefined; }, login() {}, logout() { window.__loggedOut = (window.__loggedOut ?? 0) + 1; }, isTokenExpired: () => false };`;
-const b = await launch(out, { port: 9481, width: 1500, height: 1000 });
+const b = await launch(out, {
+  port: port + 5000, width: 1500, height: 1000,
+  // A plain http origin: no secure context, unlike 127.0.0.1.
+  args: ['--host-resolver-rules=MAP viewer.test 127.0.0.1'],
+});
 await b.send('Page.addScriptToEvaluateOnNewDocument', { source: KEYCLOAK });
 b.listeners.push((msg) => {
   // The browser's own "leave site?" question (a reload with unsaved drafts).
   if (msg.method === 'Page.javascriptDialogOpening') {
     b.unloadAsked = msg.params.type;
-    void b.send('Page.handleJavaScriptDialog', { accept: false });
+    void b.send('Page.handleJavaScriptDialog', { accept: b.leave === true });
   }
 });
 
@@ -206,7 +215,42 @@ const until = async (what, test) => {
   throw new Error(`timeout: ${what}`);
 };
 
+/** F23: from another slice, "Show annotation 2"; what its frame holds. */
+const locate = async () => {
+  await goTo(8);
+  await press('Show annotation 2');
+  await until('marker', () => b.evaluate(`!!document.querySelector('[data-testid="annotation-marker"]')`));
+  await sleep(200);
+  return b.evaluate(`(() => {
+    const m = document.querySelector('[data-testid="annotation-marker"]'); const f = m.getBoundingClientRect();
+    const inside = window.Konva.stages.flatMap((s) => { const c = s.container().getBoundingClientRect(); return s.find('.shape').filter((n) => n.isVisible()).map((n) => { const r = n.getClientRect(); return { x: c.x + r.x, y: c.y + r.y, right: c.x + r.x + r.width, bottom: c.y + r.y + r.height }; }); })
+      .filter((r) => r.x >= f.x && r.y >= f.y && r.right <= f.right && r.bottom <= f.bottom).length;
+    return { text: m.textContent, inside, x: f.x, right: f.right }; })()`);
+};
+const notSaved = `document.body.textContent.includes('Annotations in this viewer are temporary and are not saved.')`;
+const runDisabled = async () => {
+  await open(url(SERIES));
+  await b.waitFor(`[...document.querySelectorAll('button')].some((x) => x.textContent.trim() === 'Complete Review' && !x.disabled)`);
+  check('disabled: the Series is loaded, reviewable and says that annotations are not saved', await b.evaluate(notSaved));
+  check('disabled: no save status', !(await b.evaluate(PANEL)));
+  await goTo(5);
+  await press('Ruler (length)');
+  await b.drag(await at(0.3, 0.4), await at(0.6, 0.5));
+  await until('drawn', async () => (await shapes()).length === 1);
+  await b.key('z', 'KeyZ', 90, 2);
+  await until('undone', async () => (await shapes()).length === 0);
+  await b.key('y', 'KeyY', 89, 2);
+  await until('redone', async () => (await shapes()).length === 1);
+  await b.evaluate(`document.querySelector('input[type=radio]').click()`);
+  await b.waitFor(`[...document.querySelectorAll('button')].some((x) => x.textContent.trim() === 'Save vote' && !x.disabled)`);
+  check('disabled: drawing, undo and redo work; a vote can be given', true);
+  check('disabled: no annotation request at all', !requests.some((r) => /annotations/.test(r.path)), JSON.stringify(requests.filter((r) => /annotations/.test(r.path))));
+  await b.screenshot('persistence-disabled');
+};
+
 try {
+  if (DISABLED) await runDisabled();
+  else {
   await open(url(SERIES));
   await saved();
   check('restored (nothing stored yet): "All changes saved", Ruler enabled', await b.evaluate(`!document.querySelector('[aria-label="Ruler (length)"]').disabled`));
@@ -293,6 +337,9 @@ try {
   await b.drag(await at(0.2, 0.53), await at(0.4, 0.6));
   await says('Saving paused (maintenance)');
   await b.screenshot('paused');
+  const drawn2 = await locate();
+  check('"Show annotation 2": its slice, its frame around one of the two drawings', (await slice()) === 5 && drawn2.text === 'Annotation 2' && drawn2.inside === 1 && (await shapes()).length === 2, JSON.stringify([await slice(), drawn2]));
+  await b.screenshot('located-drawn');
   await b.send('Page.reload').catch(() => undefined);
   await until('reload question', () => b.unloadAsked === 'beforeunload');
   check('a reload asks first', true);
@@ -322,6 +369,13 @@ try {
   await b.key('z', 'KeyZ', 90, 2);
   await says('Conflict: this annotation was changed elsewhere');
   await b.screenshot('conflict');
+  // F23: it was deleted here (the undo), so its saved version is located.
+  const saved2 = await locate();
+  const r = await image();
+  const near = (value, expected) => Math.abs(value - expected) < 12;
+  check('"Show annotation 2", deleted here: the saved version is framed at its place on its slice', (await slice()) === 5 && saved2.text === 'Annotation 2 (saved version)' && saved2.inside === 0
+    && near(saved2.x, r.x + (40 / 256) * r.w) && near(saved2.right, r.x + (120 / 256) * r.w), JSON.stringify([await slice(), saved2, r]));
+  await b.screenshot('located-saved');
   await press('Use saved version');
   await saved();
   check('"Use saved version" draws the server state', (await shapes()).length === 2);
@@ -340,7 +394,25 @@ try {
   const storage = await b.evaluate(`(async () => ({ local: Object.entries(localStorage), session: Object.entries(sessionStorage), cookie: document.cookie, db: (await indexedDB.databases()).length }))()`);
   check('no annotation data in localStorage, sessionStorage, IndexedDB or cookies', !/synthetic note|\{length\}|geometry|imageSha256/.test(JSON.stringify(storage)) && storage.db === 0 && storage.cookie === '', JSON.stringify(storage));
 
-  // Public /dwv.
+  // F22: no secure context, so no Web Crypto and no randomUUID.
+  const before22 = writes().length;
+  await open(url(SERIES).replace('127.0.0.1', 'viewer.test'));
+  await says('Not saved');
+  check('no secure context: temporary, and said so', await b.evaluate(`!isSecureContext && !crypto.subtle && !crypto.randomUUID`) && /temporary|not saved/i.test(await b.evaluate(PANEL)), await b.evaluate(PANEL));
+  await goTo(6);
+  await press('Ruler (length)');
+  await b.drag(await at(0.3, 0.4), await at(0.6, 0.5));
+  await until('drawn without secure context', async () => (await shapes()).length === 1);
+  await b.click(await grip());
+  await b.key('Delete', 'Delete', 46);
+  await b.key('z', 'KeyZ', 90, 2);
+  await until('undone without secure context', async () => (await shapes()).length === 1);
+  await sleep(400);
+  check('no secure context: draw, delete and undo send nothing', writes().length === before22 && /Annotation 1/.test(await b.evaluate(PANEL)), await b.evaluate(PANEL));
+  await b.screenshot('no-secure-context');
+
+  // Public /dwv (leaving the unsaved drawing is confirmed).
+  b.leave = true;
   requests.length = 0;
   await open(`http://127.0.0.1:${port}/dwv`);
   await b.waitFor(`/temporary and are not saved/.test(document.body.textContent)`);
@@ -351,6 +423,7 @@ try {
   await until('drawn on /dwv', async () => (await shapes()).length === 1);
   check('/dwv: the notice is shown, drawing works, no API request', requests.length === 0, JSON.stringify(requests));
   await b.screenshot('public-dwv');
+  }
 } catch (error) {
   check('the run completed', false, `${error.message} | panel: ${await b.evaluate(PANEL).catch(() => '')}`);
   await b.screenshot('failure').catch(() => undefined);

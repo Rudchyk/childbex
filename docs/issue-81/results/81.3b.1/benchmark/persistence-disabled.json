@@ -1,0 +1,127 @@
+{
+  "label": "persistence-disabled",
+  "slices": 361,
+  "bytesPerFile": 525058,
+  "totalMB": 181,
+  "scenarios": {
+    "normal": {
+      "network": "local, not throttled",
+      "firstImageMs": 364,
+      "completeMs": 4750,
+      "settledPrivateMB": 807,
+      "peakPrivateMB": 881,
+      "jsHeapMB": 35,
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 361,
+      "finished": 361,
+      "cut": 0
+    },
+    "normal2": {
+      "network": "local, not throttled",
+      "firstImageMs": 369,
+      "completeMs": 4697,
+      "settledPrivateMB": 817,
+      "peakPrivateMB": 866,
+      "jsHeapMB": 35,
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 361,
+      "finished": 361,
+      "cut": 0
+    },
+    "throttled": {
+      "network": {
+        "mbit": 50,
+        "latencyMs": 20
+      },
+      "firstImageMs": 734,
+      "completeMs": 31437,
+      "settledPrivateMB": 982,
+      "peakPrivateMB": 1040,
+      "jsHeapMB": 35,
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 361,
+      "finished": 361,
+      "cut": 0
+    },
+    "stalled-one": {
+      "network": "local, not throttled",
+      "reportedIncompleteMs": null,
+      "firstImageMs": 359,
+      "complete": false,
+      "progressBarShown": false,
+      "openInPageAtEnd": 1,
+      "alerts": [
+        "Annotations in this viewer are temporary and are not saved."
+      ],
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 361,
+      "finished": 360,
+      "cut": 0
+    },
+    "stalled-server": {
+      "network": "local, not throttled",
+      "reportedIncompleteMs": null,
+      "firstImageMs": 323,
+      "complete": false,
+      "progressBarShown": true,
+      "openInPageAtEnd": 8,
+      "alerts": [
+        "Annotations in this viewer are temporary and are not saved."
+      ],
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 56,
+      "finished": 50,
+      "cut": 0
+    },
+    "failed-one": {
+      "network": "local, not throttled",
+      "reportedIncompleteMs": null,
+      "firstImageMs": 319,
+      "complete": false,
+      "progressBarShown": false,
+      "openInPageAtEnd": 0,
+      "alerts": [
+        "Annotations in this viewer are temporary and are not saved."
+      ],
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 361,
+      "finished": 361,
+      "cut": 0
+    },
+    "expired-401": {
+      "network": "local, not throttled",
+      "reportedIncompleteMs": null,
+      "firstImageMs": 293,
+      "complete": false,
+      "progressBarShown": true,
+      "openInPageAtEnd": 0,
+      "alerts": [
+        "Annotations in this viewer are temporary and are not saved."
+      ],
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 361,
+      "finished": 361,
+      "cut": 0
+    },
+    "replaced": {
+      "network": "local, not throttled",
+      "sentBefore": 36,
+      "leaveAsked": false,
+      "firstCancelledAfterMs": 45,
+      "otherSeriesCompleteMs": 526,
+      "requestedOfReplacedAfterwards": 0,
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 56,
+      "finished": 50,
+      "cut": 6
+    }
+  }
+}

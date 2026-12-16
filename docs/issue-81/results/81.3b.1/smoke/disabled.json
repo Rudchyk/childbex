@@ -1,0 +1,29 @@
+{
+  "results": [
+    {
+      "name": "disabled: the Series is loaded, reviewable and says that annotations are not saved",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "name": "disabled: no save status",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "name": "disabled: drawing, undo and redo work; a vote can be given",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "name": "disabled: no annotation request at all",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "name": "no uncaught page errors",
+      "result": "PASS",
+      "info": ""
+    }
+  ]
+}

@@ -540,7 +540,7 @@ The implementation phases must add a regression check that snapshot and label ou
 ## 13. Migration, rollout, rollback
 
 - **Migration:** one additive migration, two tables plus triggers, with no backfill. It must be run first on an isolated local PostgreSQL, with owner authorization. A backup must be taken before it is applied to any shared database.
-- **Rollback:** disable the GUI persistence behind a configuration flag (private viewer only), so the viewer falls back to session-only behaviour. The tables stay. **81.2b (owner-approved):** the migration has a conditional `down` that succeeds only while both tables are empty (atomic, ACCESS EXCLUSIVE, own objects only, no CASCADE); with any data it refuses and changes nothing.
+- **Rollback:** disable the GUI persistence behind a configuration flag (private viewer only), so the viewer falls back to session-only behaviour. The tables stay. **81.3b.1 (F24):** the flag is the GUI build variable `VITE_CHILDBEX_ANNOTATION_PERSISTENCE` (`ENABLED` or `DISABLED`; not set means `DISABLED`; any other value fails the build). It is independent of `VITE_CHILDBEX_API_MODE`. Disabled: the private viewer makes no annotation request, loads files as before #81, and says that annotations are temporary and not saved; projects, voting and DICOM viewing are unaffected. It is a build-time value, so a rollback is a rebuild and redeployment of the GUI. **81.2b (owner-approved):** the migration has a conditional `down` that succeeds only while both tables are empty (atomic, ACCESS EXCLUSIVE, own objects only, no CASCADE); with any data it refuses and changes nothing.
 - **Deployment:** not in #81's scope.
 
 ## 14. Implementation acceptance gates (approved, Phase 81.1.2)

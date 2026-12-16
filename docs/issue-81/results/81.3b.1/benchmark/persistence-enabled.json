@@ -1,0 +1,127 @@
+{
+  "label": "persistence-enabled",
+  "slices": 361,
+  "bytesPerFile": 525058,
+  "totalMB": 181,
+  "scenarios": {
+    "normal": {
+      "network": "local, not throttled",
+      "firstImageMs": 2557,
+      "completeMs": 6888,
+      "settledPrivateMB": 817,
+      "peakPrivateMB": 899,
+      "jsHeapMB": 35,
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 361,
+      "finished": 361,
+      "cut": 0
+    },
+    "normal2": {
+      "network": "local, not throttled",
+      "firstImageMs": 2578,
+      "completeMs": 6747,
+      "settledPrivateMB": 816,
+      "peakPrivateMB": 891,
+      "jsHeapMB": 35,
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 361,
+      "finished": 361,
+      "cut": 0
+    },
+    "throttled": {
+      "network": {
+        "mbit": 50,
+        "latencyMs": 20
+      },
+      "firstImageMs": 31368,
+      "completeMs": 35958,
+      "settledPrivateMB": 991,
+      "peakPrivateMB": 1059,
+      "jsHeapMB": 35,
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 361,
+      "finished": 361,
+      "cut": 0
+    },
+    "stalled-one": {
+      "network": "local, not throttled",
+      "reportedIncompleteMs": 34491,
+      "firstImageMs": 30939,
+      "complete": false,
+      "progressBarShown": false,
+      "openInPageAtEnd": 0,
+      "alerts": [
+        "Not saved: temporary. Annotations drawn now are not saved, because the loaded images could not be verified (incompleteLoad). Nothing you draw, change or delete "
+      ],
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 361,
+      "finished": 360,
+      "cut": 1
+    },
+    "stalled-server": {
+      "network": "local, not throttled",
+      "reportedIncompleteMs": 31241,
+      "firstImageMs": 30613,
+      "complete": false,
+      "progressBarShown": false,
+      "openInPageAtEnd": 0,
+      "alerts": [
+        "Not saved: temporary. Annotations drawn now are not saved, because the loaded images could not be verified (incompleteLoad). Nothing you draw, change or delete "
+      ],
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 57,
+      "finished": 50,
+      "cut": 7
+    },
+    "failed-one": {
+      "network": "local, not throttled",
+      "reportedIncompleteMs": 6543,
+      "firstImageMs": 2406,
+      "complete": false,
+      "progressBarShown": false,
+      "openInPageAtEnd": 0,
+      "alerts": [
+        "Not saved: temporary. Annotations drawn now are not saved, because the loaded images could not be verified (incompleteLoad). Nothing you draw, change or delete "
+      ],
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 361,
+      "finished": 361,
+      "cut": 0
+    },
+    "expired-401": {
+      "network": "local, not throttled",
+      "reportedIncompleteMs": 1925,
+      "firstImageMs": 1278,
+      "complete": false,
+      "progressBarShown": false,
+      "openInPageAtEnd": 0,
+      "alerts": [
+        "Not saved: temporary. Annotations drawn now are not saved, because the loaded images could not be verified (incompleteLoad). Nothing you draw, change or delete "
+      ],
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 361,
+      "finished": 361,
+      "cut": 0
+    },
+    "replaced": {
+      "network": "local, not throttled",
+      "sentBefore": 36,
+      "leaveAsked": false,
+      "firstCancelledAfterMs": 35,
+      "otherSeriesCompleteMs": 613,
+      "requestedOfReplacedAfterwards": 0,
+      "maxOpenInPage": 8,
+      "maxConcurrentAtServer": 6,
+      "requests": 56,
+      "finished": 50,
+      "cut": 6
+    }
+  }
+}

@@ -1,4 +1,4 @@
-# Issue #81: test matrix (Phase 81.1, 81.1.1, 81.1.2, 81.2b, 81.2c, 81.2d, 81.3a.1 and 81.3b)
+# Issue #81: test matrix (Phase 81.1, 81.1.1, 81.1.2, 81.2b, 81.2c, 81.2d, 81.3a.1, 81.3b and 81.3b.1)
 
 ## Legend and sources
 
@@ -242,6 +242,36 @@ Totals: 22 new tests; against 6f0fe8b 20 fail and the 2 controls pass; with 81.3
 | `/dwv` stays temporary, with the notice | `DWVPage.spec.tsx`; smoke | PASS |
 | Full GUI suite | 6 workers: 1651/1651, one suite does not load on Windows. Default 19 workers: timeouts | PASS / **FAIL** (REPORT-81.3b §6.2) |
 | GUI with the real backend; full browser and owner-guided acceptance | Phase 81.4 | **NOT RUN** |
+
+## 2h. Phase 81.3b.1: review findings F20–F25 → evidence
+
+- `corrections.spec`: `ProjectReviewViewer.corrections.spec.tsx` (real Viewer and dwv 0.35.1, mock API).
+- `hashedDownload.spec`: `DicomViewer.hashedDownload.spec.ts`.
+- Smoke and benchmark: evidence in [results/81.3b.1/](results/81.3b.1/).
+- "Before" is the same test on `fd3b924`.
+
+| Requirement | Evidence | Before | Now |
+|---|---|---|---|
+| F20 token, adapter, capabilities and generation checked before dispatch | `corrections.spec` "a token that was never registered…", "other capabilities…" | FAIL | PASS |
+| F20 another adapter, or no session: nothing sent | `corrections.spec` "another adapter…", "no registered session…" | PASS | PASS |
+| F20 no automatic 401 recovery or dispatch under a replaced session | `corrections.spec` "a 401 is not recovered…", "a session replaced during the token refresh…", "a later change waiting…" | FAIL | PASS |
+| F20 explicit retry after a new login, same key and body | `corrections.spec` "a 401 is not recovered…" (second half) | FAIL | PASS |
+| F20 late capture and logout respect ownership | `corrections.spec` "a drawing completed after…", "logging out does not continue…" | FAIL | PASS |
+| F20 an ordinary token refresh does not interrupt saving | `corrections.spec` "an ordinary token refresh…" | NOT RUN | PASS |
+| F21 draft and conflict survive a failed quantification, draw, removal or discard | `corrections.spec` "F21…" (5) | FAIL | PASS |
+| F22 delete, undo, redo after a load became temporary send nothing | `corrections.spec` "deleting, undoing and redoing…"; smoke | FAIL | PASS |
+| F22 an unknown earlier request is reconciled on its own | `corrections.spec` "an unknown request from before…" | FAIL | PASS |
+| F22 no secure context, no `randomUUID` | `corrections.spec` "no secure context…"; smoke (plain http origin) | FAIL | PASS |
+| F23 several annotations on one slice and on different slices | `corrections.spec` "shows each one…", "the marked one…"; smoke | FAIL | PASS |
+| F23 deleted here; not showable without a jump; other Series | `corrections.spec` "deleted here…", "one that cannot be shown…", "unsaved annotations of another Series…" | FAIL | PASS |
+| F24 persistence off: no request, notice, voting and viewing work | `corrections.spec` "F24…" (2); `annotationPersistence.spec.ts`; smoke with the disabled build | FAIL | PASS |
+| F24 notice in the read-only project Viewer | `ProjectClinicalPages.spec.tsx` "says in the read-only Viewer…" | NOT RUN | PASS |
+| F25 a stalled file or server ends the load | `hashedDownload.spec` (3); `corrections.spec` "a stalled file…", "no file ever arrives…"; benchmark | FAIL | PASS |
+| F25 exact bytes, at most 8 requests, 361 files; failures, 401, abort, replacement | `hashedDownload.spec` (3); `corrections.spec` "the authorization expired…", "another Series replaces…"; benchmark | PASS | PASS |
+| F25 progressive display as in #100 | Benchmark: first image 31.4 s instead of 0.8 s at 50 Mbit/s | **FAIL** | **FAIL** (owner decision, REPORT-81.3b.1 §7.3) |
+| Full GUI suite, 6 workers | 1695/1695, 79/79 suites | | PASS |
+| #80 and #82 browser checks | REPORT-81.3b.1 §8.3 | | PASS headless (#80: 4480/4480; #82: 102 PASS, 2 N/A); headed NOT RUN |
+| GUI with the real backend; owner-guided acceptance | Phase 81.4 | | **NOT RUN** |
 
 ## 3. Node tests (`node --test "docs/issue-81/spike/test/*.test.mjs"`)
 
