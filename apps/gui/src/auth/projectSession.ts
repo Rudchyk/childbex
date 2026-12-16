@@ -20,7 +20,11 @@ type ActiveClinicalWorkspace = ProjectClinicalWorkspaceScope & {
 };
 let nextWorkspace = 0;
 let activeClinicalWorkspace: ActiveClinicalWorkspace | undefined;
-const refreshOwners = new Set<{ generation?: string; adapter: object }>();
+const refreshOwners = new Set<{
+  generation?: string;
+  adapter: object;
+  abandon: () => void;
+}>();
 
 export const currentProjectSession = () => active;
 
@@ -95,12 +99,21 @@ export const beginProjectSession = (
   return active.generation;
 };
 
-/** Keycloak reports refresh callbacks before settling updateToken's promise. */
+/**
+ * Keycloak reports refresh callbacks before settling updateToken's promise.
+ * That promise has no time limit: `abandonProjectRefreshes` releases those who
+ * wait for it, while the refresh stays known until it really settles (#114).
+ */
 export const trackProjectRefresh = async <T>(
   adapter: object,
   refresh: () => Promise<T>
 ): Promise<T> => {
+  let abandon!: () => void;
+  const abandoned = new Promise<never>((_resolve, reject) => {
+    abandon = () => reject(new Error('The token refresh was abandoned.'));
+  });
   const owner = {
+    abandon,
     generation:
       !active?.adapter || active.adapter === adapter
         ? active?.generation
@@ -108,11 +121,20 @@ export const trackProjectRefresh = async <T>(
     adapter,
   };
   refreshOwners.add(owner);
-  try {
-    return await refresh();
-  } finally {
-    refreshOwners.delete(owner);
-  }
+  const settled = (async () => {
+    try {
+      return await refresh();
+    } finally {
+      refreshOwners.delete(owner);
+    }
+  })();
+  return Promise.race([settled, abandoned]);
+};
+
+/** Whoever waits for a refresh of this adapter gets a failure now. */
+export const abandonProjectRefreshes = (adapter: object) => {
+  for (const owner of refreshOwners)
+    if (owner.adapter === adapter) owner.abandon();
 };
 
 export const hasPendingProjectRefresh = (adapter: object) =>

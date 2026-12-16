@@ -1,5 +1,5 @@
 /** Issue #114: the window that signs in again for a page with unsaved work. */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Component as SignInPage } from './SignInPage';
 
@@ -48,4 +48,31 @@ it('offers another try when Keycloak did not answer', () => {
   expect(mockAuth.login).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(mockAuth.retry).toHaveBeenCalledTimes(1);
+});
+
+it('a logout that does not get through can be repeated, one at a time, and starts no sign-in (F114-2)', () => {
+  jest.useFakeTimers();
+  try {
+    show({ phase: 'signingOut' }, '/sign-in?switch=1');
+    const again = () => screen.queryByRole('button', { name: 'Sign out again' });
+    const wait = (ms: number) => act(() => void jest.advanceTimersByTime(ms));
+    expect(screen.getByText(/Signing out/)).toBeTruthy();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(again()).toBeNull();
+    wait(5000);
+    fireEvent.click(again() as HTMLElement);
+    expect(mockAuth.logout).toHaveBeenCalledTimes(1);
+    expect(mockAuth.logout).toHaveBeenCalledWith(page);
+    // The new attempt gets the same time before another one is offered.
+    expect(again()).toBeNull();
+    wait(4999);
+    expect(again()).toBeNull();
+    wait(1);
+    expect(again()).toBeTruthy();
+    expect(mockAuth.login).not.toHaveBeenCalled();
+    expect(mockAnnounce).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
 });

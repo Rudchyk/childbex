@@ -2,9 +2,13 @@ import { useEffect } from 'react';
 import { LinearProgress, Typography } from '@mui/material';
 import { useSearchParams } from 'react-router-dom';
 import { guiRoutes } from '@libs/constants';
+import { SigningOut } from '../../auth/SigningOut';
 import { SignInUnavailable } from '../../auth/SignInUnavailable';
 import { announceSignIn } from '../../auth/signInWindow';
 import { useAuth } from '../../auth/useAuth';
+
+/** Without `switch`: a page that comes back after the logout only signs in. */
+const here = () => window.location.origin + guiRoutes.signIn;
 
 /**
  * Issue #114: opened in its own window by a page whose session ended while it
@@ -19,12 +23,10 @@ export const Component = () => {
 
   useEffect(() => {
     if (phase !== 'ready') return;
-    // Without `switch`: a page that comes back after the logout only signs in.
-    const here = window.location.origin + guiRoutes.signIn;
     if (!authenticated) {
-      login({ redirectUri: here });
+      login({ redirectUri: here() });
     } else if (isSwitching) {
-      logout(here);
+      logout(here());
     } else {
       announceSignIn();
       window.close();
@@ -32,6 +34,8 @@ export const Component = () => {
   }, [phase, authenticated, isSwitching, login, logout]);
 
   if (phase === 'unavailable') return <SignInUnavailable onRetry={retry} />;
+  if (phase === 'signingOut')
+    return <SigningOut onRetry={() => logout(here())} />;
   if (!isDone) return <LinearProgress />;
   return (
     <Typography sx={{ p: 3 }}>

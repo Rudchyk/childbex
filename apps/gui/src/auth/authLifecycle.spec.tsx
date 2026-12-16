@@ -5,6 +5,7 @@ import { AuthProvider } from './AuthProvider';
 import { HeaderAuth } from '../components/lib/Header/HeaderAuth';
 import { ProtectedRoute } from './ProtectedRoute';
 import { currentProjectSession, endProjectSession, trackProjectRefresh } from './projectSession';
+import { createReauthBaseQuery } from './reauth';
 import { registerUnsavedWork } from './unsavedWork';
 import { announceSignIn } from './signInWindow';
 
@@ -19,6 +20,9 @@ const makeAdapter = (sub?: string) => {
     authenticated: !!sub,
     clientId: 'dashboard',
     onAuthLogout: undefined as undefined | (() => void),
+    onAuthRefreshSuccess: undefined as undefined | (() => void),
+    onAuthRefreshError: undefined as undefined | (() => void),
+    onTokenExpired: undefined as undefined | (() => void),
     updateToken: jest.fn(async () => false),
     clearToken: jest.fn(() => {
       if (!adapter.token) return;
@@ -172,7 +176,7 @@ describe('a start without Keycloak', () => {
 
   it('never waits on a refresh that was still running when the page connected', async () => {
     const adapter = makeAdapter('a');
-    void trackProjectRefresh(adapter, () => new Promise(() => undefined));
+    trackProjectRefresh(adapter, () => new Promise(() => undefined)).catch(() => undefined);
     await show(adapter);
     expect(adapter.token).toBeUndefined();
     expect(adapter.login).toHaveBeenCalledTimes(1);
@@ -317,5 +321,150 @@ describe('a session that ends', () => {
     await announce();
     expect(mockRenew).not.toHaveBeenCalled();
     expect(content()).toBeTruthy();
+  });
+});
+
+describe('a token that expires while Keycloak does not answer (F114-1)', () => {
+  /** Signed in as `a`; the access token has just expired and its refresh never settles. */
+  const stalled = async (withDraft = true) => {
+    jest.useFakeTimers();
+    const adapter = makeAdapter('a');
+    await show(adapter);
+    if (withDraft) drafts = [{ subject: 'a' }];
+    let settle!: { resolve: (value: boolean) => void; reject: (error: Error) => void };
+    const refresh = new Promise<boolean>((resolve, reject) => {
+      settle = { resolve, reject };
+    });
+    adapter.updateToken.mockReturnValue(refresh);
+    act(() => void adapter.onTokenExpired?.());
+    return { adapter, settle };
+  };
+  const pass = (ms: number) =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  /** keycloak-js: new tokens first, then the callback, then the promise. */
+  const answerLate = async (adapter: Adapter, settle: { resolve: (value: boolean) => void }) =>
+    act(async () => {
+      adapter.token = jwt('a').replace(/^h/, 'late');
+      adapter.authenticated = true;
+      adapter.onAuthRefreshSuccess?.();
+      settle.resolve(true);
+    });
+  const BOUND = 10_000;
+
+  it('hides the content and ends the authorization within the limit, and keeps the work', async () => {
+    const { adapter } = await stalled();
+    await pass(BOUND - 1);
+    expect(content()).toBeTruthy();
+    await pass(1);
+    expect(content()).toBeNull();
+    expect(currentProjectSession()).toBeUndefined();
+    expect(adapter.token).toBeUndefined();
+    expect(screen.getByText('Your session has ended')).toBeTruthy();
+    expect(adapter.login).not.toHaveBeenCalled();
+    expect(drafts).toEqual([{ subject: 'a' }]);
+  });
+
+  it('without unsaved work goes to the sign-in', async () => {
+    const { adapter } = await stalled(false);
+    await pass(BOUND);
+    expect(content()).toBeNull();
+    expect(adapter.login).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['bound to the user', { subject: 'a' }],
+    ['not bound to a user', {}],
+  ])('a request that waited for the refresh (%s) ends unsent, also when the answer arrives later', async (_name, bound) => {
+    const { adapter, settle } = await stalled();
+    const sent = jest.fn(async () => ({ data: [] }));
+    const request = createReauthBaseQuery(sent, {
+      getAuth: () => window.keycloak,
+      refresher: { recover: async () => false },
+    });
+    let result: { error?: unknown } | undefined;
+    void Promise.resolve(request({ url: '/x', ...bound }, {} as never, {})).then((r) => {
+      result = r;
+    });
+    await pass(BOUND);
+    expect(result?.error).toBeTruthy();
+    await answerLate(adapter, settle);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('whoever waits for the refresh is released when the session ends in another way', async () => {
+    const { adapter } = await stalled();
+    let released = false;
+    void trackProjectRefresh(adapter, () => adapter.updateToken()).catch(() => {
+      released = true;
+    });
+    await act(async () => adapter.clearToken()); // E.g. a logout in another tab.
+    expect(content()).toBeNull();
+    expect(released).toBe(true);
+  });
+
+  it('a late success restores nothing', async () => {
+    const { adapter, settle } = await stalled();
+    await pass(BOUND);
+    await answerLate(adapter, settle);
+    expect(content()).toBeNull();
+    expect(adapter.token).toBeUndefined();
+    expect(currentProjectSession()).toBeUndefined();
+    expect(screen.getByText('Your session has ended')).toBeTruthy();
+  });
+
+  it.each(['success', 'failure'])('a late %s of the old adapter does not touch the recovered session', async (kind) => {
+    const { adapter, settle } = await stalled();
+    await pass(BOUND);
+    const next = makeAdapter('a');
+    mockRenew.mockResolvedValue(next);
+    await announce();
+    expect(content()).toBeTruthy();
+    const { generation } = currentProjectSession() ?? {};
+    if (kind === 'success') await answerLate(adapter, settle);
+    else
+      await act(async () => {
+        adapter.onAuthRefreshError?.();
+        settle.reject(new Error('late'));
+      });
+    await pass(BOUND);
+    expect(content()).toBeTruthy();
+    expect(adapter.token).toBeUndefined();
+    expect(window.keycloak).toBe(next);
+    expect(currentProjectSession()).toMatchObject({ generation, adapter: next, token: next.token });
+    expect(drafts).toEqual([{ subject: 'a' }]);
+  });
+
+  it('another account gets nothing afterwards, and a late answer does not change that', async () => {
+    const { adapter, settle } = await stalled();
+    await pass(BOUND);
+    const other = makeAdapter('b');
+    mockRenew.mockResolvedValue(other);
+    await announce();
+    await answerLate(adapter, settle);
+    expect(screen.getByText(/belongs to another account/)).toBeTruthy();
+    expect(content()).toBeNull();
+    expect([adapter.token, other.token]).toEqual([undefined, undefined]);
+    expect(currentProjectSession()).toBeUndefined();
+    expect(drafts).toEqual([{ subject: 'a' }]);
+  });
+
+  it('a refresh that succeeds in time keeps the same session past the limit', async () => {
+    const { adapter, settle } = await stalled();
+    const { generation } = currentProjectSession() ?? {};
+    await pass(BOUND - 1000);
+    await answerLate(adapter, settle);
+    await pass(BOUND);
+    expect(content()).toBeTruthy();
+    expect(currentProjectSession()).toMatchObject({ generation, token: adapter.token });
+  });
+
+  it('a logout meanwhile stays a logout', async () => {
+    const { adapter } = await stalled();
+    click('logout');
+    await pass(BOUND);
+    expect(screen.getByText(/Signing out/)).toBeTruthy();
+    expect(adapter.login).not.toHaveBeenCalled();
   });
 });

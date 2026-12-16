@@ -19,6 +19,7 @@ import {
   tokenClaims,
 } from './projectCapabilities';
 import {
+  abandonProjectRefreshes,
   beginProjectSession,
   currentProjectSession,
   endProjectSession,
@@ -55,6 +56,12 @@ const emptySession: Session = {
   canReadProjects: false,
   canReviewProjects: false,
 };
+
+/**
+ * The refresh starts when the access token expires, and keycloak-js waits for
+ * its answer without a limit. After this the session is closed (#114).
+ */
+const REFRESH_LIMIT_MS = 10_000;
 
 const loadPage = (url: string) => window.location.assign(url);
 
@@ -152,6 +159,8 @@ export const AuthProvider: React.FC<{
         if (currentKey.current) dispatch(apiStore.util.resetApiState());
         currentKey.current = undefined;
         setSession(emptySession);
+        // Requests that still wait for a refresh end now, unsent.
+        abandonProjectRefreshes(keycloak);
         // A logout stays a logout, and a refused account stays refused.
         if (
           phaseNow.current !== 'signingOut' &&
@@ -202,6 +211,17 @@ export const AuthProvider: React.FC<{
           currentProjectSession()?.adapter !== keycloak
         )
           return;
+        const expired = keycloak.token;
+        setTimeout(() => {
+          const current = currentProjectSession();
+          if (
+            isObsolete() ||
+            current?.adapter !== keycloak ||
+            current.token !== expired
+          )
+            return;
+          failClosed();
+        }, REFRESH_LIMIT_MS);
         try {
           await trackProjectRefresh(keycloak, () => keycloak.updateToken(60));
         } catch {
