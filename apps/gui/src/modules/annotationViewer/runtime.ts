@@ -11,6 +11,7 @@ import {
   type TokenRefresher,
   type TokenSource,
 } from '../../auth/reauth';
+import { registerUnsavedWork } from '../../auth/unsavedWork';
 import { apiBaseUrl } from '../../store/apis/lib/apiStore';
 import {
   createAnnotationTransport,
@@ -96,11 +97,31 @@ export const createAnnotationRuntime = ({
 };
 
 let runtime: AnnotationRuntime | undefined;
+let unregister: (() => void) | undefined;
 
-/** The tab's runtime (created on first use). */
-export const annotationRuntime = (): AnnotationRuntime => (runtime ??= createAnnotationRuntime());
-
-/** Tests only: replaces the tab's runtime. */
-export const setAnnotationRuntimeForTests = (next: AnnotationRuntime | undefined) => {
+/**
+ * Makes `next` the tab's runtime, and its queues the tab's unsaved annotation
+ * work for the sign-in code (#114): that learns only whose it is (token
+ * `sub`), and discards it only after the user confirmed. Exactly one
+ * registration at a time.
+ */
+const install = (next: AnnotationRuntime | undefined) => {
+  unregister?.();
   runtime = next;
+  unregister =
+    next &&
+    registerUnsavedWork({
+      // Unsaved, unknown and in-flight work alike.
+      subjects: () => next.registry.unsaved().map((queue) => queue.subject),
+      discard: () => next.discardAll(),
+    });
 };
+
+/** The tab's runtime (created on first use, for the page's lifetime). */
+export const annotationRuntime = (): AnnotationRuntime => {
+  if (!runtime) install(createAnnotationRuntime());
+  return runtime as AnnotationRuntime;
+};
+
+/** Tests only: replaces the tab's runtime, or ends it. */
+export const setAnnotationRuntimeForTests = install;

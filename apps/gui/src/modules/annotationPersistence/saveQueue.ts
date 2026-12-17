@@ -453,6 +453,15 @@ export const createSaveQueue = ({
       else settle(e, 'error', result.code);
       return;
     }
+    if (result.kind === 'committed' && !isOwn(generation)) {
+      // 81.4b: confirmed to a session that has ended. Nothing becomes "saved"
+      // and nothing follows by itself: the owner's explicit retry repeats
+      // exactly this attempt, and the server recognises it.
+      e.unknown = attempt;
+      e.retryable = true;
+      settle(e, 'blocked', 'SESSION_CHANGED');
+      return;
+    }
     // A definite answer to this attempt (and so to the unknown one, if it was).
     if (e.unknown?.mutationId === attempt.mutationId) e.unknown = null;
     if (result.kind === 'committed') {

@@ -23,9 +23,13 @@ type LogoutStep =
  * it every annotation that is not saved. First unfinished saves get up to 5
  * seconds; whatever is then still not saved is listed, and only an explicit
  * answer discards it. Nothing unsaved: logout runs at once, as before.
+ *
+ * `sessionKey`: the session the request belongs to. When that ends, so does
+ * the request (81.4b): it must not log out, or ask, a later session.
  */
 export const useGuardedLogout = (
-  logout: () => unknown
+  logout: () => unknown,
+  sessionKey: string | undefined
 ): { requestLogout: () => void; dialog: ReactNode } => {
   const [state, setState] = useState<LogoutStep>({ step: 'idle' });
   /** The current request: an answer, or leaving the page, makes it obsolete. */
@@ -33,8 +37,9 @@ export const useGuardedLogout = (
   useEffect(
     () => () => {
       request.current += 1;
+      setState({ step: 'idle' });
     },
-    []
+    [sessionKey]
   );
 
   const requestLogout = () => {

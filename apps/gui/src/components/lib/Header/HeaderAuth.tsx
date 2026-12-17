@@ -22,9 +22,13 @@ export const HeaderAuth = () => {
     isAdmin,
     isDoctor,
     isUser,
+    sessionKey,
   } = useAuth();
   // Unsaved annotations are finished or explicitly discarded first (#81).
-  const { requestLogout, dialog } = useGuardedLogout(() => logout());
+  const { requestLogout, dialog } = useGuardedLogout(
+    () => logout(),
+    sessionKey
+  );
   const getIcon = () => {
     if (isAdmin) {
       return <AdminPanelSettingsIcon />;

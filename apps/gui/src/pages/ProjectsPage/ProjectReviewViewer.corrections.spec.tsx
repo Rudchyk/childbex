@@ -178,7 +178,17 @@ describe('F20: authorization ownership', () => {
     expect(writes()).toHaveLength(1);
     click('Retry');
     await saved();
-    expect(writes()).toHaveLength(2);
+    // 81.4b: the first save was confirmed only to the ended session, so it is
+    // repeated as it was (the server recognises it) before the later change.
+    const [first, again, later, ...more] = writes();
+    expect(more).toHaveLength(0);
+    expect(again).toMatchObject({
+      idempotencyKey: first.idempotencyKey,
+      body: first.body,
+      outcome: 'replayed',
+    });
+    expect(later.idempotencyKey).not.toBe(first.idempotencyKey);
+    expect(rows()[0].revision).toBe(2);
     expect(rows()[0].representation).toMatchObject({ geometry: { points: [[3, 3], [9, 9]] } });
   });
 
