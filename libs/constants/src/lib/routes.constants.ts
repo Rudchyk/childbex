@@ -117,6 +117,8 @@ export const guiRoutes = {
   contacts: '/contacts',
   cookies: '/cookies',
   dashboard: '/dashboard',
+  /** The window that signs in again for a page with unsaved work (#114). */
+  signIn: '/sign-in',
   dwv: '/dwv',
   projects: '/projects',
   archivedProjects: '/projects/archived',

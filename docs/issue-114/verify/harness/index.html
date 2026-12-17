@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <base href="/" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <!-- As apps/gui/index.html: the answer of keycloak-js's silent check. -->
+    <script>
+      parent.postMessage(location.href, location.origin);
+    </script>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>
