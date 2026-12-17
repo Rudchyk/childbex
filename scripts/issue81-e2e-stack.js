@@ -34,7 +34,7 @@ const runner = require('./issue81-postgres-runner');
 const scratch = require('./issue81-scratch-target');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILDS = path.join(ROOT, 'dist', '81.4a');
+const BUILDS = path.join(ROOT, 'dist', '81.4b');
 const KEYCLOAK_IMAGE = 'quay.io/keycloak/keycloak:26.4';
 const SIGN_IN_HOST = 'auth.childbex.com';
 const REALM = 'childbex';

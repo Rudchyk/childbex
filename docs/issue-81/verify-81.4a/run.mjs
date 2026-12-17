@@ -541,19 +541,24 @@ const stackResult = await withStack({ gui: 'enabled' }, async (s) => {
     await w2.faults('request');
     await w2.move(-8, -8);
     await w2.b.waitFor(`/Not saved|May or may not be saved/.test(${PANEL})`);
+    const unsaved = (await w2.shapes())[0];
     await s.keycloak.admin('POST', `/users/${s.keycloak.users.reviewer1.id}/logout`);
     w2.unloadAsked = undefined;
     await sleep(Math.max(0, (await w2.ev('window.keycloak.tokenParsed.exp * 1000')) - Date.now()) + 6000);
     const left = await w2.ev('location.host');
     await w2.shot('E14-session-ended-unsaved');
-    check('session ended with an unsaved change: the browser asks before the page leaves for the sign-in, and nothing is stored', w2.unloadAsked === 'beforeunload' && left === new URL(s.origin).host && (await row(ids.ruler)).revision === n, { asked: w2.unloadAsked, left });
-    check('after "stay" the unsaved drawing is still on the page', (await w2.shapes()).length === 1, { drawings: (await w2.shapes()).length, page: (await w2.text()).slice(0, 200) });
+    // 81.4b: until #114 the page left for the sign-in here, so the browser asked,
+    // and "stay" showed a dead page (REPORT-81.4a, finding 2). Now it stays by itself.
+    check('session ended with an unsaved change: the page stays, hides the content and says so; nothing is stored', w2.unloadAsked === undefined && left === new URL(s.origin).host && (await w2.text()).includes('Your session has ended') && (await w2.shapes()).length === 0 && (await row(ids.ruler)).revision === n, { asked: w2.unloadAsked, left, page: (await w2.text()).slice(0, 200) });
     await lifetime(300);
     await w2.faults(null);
-    w2.leave = true;
-    await w2.open(s.url('A', 'main'));
-    await w2.signIn('reviewer1');
+    await w2.signInAgain('reviewer1');
+    await w2.b.waitFor(`/Not saved|May or may not be saved/.test(${PANEL}) && !!document.querySelector('[aria-label="Ruler (length)"]:not([disabled])')`, 40000);
+    await w2.goTo(5);
+    check('after "Sign in again" the unsaved drawing is on the page, and not sent by itself', (await w2.shapes()).length === 1 && placed((await w2.shapes())[0]) === placed(unsaved) && (await row(ids.ruler)).revision === n, await w2.shapes());
+    await w2.press('Retry');
     await w2.saved();
+    check('"Retry" stores it', (await row(ids.ruler)).revision === n + 1);
   });
 
   await scenario('E15', 'logout and another account in the same browser', async () => {
@@ -637,7 +642,7 @@ current = 'environment';
 if (stackResult) {
   check('every database connection: childbex_81_tester in childbex_81_disposable; none refused; nothing left behind', stackResult.problems.length === 0 && stackResult.refused.length === 0, stackResult);
 }
-writeFileSync(join(out, 'results.json'), `${JSON.stringify({ phase: '81.4a', authentication: 'actual (Keycloak 26.4)', connections: stackResult?.connections, results }, null, 2)}\n`);
+writeFileSync(join(out, 'results.json'), `${JSON.stringify({ phase: '81.4b', authentication: 'actual (Keycloak 26.4)', connections: stackResult?.connections, results }, null, 2)}\n`);
 const failed = results.filter((r) => r.result === 'FAIL').length;
 console.log(`${results.length - failed}/${results.length} PASS`);
 process.exit(failed ? 1 : 0);

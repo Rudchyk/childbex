@@ -2,6 +2,7 @@
 // mouse and keyboard input, for the acceptance scripts of this folder.
 import { join } from 'node:path';
 import { launch, sleep } from '../../issue-80/verify/cdp.mjs';
+import { attach, typeAccount } from '../../issue-114/verify/browser.mjs';
 
 export const until = async (what, test, seconds = 15) => {
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(150)) if (await test()) return;
@@ -42,6 +43,8 @@ export const openWorkstation = async (s, out, name, port, { dpr = 1 } = {}) => {
     if (m.method === 'Fetch.requestPaused') {
       const { requestId, request, responseStatusCode } = m.params;
       const write = /^(PUT|DELETE)$/.test(request.method);
+      // 'hold' (81.4b): the server commits, its answer waits for `release()`.
+      if (write && fault === 'hold' && responseStatusCode !== undefined) { w.held.push(requestId); return; }
       // 'request': never reaches the server. 'response': the server commits, its answer is lost.
       const lost = write && ((fault === 'request' && responseStatusCode === undefined) || (fault === 'response' && responseStatusCode !== undefined));
       void b.send(lost ? 'Fetch.failRequest' : 'Fetch.continueRequest', { requestId, ...(lost ? { errorReason: 'ConnectionReset' } : {}) }).catch(() => undefined);
@@ -49,7 +52,8 @@ export const openWorkstation = async (s, out, name, port, { dpr = 1 } = {}) => {
   });
   await b.send('Network.enable');
   const w = {
-    b, name, requests, exceptions, leave: false, unloadAsked: undefined,
+    b, name, port, requests, exceptions, held: [], leave: false, unloadAsked: undefined,
+    async release() { for (const requestId of w.held.splice(0)) await b.send('Fetch.continueRequest', { requestId }).catch(() => undefined); },
     ev: (x) => b.evaluate(x),
     async faults(mode) {
       fault = mode;
@@ -70,6 +74,17 @@ export const openWorkstation = async (s, out, name, port, { dpr = 1 } = {}) => {
         await b.send('Input.insertText', { text: value });
       }
       await b.evaluate(`document.querySelector('#kc-login').click()`);
+    },
+    /** Signs in in the separate window that `button` opens (#114). */
+    async signInAgain(user, button = 'Sign in again') {
+      await w.press(button);
+      let target;
+      await until('the sign-in window', async () => {
+        const own = await b.evaluate('location.href');
+        const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+        return !!(target = list.find((t) => t.type === 'page' && t.url !== own));
+      });
+      await typeAccount(await attach(target.webSocketDebuggerUrl), user, s.keycloak.users[user].password);
     },
     async press(label) {
       const find = `(() => { const e = [...document.querySelectorAll('button,a,[role=menuitem]')].find((x) => x.offsetParent && !x.disabled && (x.textContent.trim() === ${JSON.stringify(label)} || x.getAttribute('aria-label') === ${JSON.stringify(label)})); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`;

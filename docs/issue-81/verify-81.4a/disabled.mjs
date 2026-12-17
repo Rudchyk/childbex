@@ -194,7 +194,7 @@ const stackResult = await withStack({ gui: 'enabled' }, async (s) => {
 current = 'environment';
 if (stackResult) check('every database connection: childbex_81_tester in childbex_81_disposable; none refused; nothing left behind', stackResult.problems.length === 0 && stackResult.refused.length === 0, stackResult);
 for (const m of Object.values(measured)) for (const r of m.runs ?? []) delete r.paths;
-writeFileSync(join(out, 'results.json'), `${JSON.stringify({ phase: '81.4a', authentication: 'actual (Keycloak 26.4)', measured, results }, null, 2)}\n`);
+writeFileSync(join(out, 'results.json'), `${JSON.stringify({ phase: '81.4b', authentication: 'actual (Keycloak 26.4)', measured, results }, null, 2)}\n`);
 const failed = results.filter((r) => r.result === 'FAIL').length;
 console.log(JSON.stringify(measured, null, 1));
 console.log(`${results.length - failed}/${results.length} PASS`);
