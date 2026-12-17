@@ -787,6 +787,100 @@ describe('cleanup', () => {
     );
   });
 
+  it('rejects overlapping directories whose names begin with two dots', async () => {
+    const publicRoot = path.join(root, 'gui');
+    await expect(
+      createService({ rootDir: path.join(publicRoot, '..private') }).init([
+        publicRoot,
+      ])
+    ).rejects.toThrow(/publicly served/);
+    await expect(
+      createService({ rootDir: path.join(root, 'sessions') }).init([
+        path.join(root, 'sessions', '..gui'),
+      ])
+    ).rejects.toThrow(/publicly served/);
+  });
+
+  it('rejects a symlinked project namespace and existing session directory', async () => {
+    const gui = path.join(root, 'gui');
+    const privateRoot = path.join(root, 'private');
+    await mkdir(gui);
+    await mkdir(privateRoot);
+    await symlink(gui, path.join(privateRoot, 'project-v2'), 'dir');
+    await expect(
+      createService({ rootDir: privateRoot }).init([gui])
+    ).rejects.toThrow(/symbolic link|publicly served/);
+
+    const otherRoot = path.join(root, 'other-private');
+    await mkdir(otherRoot);
+    await symlink(gui, path.join(otherRoot, PATIENT), 'dir');
+    await expect(
+      createService({ rootDir: otherRoot }).init([gui])
+    ).rejects.toThrow(/symbolic link|publicly served/);
+
+    const scopedRoot = path.join(root, 'scoped-private');
+    await mkdir(path.join(scopedRoot, 'project-v2'), { recursive: true });
+    await symlink(gui, path.join(scopedRoot, 'project-v2', PATIENT), 'dir');
+    await expect(
+      createService({ rootDir: scopedRoot }).init([gui])
+    ).rejects.toThrow(/symbolic link|publicly served/);
+  });
+
+  it('rejects a symlink used as the legacy namespace root', async () => {
+    const privateRoot = path.join(root, 'private');
+    await mkdir(privateRoot);
+    await symlink(privateRoot, path.join(root, 'legacy-link'), 'dir');
+    await expect(
+      createService({ rootDir: path.join(root, 'legacy-link') }).init()
+    ).rejects.toThrow(/symbolic link/);
+  });
+
+  it('rejects a symlink inside an existing session directory', async () => {
+    const privateRoot = path.join(root, 'private');
+    const publicRoot = path.join(root, 'gui');
+    await mkdir(path.join(privateRoot, 'project-v2', PATIENT), {
+      recursive: true,
+    });
+    await mkdir(publicRoot);
+    await symlink(
+      publicRoot,
+      path.join(privateRoot, 'project-v2', PATIENT, 'chunks'),
+      'dir'
+    );
+    await expect(
+      createService({ rootDir: privateRoot }).init([publicRoot])
+    ).rejects.toThrow(/symbolic link/);
+  });
+
+  it.each(['gui', 'oauth', 'assets'])(
+    'rejects a preexisting nested %s symlink to the storage parent',
+    async (name) => {
+      const privateRoot = path.join(root, 'private');
+      const publicRoot = path.join(root, name);
+      await mkdir(privateRoot);
+      await mkdir(path.join(publicRoot, 'nested'), { recursive: true });
+      await symlink(root, path.join(publicRoot, 'nested', 'parent'), 'dir');
+      await expect(
+        createService({ rootDir: privateRoot }).init([publicRoot])
+      ).rejects.toThrow(/publicly served/);
+    }
+  );
+
+  // Junction creation uses Win32 path semantics; symlink cases run elsewhere.
+  (process.platform === 'win32' ? it : it.skip)(
+    'rejects a Windows junction used as a project namespace',
+    async () => {
+      const gui = path.join(root, 'gui');
+      const privateRoot = path.join(root, 'private');
+      await mkdir(gui);
+      await mkdir(privateRoot);
+      await symlink(gui, path.join(privateRoot, 'project-v2'), 'junction');
+      await expect(
+        createService({ rootDir: privateRoot }).init([gui])
+      ).rejects.toThrow(/symbolic link|publicly served/);
+    }
+  );
+
   it('resolves symlinks on either side of the static boundary', async () => {
     const gui = path.join(root, 'gui');
     await mkdir(gui);

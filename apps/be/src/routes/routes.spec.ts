@@ -1,9 +1,10 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
+import { apiRoute } from '@libs/constants';
 import type * as RoutesModule from './routes';
 
 jest.mock('../services/logger.service', () => ({
@@ -19,7 +20,8 @@ jest.mock('../services/logger.service', () => ({
 const PATIENT = '11111111-1111-4111-8111-111111111111';
 const CLUSTER = '33333333-3333-4333-8333-333333333333';
 const content = Buffer.from('DICM synthetic image bytes');
-const INDEX_HTML = '<!doctype html><html><head><base href="/"></head><body>spa</body></html>';
+const INDEX_HTML =
+  '<!doctype html><html><head><base href="/"></head><body>spa</body></html>';
 const WORKER_JS = 'self.onmessage = () => undefined; // synthetic worker';
 
 let tmp: string;
@@ -37,7 +39,10 @@ beforeAll(async () => {
   const guiDir = path.join(tmp, 'gui');
   await mkdir(path.join(guiDir, 'assets', 'workers'), { recursive: true });
   await writeFile(path.join(guiDir, 'index.html'), INDEX_HTML);
-  await writeFile(path.join(guiDir, 'assets', 'workers', 'rle.worker.min.js'), WORKER_JS);
+  await writeFile(
+    path.join(guiDir, 'assets', 'workers', 'rle.worker.min.js'),
+    WORKER_JS
+  );
   process.env.GUI_DIR = path.relative(__dirname, guiDir);
 
   const { setupRoutes } = require('./routes') as typeof RoutesModule;
@@ -64,7 +69,9 @@ describe('dwv decoder workers', () => {
   });
 
   it('a missing worker is a 404, never the SPA index.html', async () => {
-    const response = await fetch(`${baseUrl}/assets/workers/jpeg2000.worker.min.js`);
+    const response = await fetch(
+      `${baseUrl}/assets/workers/jpeg2000.worker.min.js`
+    );
     expect(response.status).toBe(404);
     expect(await response.text()).not.toContain('spa');
   });
@@ -89,5 +96,138 @@ describe('/uploads', () => {
     // Neither the file nor the SPA index.html fallback.
     expect(response.headers.get('content-type')).toMatch(/application\/json/);
     expect(body.includes(content)).toBe(false);
+  });
+});
+
+describe('private upload storage boundary on public file routes', () => {
+  const SESSION = '44444444-4444-4444-8444-444444444444';
+  let boundaryRoot: string;
+  let privateRoot: string;
+  let gui: string;
+  let oauth: string;
+  let assets: string;
+  let boundaryServer: Server;
+  let boundaryUrl: string;
+
+  beforeEach(async () => {
+    boundaryRoot = await mkdtemp(
+      path.join(os.tmpdir(), 'childbex-public-boundary-')
+    );
+    privateRoot = path.join(boundaryRoot, 'private');
+    gui = path.join(boundaryRoot, 'gui');
+    oauth = path.join(boundaryRoot, 'oauth');
+    assets = path.join(boundaryRoot, 'assets');
+    await Promise.all([
+      mkdir(path.join(privateRoot, 'project-v2', SESSION), { recursive: true }),
+      mkdir(gui),
+      mkdir(oauth),
+      mkdir(assets),
+    ]);
+    await writeFile(
+      path.join(privateRoot, 'project-v2', SESSION, 'session.json'),
+      '{"private":"synthetic-project-intent"}'
+    );
+    await writeFile(path.join(gui, 'index.html'), '<h1>public GUI</h1>');
+    await writeFile(path.join(assets, 'public.js'), 'window.publicAsset=true;');
+    await writeFile(path.join(oauth, 'redirect.html'), '<h1>oauth</h1>');
+    const { setupRoutes } = require('./routes') as typeof RoutesModule;
+    const app = express();
+    const configure = setupRoutes as (
+      app: express.Express,
+      roots: { clientDir: string; oauthDir: string; assetsDir: string },
+      storageRoot: string
+    ) => void;
+    configure(
+      app,
+      { clientDir: gui, oauthDir: oauth, assetsDir: assets },
+      privateRoot
+    );
+    boundaryServer = app.listen(0);
+    await new Promise((resolve) => boundaryServer.once('listening', resolve));
+    boundaryUrl = `http://127.0.0.1:${
+      (boundaryServer.address() as AddressInfo).port
+    }`;
+  });
+
+  afterEach(async () => {
+    await new Promise((resolve) => boundaryServer.close(resolve));
+    await rm(boundaryRoot, { recursive: true, force: true });
+  });
+
+  it.each([
+    ['GUI', 'gui', ''],
+    ['OAuth', 'oauth', apiRoute],
+    ['assets', 'assets', '/assets'],
+  ])(
+    'blocks a %s symlink into storage created after startup',
+    async (_name, directory, prefix) => {
+      const base = { gui, oauth, assets }[directory];
+      if (!base) throw new Error('Unknown static root');
+      await mkdir(path.join(base, 'nested'));
+      await symlink(privateRoot, path.join(base, 'nested', 'linked'), 'dir');
+      const response = await fetch(
+        `${boundaryUrl}${prefix}/nested/linked/project-v2/${SESSION}/session.json`
+      );
+      expect(response.status).toBe(404);
+      expect(await response.text()).not.toContain('synthetic-project-intent');
+    }
+  );
+
+  it('blocks a nested symlink to the parent of storage', async () => {
+    await mkdir(path.join(gui, 'nested'));
+    await symlink(boundaryRoot, path.join(gui, 'nested', 'parent'), 'dir');
+    const response = await fetch(
+      `${boundaryUrl}/nested/parent/private/project-v2/${SESSION}/session.json`
+    );
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain('synthetic-project-intent');
+    await writeFile(path.join(boundaryRoot, 'otherwise-public.txt'), 'public');
+    expect(
+      (await fetch(`${boundaryUrl}/nested/parent/otherwise-public.txt`)).status
+    ).toBe(404);
+  });
+
+  it.each([
+    ['OAuth', 'oauth', apiRoute],
+    ['assets', 'assets', '/assets'],
+  ])(
+    'blocks a symlinked %s directory index',
+    async (_name, directory, prefix) => {
+      const base = { oauth, assets }[directory];
+      if (!base) throw new Error('Unknown static root');
+      await mkdir(path.join(base, 'linked-index'));
+      await symlink(
+        path.join(privateRoot, 'project-v2', SESSION, 'session.json'),
+        path.join(base, 'linked-index', 'index.html')
+      );
+      const response = await fetch(`${boundaryUrl}${prefix}/linked-index/`);
+      expect(response.status).toBe(404);
+      expect(await response.text()).not.toContain('synthetic-project-intent');
+    }
+  );
+
+  it('blocks a symlinked SPA fallback added after startup', async () => {
+    await rm(path.join(gui, 'index.html'));
+    await symlink(
+      path.join(privateRoot, 'project-v2', SESSION, 'session.json'),
+      path.join(gui, 'index.html')
+    );
+    const response = await fetch(`${boundaryUrl}/some/deep/route`);
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain('synthetic-project-intent');
+  });
+
+  it('still serves ordinary GUI and asset files', async () => {
+    const [home, asset, redirect] = await Promise.all([
+      fetch(`${boundaryUrl}/`),
+      fetch(`${boundaryUrl}/assets/public.js`),
+      fetch(`${boundaryUrl}${apiRoute}/redirect.html`),
+    ]);
+    expect(home.status).toBe(200);
+    expect(await home.text()).toBe('<h1>public GUI</h1>');
+    expect(asset.status).toBe(200);
+    expect(await asset.text()).toBe('window.publicAsset=true;');
+    expect(redirect.status).toBe(200);
+    expect(await redirect.text()).toBe('<h1>oauth</h1>');
   });
 });

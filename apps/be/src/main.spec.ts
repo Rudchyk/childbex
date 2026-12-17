@@ -5,6 +5,7 @@ const init = jest.fn(async () => undefined);
 const startCleanupTimer = jest.fn();
 const dbSetup = jest.fn(async () => undefined);
 const setupAPIRoutes = jest.fn();
+const setupRoutes = jest.fn();
 const listen = jest.fn(() => ({ on: jest.fn() }));
 const app = { set: jest.fn(), use: jest.fn(), listen };
 const mockExpress = Object.assign(
@@ -22,14 +23,18 @@ jest.mock('compression', () => ({
 jest.mock('morgan', () => ({ __esModule: true, default: () => jest.fn() }));
 jest.mock('./db/sequelize', () => ({ dbSetup }));
 jest.mock('./services/upload-sessions', () => ({
-  uploadSessionService: { init, startCleanupTimer },
+  uploadSessionService: {
+    init,
+    startCleanupTimer,
+    storageRoot: '/synthetic/private-sessions',
+  },
 }));
 jest.mock('./services/security.service', () => ({
   setupSecurity: () => ({ keycloak: {} }),
 }));
 jest.mock('./routes/routes', () => ({
   serverRoutes: {},
-  setupRoutes: jest.fn(),
+  setupRoutes,
   getPublicStaticRoots: () => ({
     clientDir: '/synthetic/gui',
     oauthDir: '/synthetic/oauth',
@@ -72,6 +77,15 @@ it.each(['LEGACY', 'PROJECT_SCOPED'] as ApiMode[])(
       '/synthetic/assets',
     ]);
     expect(startCleanupTimer).toHaveBeenCalledTimes(1);
+    expect(setupRoutes).toHaveBeenCalledWith(
+      app,
+      {
+        clientDir: '/synthetic/gui',
+        oauthDir: '/synthetic/oauth',
+        assetsDir: '/synthetic/assets',
+      },
+      '/synthetic/private-sessions'
+    );
     expect(setupAPIRoutes).toHaveBeenCalledWith(app, expect.anything(), mode);
     expect(listen).toHaveBeenCalledTimes(1);
     expect(init.mock.invocationCallOrder[0]).toBeLessThan(

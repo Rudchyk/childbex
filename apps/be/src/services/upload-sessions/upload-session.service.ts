@@ -2,11 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import {
   link,
-  lstat,
   mkdir,
   open,
   readdir,
-  realpath,
   rename,
   rm,
   stat,
@@ -26,6 +24,7 @@ import { ArchiveError, isArchiveError } from '../archive/archive.errors';
 import { requireAllowedExtension } from '../archive/archive.detect';
 import type { UploadSessionConfig } from './upload-session.config';
 import { UploadSessionError, sessionNotFound } from './upload-session.errors';
+import { assertPrivateUploadStorage } from './upload-storage-boundary';
 import {
   KeyedMutex,
   SessionPaths,
@@ -102,36 +101,6 @@ const toPermanentError = (error: unknown) => {
   return null;
 };
 
-const isInside = (child: string, parent: string) => {
-  const rel = path.relative(parent, child);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-};
-
-/** Resolve symlinked ancestors even when the final directory does not exist yet. */
-const canonicalFuturePath = async (input: string): Promise<string> => {
-  let current = path.resolve(input);
-  const missing: string[] = [];
-  for (;;) {
-    try {
-      return path.join(await realpath(current), ...missing.reverse());
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      try {
-        if ((await lstat(current)).isSymbolicLink()) {
-          throw new Error('Unresolvable symbolic link in upload storage path');
-        }
-      } catch (entryError) {
-        if ((entryError as NodeJS.ErrnoException).code !== 'ENOENT')
-          throw entryError;
-      }
-      const parent = path.dirname(current);
-      if (parent === current) throw error;
-      missing.push(path.basename(current));
-      current = parent;
-    }
-  }
-};
-
 const exists = (file: string) =>
   stat(file).then(
     () => true,
@@ -177,6 +146,10 @@ export class UploadSessionService {
     return this.deps.now ? this.deps.now() : Date.now();
   }
 
+  get storageRoot() {
+    return this.config.rootDir;
+  }
+
   /** Prepares the store and recovers sessions interrupted by a restart. */
   async init(additionalPublicRoots: string[] = []) {
     const root = this.config.rootDir;
@@ -184,23 +157,9 @@ export class UploadSessionService {
       ...(this.deps.publicRoots ?? []),
       ...additionalPublicRoots,
     ];
-    const assertPrivate = async () => {
-      const canonicalRoot = await canonicalFuturePath(root);
-      for (const pub of publicRoots) {
-        const canonicalPublic = await canonicalFuturePath(pub);
-        if (
-          isInside(canonicalRoot, canonicalPublic) ||
-          isInside(canonicalPublic, canonicalRoot)
-        ) {
-          throw new Error(
-            'UPLOAD_SESSIONS_DIR must not overlap a publicly served directory'
-          );
-        }
-      }
-    };
-    await assertPrivate();
+    await assertPrivateUploadStorage(root, publicRoots);
     await mkdir(root, { recursive: true, mode: 0o700 });
-    await assertPrivate();
+    await assertPrivateUploadStorage(root, publicRoots);
     await this.cleanup();
   }
 

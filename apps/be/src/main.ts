@@ -50,7 +50,7 @@ const setupServer = async () => {
     app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
     const security = setupSecurity(app);
-    setupRoutes(app, staticRoots);
+    setupRoutes(app, staticRoots, uploadSessionService.storageRoot);
     setupAPIRoutes(app, security.keycloak, apiMode);
 
     app.use(errorHandler);

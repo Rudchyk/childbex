@@ -23,6 +23,15 @@ after `UPLOAD_SESSION_TTL_MS` of inactivity; a cleanup job removes expired
 sessions and stale partial chunks and recovers uploads interrupted by a restart.
 Trashing or deleting a patient removes that patient's unfinished uploads.
 
+Upload sessions are private in both API modes. Startup refuses a storage root,
+legacy session directory, or `project-v2` namespace that overlaps the GUI,
+OAuth, or asset static trees, and rejects symlinked namespaces or session
+directories. Static routes check each requested file's resolved path, including
+symlinks added after startup and the SPA fallback, before sending it. Keep the
+storage and public directories writable only by trusted operators: a filesystem
+actor able to swap symlinks between path validation and file opening can still
+race these checks.
+
 Supported formats (extension **and** content signature are validated):
 `.zip`, `.tar`, `.tar.gz` / `.tgz`, `.tar.bz2` / `.tbz2`, `.tar.xz` / `.txz`.
 
@@ -40,23 +49,23 @@ SHA-256). The client file name is not stored.
 
 ### Environment variables
 
-| Variable                          | Default                             | Purpose                                                                                         |
-| --------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `UPLOAD_ROOT`                     | `./uploads`                         | Imported image files (served under `/uploads`).                                                 |
-| `ARCHIVES_ROOT`                   | `./archives`                        | Private storage for original archives. Must not be inside `UPLOAD_ROOT`. Never served.          |
-| `UPLOAD_SESSIONS_DIR`             | `<os tmp>/childbex-upload-sessions` | Private storage for upload sessions and chunks. Must not be inside `UPLOAD_ROOT`. Never served. |
-| `UPLOAD_CHUNK_SIZE_BYTES`         | `33554432` (32 MiB)                 | Chunk size (8–50 MiB).                                                                          |
-| `UPLOAD_SESSION_TTL_MS`           | `86400000` (24 h)                   | Inactivity period after which an unfinished upload is deleted.                                  |
-| `UPLOAD_SESSIONS_MAX_PER_USER`    | `3`                                 | Unfinished uploads per user.                                                                    |
-| `UPLOAD_SESSIONS_MAX_TOTAL_BYTES` | `5368709120` (5 GiB)                | Total size of all unfinished uploads.                                                           |
-| `ARCHIVE_WORK_DIR`                | `<os tmp>/childbex-uploads`         | Per-upload temporary workspaces (removed after every upload).                                   |
-| `ARCHIVE_MAX_UPLOAD_BYTES`        | `524288000` (500 MiB)               | Max archive size (assembled upload). Cannot be raised above the shared 500 MiB limit.           |
-| `ARCHIVE_MAX_EXTRACTED_BYTES`     | `4294967296` (4 GiB)                | Max total extracted size.                                                                       |
-| `ARCHIVE_MAX_ENTRY_BYTES`         | `1073741824` (1 GiB)                | Max size of one extracted file.                                                                 |
-| `ARCHIVE_MAX_ENTRIES`             | `50000`                             | Max number of archive entries.                                                                  |
-| `ARCHIVE_MAX_PATH_DEPTH`          | `32`                                | Max directory depth of an entry path.                                                           |
-| `ARCHIVE_MAX_PATH_LENGTH`         | `1024`                              | Max entry path length (characters).                                                             |
-| `ARCHIVE_EXTRACTION_TIMEOUT_MS`   | `900000` (15 min)                   | Max extraction duration.                                                                        |
+| Variable                          | Default                             | Purpose                                                                                |
+| --------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------- |
+| `UPLOAD_ROOT`                     | `./uploads`                         | Imported image files; the public `/uploads` route is blocked.                          |
+| `ARCHIVES_ROOT`                   | `./archives`                        | Private storage for original archives. Must not be inside `UPLOAD_ROOT`. Never served. |
+| `UPLOAD_SESSIONS_DIR`             | `<os tmp>/childbex-upload-sessions` | Private upload state and chunks. Must not overlap public roots. Never served.          |
+| `UPLOAD_CHUNK_SIZE_BYTES`         | `33554432` (32 MiB)                 | Chunk size (8–50 MiB).                                                                 |
+| `UPLOAD_SESSION_TTL_MS`           | `86400000` (24 h)                   | Inactivity period after which an unfinished upload is deleted.                         |
+| `UPLOAD_SESSIONS_MAX_PER_USER`    | `3`                                 | Unfinished uploads per user.                                                           |
+| `UPLOAD_SESSIONS_MAX_TOTAL_BYTES` | `5368709120` (5 GiB)                | Total size of all unfinished uploads.                                                  |
+| `ARCHIVE_WORK_DIR`                | `<os tmp>/childbex-uploads`         | Per-upload temporary workspaces (removed after every upload).                          |
+| `ARCHIVE_MAX_UPLOAD_BYTES`        | `524288000` (500 MiB)               | Max archive size (assembled upload). Cannot be raised above the shared 500 MiB limit.  |
+| `ARCHIVE_MAX_EXTRACTED_BYTES`     | `4294967296` (4 GiB)                | Max total extracted size.                                                              |
+| `ARCHIVE_MAX_ENTRY_BYTES`         | `1073741824` (1 GiB)                | Max size of one extracted file.                                                        |
+| `ARCHIVE_MAX_ENTRIES`             | `50000`                             | Max number of archive entries.                                                         |
+| `ARCHIVE_MAX_PATH_DEPTH`          | `32`                                | Max directory depth of an entry path.                                                  |
+| `ARCHIVE_MAX_PATH_LENGTH`         | `1024`                              | Max entry path length (characters).                                                    |
+| `ARCHIVE_EXTRACTION_TIMEOUT_MS`   | `900000` (15 min)                   | Max extraction duration.                                                               |
 
 Invalid values stop the backend at startup.
 

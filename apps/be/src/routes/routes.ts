@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { Express } from 'express';
+import type { Express, RequestHandler } from 'express';
 import express from 'express';
 import path from 'path';
 import { testController } from '../controllers';
@@ -10,6 +10,8 @@ import {
 } from '../services/prometheus.service';
 import { logger } from '../services/logger.service';
 import { apiRoute } from '@libs/constants';
+import { readUploadSessionConfig } from '../services/upload-sessions/upload-session.config';
+import { mayServePublicPath } from '../services/upload-sessions/upload-storage-boundary';
 
 export const serverRoutes = {
   metrics: metricsRoute,
@@ -26,9 +28,36 @@ export const getPublicStaticRoots = () => ({
   assetsDir: path.join(__dirname, 'assets'),
 });
 
+const guardedStatic = (
+  publicRoot: string,
+  storageRoot: string,
+  directoryIndex = true
+): RequestHandler => {
+  const serve = express.static(
+    publicRoot,
+    directoryIndex ? undefined : { index: false }
+  );
+  return (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      serve(req, res, next);
+      return;
+    }
+    void mayServePublicPath(publicRoot, req.path, storageRoot, directoryIndex)
+      .then((safe) => {
+        if (!safe) {
+          res.status(404).end();
+          return;
+        }
+        serve(req, res, next);
+      })
+      .catch(next);
+  };
+};
+
 export const setupRoutes = (
   app: Express,
-  staticRoots = getPublicStaticRoots()
+  staticRoots = getPublicStaticRoots(),
+  storageRoot = readUploadSessionConfig().rootDir
 ) => {
   const router = Router();
   const { clientDir, oauthDir, assetsDir } = staticRoots;
@@ -39,16 +68,12 @@ export const setupRoutes = (
   router.use(serverRoutes.uploads, (_req, res) => {
     res.status(404).json({ message: 'Not found.' });
   });
-  router.use(apiRoute, express.static(oauthDir));
+  router.use(apiRoute, guardedStatic(oauthDir, storageRoot));
   // Keep every remaining API request out of the GUI static and SPA handlers.
   // The authenticated API router is registered after this router.
   router.use(apiRoute, (_req, _res, next) => next('router'));
-  router.use(
-    express.static(clientDir, {
-      index: false,
-    })
-  );
-  router.use(serverRoutes.assets, express.static(assetsDir));
+  router.use(guardedStatic(clientDir, storageRoot, false));
+  router.use(serverRoutes.assets, guardedStatic(assetsDir, storageRoot));
   router.get('*', (req, res, next) => {
     if (
       req.path.startsWith(apiRoute) ||
@@ -59,7 +84,15 @@ export const setupRoutes = (
     ) {
       return next();
     }
-    return res.sendFile(path.join(clientDir, 'index.html'));
+    void mayServePublicPath(clientDir, '/index.html', storageRoot, false)
+      .then((safe) => {
+        if (!safe) {
+          res.status(404).end();
+          return;
+        }
+        res.sendFile(path.join(clientDir, 'index.html'));
+      })
+      .catch(next);
   });
   router.get(serverRoutes.test, basicAuthValidator, testController);
   router.get(serverRoutes.metrics, basicAuthValidator, metricsController);

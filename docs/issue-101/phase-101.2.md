@@ -61,15 +61,23 @@ At backend startup, both LEGACY and PROJECT_SCOPED modes initialize the shared
 store before the HTTP listener opens and start periodic cleanup. The privacy
 check on `UPLOAD_SESSIONS_DIR` covers every static root used by the server:
 the GUI, OAuth redirect files, and assets. It compares normalized, resolved
-paths and symlinked ancestors in both directions, including a public root
-nested inside the session store. An overlap or unresolvable symlink aborts
-startup before the HTTP listener opens in either API mode. A synthetic HTTP
-regression demonstrates that a v2 `session.json` would be served through a
-GUI static route without this guard, then verifies that guarded startup
-rejects that configuration. Startup
+paths and symlinked ancestors in both directions, including directory names
+that start with `..`. It checks the legacy root, `project-v2`, and existing
+session directories; namespace and session directory symlinks are refused.
+Startup also scans nested symlinks in the public trees and rejects links to
+private storage or its parents before the HTTP listener opens in either API
+mode. Each static request checks its actual resolved path and symlink chain,
+including links created after startup; the SPA `index.html` fallback is checked
+the same way. Synthetic HTTP regressions cover GUI, OAuth, assets, and SPA
+exposure while retaining normal public file serving. Startup
 cleanup scans both namespaces, expires old sessions, releases their quota and
 disk reservation, and recovers interrupted assembly/processing as upload
 state only. Recovery never starts legacy ingestion automatically.
+
+Path checks and file opening are separate filesystem operations. An actor who
+can mutate symlinks during a request may race the check; upload and public
+trees therefore require trusted filesystem access. A full filesystem or
+backend compromise remains outside this phase's threat model.
 
 Upload preparation uses `FOR SHARE` on the project row. It conflicts with
 `setProjectArchived()`'s UPDATE lock while allowing compatible project
