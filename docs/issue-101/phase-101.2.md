@@ -76,8 +76,14 @@ state only. Recovery never starts legacy ingestion automatically.
 
 Path checks and file opening are separate filesystem operations. An actor who
 can mutate symlinks during a request may race the check; upload and public
-trees therefore require trusted filesystem access. A full filesystem or
-backend compromise remains outside this phase's threat model.
+trees therefore require trusted filesystem access. Someone with filesystem
+write access can move or copy a private file into a public directory; path
+checks do not track its origin. Hardlinks can alias the same inode under a
+public path, and bind mounts have not been verified as an isolation boundary.
+`UPLOAD_SESSIONS_DIR` must be a dedicated, accessible subdirectory, not the
+root of a filesystem volume. Startup scans its tree and fails closed if a
+directory cannot be read. These controls do not protect against full
+filesystem or backend compromise.
 
 Upload preparation uses `FOR SHARE` on the project row. It conflicts with
 `setProjectArchived()`'s UPDATE lock while allowing compatible project

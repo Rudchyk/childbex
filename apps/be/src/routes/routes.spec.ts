@@ -1,3 +1,4 @@
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -23,6 +24,35 @@ const content = Buffer.from('DICM synthetic image bytes');
 const INDEX_HTML =
   '<!doctype html><html><head><base href="/"></head><body>spa</body></html>';
 const WORKER_JS = 'self.onmessage = () => undefined; // synthetic worker';
+
+const linkDirectory = (target: string, link: string) =>
+  symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+
+const canCreateFileSymlinks = () => {
+  const probe = mkdtempSync(
+    path.join(os.tmpdir(), 'childbex-file-link-probe-')
+  );
+  try {
+    const target = path.join(probe, 'target.txt');
+    writeFileSync(target, 'synthetic');
+    try {
+      symlinkSync(target, path.join(probe, 'link.txt'), 'file');
+      return true;
+    } catch (error) {
+      if (
+        ['EPERM', 'EACCES'].includes(
+          (error as NodeJS.ErrnoException).code ?? ''
+        )
+      )
+        return false;
+      throw error;
+    }
+  } finally {
+    rmSync(probe, { recursive: true, force: true });
+  }
+};
+
+const fileSymlinkSuite = canCreateFileSymlinks() ? describe : describe.skip;
 
 let tmp: string;
 let server: Server;
@@ -164,7 +194,7 @@ describe('private upload storage boundary on public file routes', () => {
       const base = { gui, oauth, assets }[directory];
       if (!base) throw new Error('Unknown static root');
       await mkdir(path.join(base, 'nested'));
-      await symlink(privateRoot, path.join(base, 'nested', 'linked'), 'dir');
+      await linkDirectory(privateRoot, path.join(base, 'nested', 'linked'));
       const response = await fetch(
         `${boundaryUrl}${prefix}/nested/linked/project-v2/${SESSION}/session.json`
       );
@@ -175,7 +205,7 @@ describe('private upload storage boundary on public file routes', () => {
 
   it('blocks a nested symlink to the parent of storage', async () => {
     await mkdir(path.join(gui, 'nested'));
-    await symlink(boundaryRoot, path.join(gui, 'nested', 'parent'), 'dir');
+    await linkDirectory(boundaryRoot, path.join(gui, 'nested', 'parent'));
     const response = await fetch(
       `${boundaryUrl}/nested/parent/private/project-v2/${SESSION}/session.json`
     );
@@ -187,34 +217,59 @@ describe('private upload storage boundary on public file routes', () => {
     ).toBe(404);
   });
 
-  it.each([
-    ['OAuth', 'oauth', apiRoute],
-    ['assets', 'assets', '/assets'],
-  ])(
-    'blocks a symlinked %s directory index',
-    async (_name, directory, prefix) => {
-      const base = { oauth, assets }[directory];
-      if (!base) throw new Error('Unknown static root');
-      await mkdir(path.join(base, 'linked-index'));
+  fileSymlinkSuite('file symlinks (requires symlink permission)', () => {
+    it.each([
+      ['OAuth', 'oauth', apiRoute],
+      ['assets', 'assets', '/assets'],
+    ])(
+      'blocks a symlinked %s directory index',
+      async (_name, directory, prefix) => {
+        const base = { oauth, assets }[directory];
+        if (!base) throw new Error('Unknown static root');
+        await mkdir(path.join(base, 'linked-index'));
+        await symlink(
+          path.join(privateRoot, 'project-v2', SESSION, 'session.json'),
+          path.join(base, 'linked-index', 'index.html'),
+          'file'
+        );
+        const response = await fetch(`${boundaryUrl}${prefix}/linked-index/`);
+        expect(response.status).toBe(404);
+        expect(await response.text()).not.toContain('synthetic-project-intent');
+      }
+    );
+
+    it('blocks a symlinked SPA fallback added after startup', async () => {
+      await rm(path.join(gui, 'index.html'));
       await symlink(
         path.join(privateRoot, 'project-v2', SESSION, 'session.json'),
-        path.join(base, 'linked-index', 'index.html')
+        path.join(gui, 'index.html'),
+        'file'
       );
-      const response = await fetch(`${boundaryUrl}${prefix}/linked-index/`);
+      const response = await fetch(`${boundaryUrl}/some/deep/route`);
       expect(response.status).toBe(404);
       expect(await response.text()).not.toContain('synthetic-project-intent');
-    }
-  );
+    });
+  });
 
-  it('blocks a symlinked SPA fallback added after startup', async () => {
-    await rm(path.join(gui, 'index.html'));
-    await symlink(
-      path.join(privateRoot, 'project-v2', SESSION, 'session.json'),
-      path.join(gui, 'index.html')
-    );
-    const response = await fetch(`${boundaryUrl}/some/deep/route`);
-    expect(response.status).toBe(404);
-    expect(await response.text()).not.toContain('synthetic-project-intent');
+  it('fails closed when public path resolution throws', async () => {
+    const linked = path.join(gui, 'fault-link');
+    await linkDirectory(privateRoot, linked);
+    const fs = require('node:fs/promises') as typeof import('node:fs/promises');
+    const fault = jest
+      .spyOn(fs, 'realpath')
+      .mockRejectedValueOnce(
+        Object.assign(new Error('synthetic realpath failure'), { code: 'EIO' })
+      );
+    try {
+      const response = await fetch(
+        `${boundaryUrl}/fault-link/project-v2/${SESSION}/session.json`
+      );
+      expect(fault).toHaveBeenCalled();
+      expect(response.status).toBe(404);
+      expect(await response.text()).toBe('');
+    } finally {
+      fault.mockRestore();
+    }
   });
 
   it('still serves ordinary GUI and asset files', async () => {

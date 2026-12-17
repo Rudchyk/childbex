@@ -71,6 +71,9 @@ const createService = (overrides: Partial<UploadSessionConfig> = {}) =>
     now: () => now,
   });
 
+const linkDirectory = (target: string, link: string) =>
+  symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+
 beforeEach(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), 'childbex-sessions-'));
   now = Date.parse('2026-01-01T00:00:00Z');
@@ -806,21 +809,21 @@ describe('cleanup', () => {
     const privateRoot = path.join(root, 'private');
     await mkdir(gui);
     await mkdir(privateRoot);
-    await symlink(gui, path.join(privateRoot, 'project-v2'), 'dir');
+    await linkDirectory(gui, path.join(privateRoot, 'project-v2'));
     await expect(
       createService({ rootDir: privateRoot }).init([gui])
     ).rejects.toThrow(/symbolic link|publicly served/);
 
     const otherRoot = path.join(root, 'other-private');
     await mkdir(otherRoot);
-    await symlink(gui, path.join(otherRoot, PATIENT), 'dir');
+    await linkDirectory(gui, path.join(otherRoot, PATIENT));
     await expect(
       createService({ rootDir: otherRoot }).init([gui])
     ).rejects.toThrow(/symbolic link|publicly served/);
 
     const scopedRoot = path.join(root, 'scoped-private');
     await mkdir(path.join(scopedRoot, 'project-v2'), { recursive: true });
-    await symlink(gui, path.join(scopedRoot, 'project-v2', PATIENT), 'dir');
+    await linkDirectory(gui, path.join(scopedRoot, 'project-v2', PATIENT));
     await expect(
       createService({ rootDir: scopedRoot }).init([gui])
     ).rejects.toThrow(/symbolic link|publicly served/);
@@ -829,7 +832,7 @@ describe('cleanup', () => {
   it('rejects a symlink used as the legacy namespace root', async () => {
     const privateRoot = path.join(root, 'private');
     await mkdir(privateRoot);
-    await symlink(privateRoot, path.join(root, 'legacy-link'), 'dir');
+    await linkDirectory(privateRoot, path.join(root, 'legacy-link'));
     await expect(
       createService({ rootDir: path.join(root, 'legacy-link') }).init()
     ).rejects.toThrow(/symbolic link/);
@@ -842,10 +845,9 @@ describe('cleanup', () => {
       recursive: true,
     });
     await mkdir(publicRoot);
-    await symlink(
+    await linkDirectory(
       publicRoot,
-      path.join(privateRoot, 'project-v2', PATIENT, 'chunks'),
-      'dir'
+      path.join(privateRoot, 'project-v2', PATIENT, 'chunks')
     );
     await expect(
       createService({ rootDir: privateRoot }).init([publicRoot])
@@ -859,7 +861,7 @@ describe('cleanup', () => {
       const publicRoot = path.join(root, name);
       await mkdir(privateRoot);
       await mkdir(path.join(publicRoot, 'nested'), { recursive: true });
-      await symlink(root, path.join(publicRoot, 'nested', 'parent'), 'dir');
+      await linkDirectory(root, path.join(publicRoot, 'nested', 'parent'));
       await expect(
         createService({ rootDir: privateRoot }).init([publicRoot])
       ).rejects.toThrow(/publicly served/);
@@ -884,7 +886,7 @@ describe('cleanup', () => {
   it('resolves symlinks on either side of the static boundary', async () => {
     const gui = path.join(root, 'gui');
     await mkdir(gui);
-    await symlink(gui, path.join(root, 'gui-link'));
+    await linkDirectory(gui, path.join(root, 'gui-link'));
     const storeThroughLink = createService({
       rootDir: path.join(root, 'gui-link', 'sessions'),
     });
@@ -894,7 +896,7 @@ describe('cleanup', () => {
 
     const privateRoot = path.join(root, 'private');
     await mkdir(privateRoot);
-    await symlink(privateRoot, path.join(root, 'public-link'));
+    await linkDirectory(privateRoot, path.join(root, 'public-link'));
     const storeContainingLink = createService({ rootDir: privateRoot });
     await expect(
       storeContainingLink.init([path.join(root, 'public-link', 'gui')])
@@ -902,7 +904,10 @@ describe('cleanup', () => {
   });
 
   it('fails closed on a dangling symlink in a static root', async () => {
-    await symlink(path.join(root, 'missing'), path.join(root, 'dangling'));
+    const target = path.join(root, 'missing');
+    await mkdir(target);
+    await linkDirectory(target, path.join(root, 'dangling'));
+    await rm(target, { recursive: true });
     await expect(
       createService().init([path.join(root, 'dangling', 'gui')])
     ).rejects.toThrow(/Unresolvable symbolic link/);

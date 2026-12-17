@@ -31,6 +31,13 @@ symlinks added after startup and the SPA fallback, before sending it. Keep the
 storage and public directories writable only by trusted operators: a filesystem
 actor able to swap symlinks between path validation and file opening can still
 race these checks.
+An actor with filesystem write access can also move or copy a private file
+into a public directory, where path checks cannot identify its origin.
+Hardlinks can expose the same inode under a public path; bind mounts are not
+verified by these checks.
+Use a dedicated, accessible subdirectory for `UPLOAD_SESSIONS_DIR`, not the
+root of a filesystem volume: startup inspects the storage tree and fails
+closed if it cannot read a directory.
 
 Supported formats (extension **and** content signature are validated):
 `.zip`, `.tar`, `.tar.gz` / `.tgz`, `.tar.bz2` / `.tbz2`, `.tar.xz` / `.txz`.
