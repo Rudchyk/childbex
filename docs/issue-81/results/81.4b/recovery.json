@@ -1,0 +1,405 @@
+{
+  "phase": "81.4b",
+  "gui": "enabled",
+  "authentication": "actual (Keycloak 26.4)",
+  "connections": {
+    "migrate": {
+      "connections": 2,
+      "targets": [
+        "childbex_81_tester@127.0.0.1:5432/childbex_81_disposable"
+      ]
+    },
+    "backend": {
+      "connections": 88,
+      "targets": [
+        "childbex_81_tester@127.0.0.1:5432/childbex_81_disposable"
+      ]
+    }
+  },
+  "results": [
+    {
+      "scenario": "R1",
+      "name": "before the end: one request, not stored, not called saved",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R1",
+      "name": "the session ends: the page stays where it is, hides the content and offers to sign in again; the browser asks nothing",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R1",
+      "name": "ended: no image, drawing, note, project, patient, Series or owner is in the page",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R1",
+      "name": "ended: no annotation data in localStorage, sessionStorage, IndexedDB or cookies",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R1",
+      "name": "the same user signs in again: the same page, the drawing is there once, in the same place",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R1",
+      "name": "it is not called saved but \"Saving paused (maintenance)\"",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R1",
+      "name": "nothing was sent by itself",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R1",
+      "name": "Retry: one request with the same key and exactly the same body, under the new sign-in",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R1",
+      "name": "stored exactly once, for its owner, on its image",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R2",
+      "name": "before the end: one request, stored, its answer not received, not called saved",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R2",
+      "name": "the session ends: the page stays where it is, hides the content and offers to sign in again; the browser asks nothing",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R2",
+      "name": "ended: no image, drawing, note, project, patient, Series or owner is in the page",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R2",
+      "name": "ended: no annotation data in localStorage, sessionStorage, IndexedDB or cookies",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R2",
+      "name": "the same user signs in again: the same page, the drawing is there once, in the same place",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R2",
+      "name": "it is not called saved but \"May or may not be saved\"",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R2",
+      "name": "nothing was sent by itself",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R2",
+      "name": "Retry: one request with the same key and exactly the same body, under the new sign-in",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R2",
+      "name": "stored exactly once, for its owner, on its image",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R3",
+      "name": "before the end: one request, stored, its answer not received, not called saved",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R3",
+      "name": "the session ends: the page stays where it is, hides the content and offers to sign in again; the browser asks nothing",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R3",
+      "name": "ended: no image, drawing, note, project, patient, Series or owner is in the page",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R3",
+      "name": "ended: no annotation data in localStorage, sessionStorage, IndexedDB or cookies",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R3",
+      "name": "the answer arrives after the session ended: the page does not change and nothing is sent",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R3",
+      "name": "the same user signs in again: the same page, the drawing is there once, in the same place",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R3",
+      "name": "it is not called saved but \"Not confirmed as saved: the session changed\"",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R3",
+      "name": "nothing was sent by itself",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R3",
+      "name": "Retry: one request with the same key and exactly the same body, under the new sign-in",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R3",
+      "name": "stored exactly once, for its owner, on its image",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R4",
+      "name": "the session ends: the page stays where it is, hides the content and offers to sign in again; the browser asks nothing",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R4",
+      "name": "another account: no image, drawing, note, project, patient, Series or owner is in the page",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R4",
+      "name": "another account: no annotation data in localStorage, sessionStorage, IndexedDB or cookies",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R4",
+      "name": "the tab keeps no token of that account and sends nothing at all",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R4",
+      "name": "asking again changes nothing",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R4",
+      "name": "the owner signs in: the same drawing with its note is there, not sent by itself",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R4",
+      "name": "Retry: the same key and body; stored for the owner",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R4",
+      "name": "the other account wrote nothing",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R5",
+      "name": "the session ends: the page stays where it is, hides the content and offers to sign in again; the browser asks nothing",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R5",
+      "name": "\"Keep it\" keeps it",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R5",
+      "name": "the page starts afresh without a question; nothing was sent and the database did not change",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R5",
+      "name": "that account then sees no annotation of the owner",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R5",
+      "name": "the owner later finds the last saved state, without the discarded note",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R6",
+      "name": "closed 10 s after the token expired (allowing 4 s for clocks and measuring)",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R6",
+      "name": "stalled: no image, drawing, note, project, patient, Series or owner is in the page",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R6",
+      "name": "the late answer restores nothing and sends nothing",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R6",
+      "name": "signed in again: both drawings are there, nothing was sent by itself",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R6",
+      "name": "Retry all: the lost request again with its key and body, the waiting one for the first time",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R7",
+      "name": "\"Stay signed in\": signed in, the drawing is there",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R7",
+      "name": "logged out in another tab: this tab hides the content, stays and sends nothing",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R7",
+      "name": "the owner signs in again: the drawing is there, not sent",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R7",
+      "name": "\"Log out and discard\": signed out in Keycloak and here, no question, nothing sent or stored",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R8",
+      "name": "the session ends: the page stays where it is, hides the content and offers to sign in again; the browser asks nothing",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R8",
+      "name": "another Series: none of the drawing; it says that work in another Series is not saved",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R8",
+      "name": "back in its own Series: the same drawing, still not called saved",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R8",
+      "name": "the same Series in another project: none of the drawing",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R8",
+      "name": "back in project A: the same drawing; nothing was sent on the way",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R8",
+      "name": "Retry stores it in its own project and Series only",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R9",
+      "name": "it says that annotations are temporary; no save status, no review",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R9",
+      "name": "it shows no stored annotation",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R9",
+      "name": "a drawing lasts for this load only: no question at a reload, and it is gone",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R9",
+      "name": "the session ends: on to the sign-in page; a temporary drawing holds nothing back",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "R9",
+      "name": "not one annotation request in the whole visit; the database did not change",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "log",
+      "name": "the backend log holds no note, geometry or token",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "log",
+      "name": "no server error (5xx)",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "environment",
+      "name": "every database connection: childbex_81_tester in childbex_81_disposable; none refused; nothing left behind",
+      "result": "PASS",
+      "info": ""
+    }
+  ]
+}

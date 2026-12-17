@@ -1,8 +1,10 @@
 # Issue #81: manual acceptance of saved annotations (Phase 81.4)
 
+**Status: not started.** It starts only after the independent review of Phase 81.4b and a separate decision.
+
 For the owner, guided by ChatGPT. Everything runs on this computer with synthetic images and accounts. Do not use real patient data.
 
-**What you are accepting:** that saved annotations work, for controlled functional use. This is not clinical approval: annotation saving stays off by default, and the #80 wording review by a physician is still required before clinical use.
+**What you are accepting:** that saved annotations work, for controlled functional use. This is not clinical approval. Annotation saving stays off by default until every gate in §5 is met.
 
 ## 1. Prepare (once)
 
@@ -18,21 +20,21 @@ docker pull quay.io/keycloak/keycloak:26.4
 $env:VITE_CHILDBEX_API_MODE = 'PROJECT_SCOPED'
 $env:VITE_CHILDBEX_ANNOTATION_PERSISTENCE = 'ENABLED'
 npx nx build gui --skip-nx-cache
-New-Item -ItemType Directory -Force dist/81.4a | Out-Null
-Copy-Item -Recurse dist/apps/gui dist/81.4a/gui-enabled
+New-Item -ItemType Directory -Force dist/81.4b | Out-Null
+Copy-Item -Recurse dist/apps/gui dist/81.4b/gui-enabled
 
 # GUI with annotation saving off (the default)
 $env:VITE_CHILDBEX_ANNOTATION_PERSISTENCE = $null
 npx nx build gui --skip-nx-cache
-Copy-Item -Recurse dist/apps/gui dist/81.4a/gui-disabled
+Copy-Item -Recurse dist/apps/gui dist/81.4b/gui-disabled
 $env:VITE_CHILDBEX_API_MODE = $null
 
 # Backend
 npx nx build be --skip-nx-cache
-Copy-Item -Recurse dist/apps/be dist/81.4a/be
+Copy-Item -Recurse dist/apps/be dist/81.4b/be
 ```
 
-If `dist/81.4a` already has these three folders from this commit, skip the builds. To build again, remove the old folder first.
+If `dist/81.4b` already has these three folders from this commit, skip the builds. To build again, remove the old folder first.
 
 ## 2. Start
 
@@ -71,7 +73,13 @@ Sign in as `reviewer1`. Open **Projects → Synthetic project A → Synthetic Ph
 | 15 | Open **Synthetic, 361 slices**. | No image until all files are downloaded (accepted limitation). Then all 361 slices. | |
 | 16 | Vote on a slice and complete the review in Synthetic main. | Both work. The annotations do not change. | |
 | 17 | Open **DWV** in the menu. | A notice says that annotations are temporary and not saved. | |
-| 18 | Log out from a Series page, several times. | **Known fault** (REPORT-81.4a, finding 1): sometimes you stay signed in. Note how often. | |
+| 18 | With everything saved, log out from a Series page. Repeat it 5 times. | You are signed out every time. | |
+| 19 | Sign in as `reviewer1`, open Synthetic main. Type `freeze`, draw a ruler on slice 12, type `unfreeze`. Do **not** press Retry. Open a second tab in the same window, go to the same address, and log out there. Return to the first tab and wait up to 5 minutes. | The first tab shows **Your session has ended**. No image, name or drawing is visible. | |
+| 20 | Press **Sign in again**, sign in as `reviewer1`, return to the first tab. | The same Series opens. The ruler is on slice 12 and is not called saved. `rows` does not list it. | |
+| 21 | Press **Retry**. | "All changes saved". `rows` lists it once. | |
+| 22 | Repeat step 19 with a new ruler, but sign in as `reviewer2`. | **Signed in with a different account**. Nothing says whose work it is or what it is. | |
+| 23 | Press **Sign in with that account** and sign in as `reviewer1`. | The ruler is back, still not saved. | |
+| 24 | Repeat step 22. Press **Discard unsaved work**, then **Keep it**; then again and **Discard and leave**. | **Keep it** changes nothing. After **Discard and leave** the start page opens, and `rows` does not list the ruler. | |
 
 Then type `quit` and start with saving off:
 
@@ -81,13 +89,14 @@ node scripts/issue81-e2e-stack.js --gui disabled
 
 | # | Do this | Expected | OK? |
 |---|---|---|---|
-| 19 | Open Synthetic main, draw a ruler, press F5. | The notice says annotations are temporary. The ruler is gone. `rows` is empty. | |
-| 20 | Open **Synthetic, 361 slices**. | The first image appears while the rest is loading. | |
+| 25 | Open Synthetic main, draw a ruler, press F5. | The notice says annotations are temporary. The ruler is gone. `rows` is empty. | |
+| 26 | Open **Synthetic, 361 slices**. | The first image appears while the rest is loading. | |
 
-**Two more known faults** (REPORT-81.4a, findings 2 and 3):
+**Known limits** (REPORT-81.4b §6):
 
-- If only a loading bar shows for more than 15 seconds, press F5.
-- If the session ends while a change is unsaved, that change is lost.
+- Unsaved work exists only in its tab. Closing or reloading that tab loses it.
+- Unsaved votes and comments are not kept when a session ends (#117).
+- If the sign-in server does not answer, the page can stay visible for up to 10 seconds after the session expires.
 
 For a failed step, note the number, what you saw, and a screenshot. Do not copy passwords into it.
 
@@ -102,3 +111,14 @@ docker ps --filter label=childbex=81-e2e     # then: docker stop <name>
 ```
 
 If port 4810 is in use, add `--port 4811`.
+
+## 5. Still required before clinical use
+
+Passing this checklist does not enable clinical use. These stay open:
+
+- **#116:** production sign-in redirects, and sleep and resume.
+- **#117:** recovery of unsaved votes and comments.
+- **#80:** a physician accepts the wording of the measurements.
+- **F25:** progressive loading with exact-byte SHA-256 verification.
+
+Deleting annotations permanently (purge) stays disabled.

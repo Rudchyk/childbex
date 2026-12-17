@@ -295,6 +295,38 @@ Production builds, real backend, PostgreSQL 17 and Keycloak. Evidence: [results/
 | #80 headed, DPR 1 and 2 | `issue-80-headed.json` | 8188/8192; 4 **FAIL** (fullscreen refused by Chrome), PASS when repeated alone |
 | Owner's manual acceptance | [ACCEPTANCE-81.4](ACCEPTANCE-81.4.md) | **NOT RUN** |
 
+## 2j. Phase 81.4b: session recovery (#114) integrated
+
+Evidence: [results/81.4b/](results/81.4b/), details in [REPORT-81.4b](REPORT-81.4b.md). `recovery.spec` is `annotationViewer/sessionRecovery.spec.tsx` (22 tests; 20 fail on the merge without the integration). R and E are end-to-end scenarios with the real backend, PostgreSQL 17 and Keycloak. They replace the three FAIL results of §2i.
+
+| Requirement | Evidence | 81.4a build | Now |
+|---|---|---|---|
+| Unsaved work survives the end of the session (finding 2) | `recovery.spec`; R1, E14 | FAIL | PASS |
+| Unknown outcome survives and keeps its status | `recovery.spec`; R2 | FAIL | PASS |
+| In flight: a late answer marks nothing saved and starts nothing | `recovery.spec`; R3 | FAIL | PASS |
+| Nothing is sent by itself; Retry sends the same key and body | `recovery.spec`; R1–R4, R6 | not reachable | PASS |
+| Another account sees and sends nothing; the owner can return | `recovery.spec`; R4 | not reachable | PASS |
+| Confirmed discard (F9, F16) | `recovery.spec`; R5, R7 | not reachable | PASS |
+| Token refresh stalls, late answer | `recovery.spec`; R6 | NOT RUN | PASS |
+| A pending logout ends with its session | `recovery.spec` (2) | FAIL (merge without the integration) | PASS |
+| One registration per tab, removed with its runtime | `recovery.spec` | FAIL (same) | PASS |
+| Series and project navigation after recovery | R8 | NOT RUN | PASS |
+| Read-only project Viewer: no annotation request | R9 | NOT RUN | PASS |
+| Nothing in browser storage or cookies | R1–R4 | NOT RUN | PASS |
+| Logout from a Series page (finding 1) | E15, 8 of 8 | FAIL | PASS |
+| Sign-in server answers late (finding 3) | E17 | FAIL | PASS |
+| Complete 81.4a matrix | E1–E17 | 73/76 | PASS (77/77) |
+| Persistence off; #83 and #100 loading | D1–D6 | 29/29 | PASS (29/29 on the repeat; first run 28/29, REPORT-81.4b §5) |
+| #114 matrix with the real Keycloak | `issue-114.json` | | PASS (56/56) |
+| #82 headed, DPR 1 and 2 | `issue-82-headed.json` | 104/104 | PASS (104/104) |
+| #80 headed, DPR 1 and 2 | `issue-80-headed.json` | 8188/8192 | PASS (8192/8192) |
+| Full GUI suite, 3 workers | 83 suites | | PASS (1755/1755) |
+| Annotation suites on PostgreSQL | `postgres-annotation.json` | 57/57 | PASS (57/57) |
+| Full backend suite on PostgreSQL | `postgres-full.json` | | 805 PASS, 4 **FAIL**, none from this phase (REPORT-81.4b §5) |
+| Owner's manual acceptance | [ACCEPTANCE-81.4](ACCEPTANCE-81.4.md) | | **NOT RUN** |
+
+Gates before clinical enablement, all open: #116, #117, the #80 physician wording acceptance, and F25 progressive loading. Purge stays disabled.
+
 ## 3. Node tests (`node --test "docs/issue-81/spike/test/*.test.mjs"`)
 
 | File | Tests | Covers |
