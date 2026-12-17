@@ -176,6 +176,11 @@ export interface SubjectBoundArgs extends FetchArgs {
 
 export const SUBJECT_CHANGED = 'SUBJECT_CHANGED';
 
+const sessionClosed: FetchBaseQueryError = {
+  status: 'CUSTOM_ERROR',
+  error: 'the session ended, so it was not sent',
+};
+
 const subjectChanged: FetchBaseQueryError = {
   status: 'CUSTOM_ERROR',
   error: 'the signed-in user changed, so it was not sent',
@@ -242,7 +247,11 @@ export const createReauthBaseQuery = (
         : baseQuery(request, api, extraOptions);
 
     if (!matchesScope()) return { error: subjectChanged };
+    const wasSignedIn = !!getAuth()?.token;
     await ensureFreshToken(getAuth());
+    // The session was closed while this waited: it must not go out later.
+    if (wasSignedIn && !getAuth()?.token)
+      return { error: matchesScope() ? sessionClosed : subjectChanged };
     // The token the request is sent with (prepareHeaders reads the same).
     const tokenUsed = getAuth()?.token;
     const result = await send();
