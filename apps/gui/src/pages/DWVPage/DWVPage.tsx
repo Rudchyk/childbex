@@ -1,6 +1,7 @@
 import { DefaultLayout } from '../../layouts';
 import { PageTmpl } from '../../templates';
 import { DicomViewer } from '../../components';
+import { SessionOnlyAnnotationsNotice } from '../../components/lib/DicomViewer/SessionOnlyAnnotationsNotice';
 
 export const Component = () => {
   return (
@@ -8,6 +9,7 @@ export const Component = () => {
     // whole window.
     <DefaultLayout slotProps={{ ContainerProps: { maxWidth: false } }}>
       <PageTmpl>
+        <SessionOnlyAnnotationsNotice />
         <DicomViewer isClean={true} />
       </PageTmpl>
     </DefaultLayout>

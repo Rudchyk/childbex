@@ -26,14 +26,28 @@ import type * as MigratorModule from '../db/migrator';
 import type * as ReviewModule from './review.service';
 import type * as HierarchyModule from './hierarchy.service';
 import type * as ApiModule from '../api/v1/api';
+// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+const scratchTarget: typeof import('../../../../scripts/issue81-scratch-target') = require('../../../../scripts/issue81-scratch-target');
+type ScratchTarget = import('../../../../scripts/issue81-scratch-target').ScratchTarget;
 
 jest.mock('./logger.service', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), fatal: jest.fn() },
 }));
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
-const describeWithDatabase = databaseUrl ? describe : describe.skip;
-if (!databaseUrl) {
+/**
+ * Issue #81 Phase 81.2d: under scripts/issue81-postgres-runner.js this suite
+ * runs in a scratch schema of the authorized disposable database instead
+ * (scripts/issue81-scratch-target.js); otherwise it is unchanged.
+ */
+const scratchMode = scratchTarget.enabled();
+let target: ScratchTarget | undefined;
+let schema = '';
+/** Empties the suite's schema: `public` of its own database, or its scratch schema. */
+const resetSchemaSql = () =>
+  target ? target.resetSql(schema) : 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;';
+const describeWithDatabase = databaseUrl || scratchMode ? describe : describe.skip;
+if (!databaseUrl && !scratchMode) {
   console.info('Skipping PostgreSQL hierarchy tests: TEST_DATABASE_URL is not set.');
 }
 
@@ -100,33 +114,39 @@ describeWithDatabase('Study/Series hierarchy (PostgreSQL)', () => {
   let tmp: string;
 
   beforeAll(async () => {
-    const url = new URL(databaseUrl as string);
-    const database = `${url.pathname.slice(1)}_navigation`;
-    if (!/test/i.test(database)) {
-      throw new Error(`TEST_DATABASE_URL must name a test database (got "${database}").`);
+    if (scratchMode) {
+      target = await scratchTarget.createTarget();
+      schema = await target.createSchema();
+    } else {
+      const url = new URL(databaseUrl as string);
+      const database = `${url.pathname.slice(1)}_navigation`;
+      if (!/test/i.test(database)) {
+        throw new Error(`TEST_DATABASE_URL must name a test database (got "${database}").`);
+      }
+      if (url.port && url.port !== '5432') {
+        throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
+      }
+      const admin = new Sequelize(databaseUrl as string, { logging: false });
+      const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', {
+        bind: [database],
+        type: QueryTypes.SELECT,
+      });
+      if (!exists.length) await admin.query(`CREATE DATABASE "${database}"`);
+      await admin.close();
+      process.env.DB_USER = decodeURIComponent(url.username);
+      process.env.DB_PASS = decodeURIComponent(url.password);
+      process.env.DB_HOST = url.hostname;
+      process.env.DB_NAME = database;
     }
-    if (url.port && url.port !== '5432') {
-      throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
-    }
-    const admin = new Sequelize(databaseUrl as string, { logging: false });
-    const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', {
-      bind: [database],
-      type: QueryTypes.SELECT,
-    });
-    if (!exists.length) await admin.query(`CREATE DATABASE "${database}"`);
-    await admin.close();
 
     tmp = await mkdtemp(path.join(os.tmpdir(), 'childbex-hierarchy-'));
     process.env.UPLOAD_ROOT = path.join(tmp, 'uploads');
     process.env.UPLOAD_SESSIONS_DIR = path.join(tmp, 'sessions');
-    process.env.DB_USER = decodeURIComponent(url.username);
-    process.env.DB_PASS = decodeURIComponent(url.password);
-    process.env.DB_HOST = url.hostname;
-    process.env.DB_NAME = database;
 
     // patients.service first: it and the models import each other.
     require('./patients.service');
     ({ sequelize } = require('../db/sequelize'));
+    if (target) target.pin(sequelize, schema);
     migrator = require('../db/migrator');
     review = require('./review.service');
     hierarchy = require('./hierarchy.service');
@@ -198,14 +218,15 @@ describeWithDatabase('Study/Series hierarchy (PostgreSQL)', () => {
   };
 
   beforeEach(async () => {
-    await sequelize.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await sequelize.query(resetSchemaSql());
     await migrator.migrateUp(sequelize);
     await insertFixture();
   });
 
   afterAll(async () => {
-    await sequelize?.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await sequelize?.query(resetSchemaSql());
     await sequelize?.close();
+    await target?.close();
     await rm(tmp, { recursive: true, force: true });
   });
 

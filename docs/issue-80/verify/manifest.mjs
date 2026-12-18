@@ -256,4 +256,7 @@ export const SCENARIOS = [
 ];
 
 /** Every (scenario, DPR) run the manifest requires. */
+// Issue #81 Phase 81.4a: ALL_DPR=1,2 runs (and requires) every scenario at each
+// of these DPRs. Set it for run.mjs, check.mjs and summarize.mjs alike.
+if (process.env.ALL_DPR) for (const s of SCENARIOS) s.dpr = process.env.ALL_DPR.split(',').map(Number);
 export const RUNS = SCENARIOS.flatMap((s) => (s.dpr ?? [1]).map((dpr) => ({ scenario: s.name, dpr })));

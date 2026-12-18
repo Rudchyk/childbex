@@ -51,6 +51,12 @@ export default defineConfig(({ mode }) => {
   ) {
     throw new Error('Invalid VITE_CHILDBEX_API_MODE');
   }
+  if (
+    env.VITE_CHILDBEX_ANNOTATION_PERSISTENCE !== undefined &&
+    !['ENABLED', 'DISABLED'].includes(env.VITE_CHILDBEX_ANNOTATION_PERSISTENCE)
+  ) {
+    throw new Error('Invalid VITE_CHILDBEX_ANNOTATION_PERSISTENCE');
+  }
   console.log('🚀 ~ baseUrl:', env.VITE_PUBLIC_API);
   return {
     root: __dirname,
@@ -58,6 +64,9 @@ export default defineConfig(({ mode }) => {
     define: {
       'process.env.VITE_CHILDBEX_API_MODE': JSON.stringify(
         env.VITE_CHILDBEX_API_MODE ?? 'LEGACY'
+      ),
+      'process.env.VITE_CHILDBEX_ANNOTATION_PERSISTENCE': JSON.stringify(
+        env.VITE_CHILDBEX_ANNOTATION_PERSISTENCE ?? 'DISABLED'
       ),
       'process.env.VITE_PUBLIC_API': JSON.stringify(env.VITE_PUBLIC_API || ''),
     },
