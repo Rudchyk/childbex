@@ -343,6 +343,7 @@ router
         if (target.kind === 'NEW' && !target.name.trim()) {
           throw getInvalidRequestError('A patient name is required.');
         }
+        let createdUploadId: string | undefined;
         const session = await withActiveProjectWrite(
           request.params.projectId,
           async (transaction) => {
@@ -370,7 +371,8 @@ router
                 (value): value is string =>
                   typeof value === 'string' && !!value.trim()
               ) ?? actor.id;
-            return uploadSessionService.createProject({
+            const created = await uploadSessionService.createProject({
+              transaction,
               ownerSub: actor.id,
               fileName,
               fileSize,
@@ -381,8 +383,14 @@ router
                 ownerName,
               },
             });
+            createdUploadId = created.uploadId;
+            return created;
           }
-        );
+        ).catch(async (error) => {
+          if (createdUploadId)
+            await uploadSessionService.reconcileProjectCreate(createdUploadId);
+          throw error;
+        });
         return Response.json(projectView(session), {
           status: 201,
           headers: projectHeaders(),

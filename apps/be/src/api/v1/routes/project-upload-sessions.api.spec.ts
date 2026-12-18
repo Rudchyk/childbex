@@ -16,6 +16,22 @@ const P = '11111111-1111-4111-8111-111111111111';
 const UNKNOWN = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const mockImport = jest.fn();
 let mockArchived = false;
+const mockIntents = new Map<string, Record<string, unknown>>();
+
+jest.mock('../../../services/project-import-intent.service', () => ({
+  projectImportIntentStore: {
+    create: async (input: { uploadId: string }) => {
+      mockIntents.set(input.uploadId, { ...input, archiveSha256: null });
+    },
+    get: async (uploadId: string) => mockIntents.get(uploadId) ?? null,
+    close: async (uploadId: string, state: string) => {
+      const current = mockIntents.get(uploadId);
+      if (!current || current.state === 'COMMITTED') return false;
+      mockIntents.set(uploadId, { ...current, state });
+      return true;
+    },
+  },
+}));
 
 jest.mock('../../../services/logger.service', () => ({
   logger: {
@@ -309,9 +325,9 @@ describe('project upload HTTP', () => {
       status: 'uploading',
     });
     const raw = JSON.parse(
-      await readFile(path.join(root, 'project-v2', id, 'session.json'), 'utf8')
+      await readFile(path.join(root, 'project-v3', id, 'session.json'), 'utf8')
     );
-    expect(raw).toMatchObject({ version: 2, projectIntent: { projectId: A } });
+    expect(raw).toMatchObject({ version: 3, projectIntent: { projectId: A } });
     expect(patientCreate).not.toHaveBeenCalled();
     expect(mockImport).not.toHaveBeenCalled();
     expect((await call('DELETE', url() + '/' + id)).status).toBe(204);

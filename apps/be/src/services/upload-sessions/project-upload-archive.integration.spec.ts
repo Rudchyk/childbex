@@ -87,6 +87,10 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
   let schemaCreated = false;
   let root: string;
   let uploadService: import('./upload-session.service').UploadSessionService;
+  const importIntents = new Map<
+    string,
+    import('../../db/models/ProjectImport.model').ProjectImportAttributes
+  >();
   const previousDbEnv = {
     DB_HOST: process.env.DB_HOST,
     DB_USER: process.env.DB_USER,
@@ -153,6 +157,34 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
             throw new Error('no import');
           },
           patientExists: async () => true,
+          importIntents: {
+            create: async (
+              input: import('../project-import-intent.service').ImportIntentInput
+            ) => {
+              importIntents.set(input.uploadId, {
+                ...input,
+                archiveSha256: null,
+                receiptImportedImages: null,
+                receiptReusedImages: null,
+                receiptSeriesCount: null,
+                receiptBrokenImages: null,
+                receiptSkippedFiles: null,
+                archiveStorageKey: null,
+                createdAt: new Date(),
+                hashBoundAt: null,
+                committedAt: null,
+                closedAt: null,
+              });
+            },
+            get: async (uploadId: string) =>
+              importIntents.get(uploadId) ?? null,
+            close: async (uploadId: string, state: 'CANCELLED' | 'EXPIRED') => {
+              const intent = importIntents.get(uploadId);
+              if (!intent || intent.state === 'COMMITTED') return false;
+              importIntents.set(uploadId, { ...intent, state });
+              return true;
+            },
+          },
         }
       );
       await uploadService.init();
@@ -223,16 +255,21 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
       await project.update({ status: 'ACTIVE' }, { where: { id: projectId } });
       const existing =
         operation === 'commit chunk'
-          ? await uploadService.createProject({
-              ownerSub: 'synthetic-admin',
-              fileName: 'synthetic.zip',
-              fileSize: 3,
-              intent: {
-                projectId,
-                ownerName: 'Synthetic admin',
-                target: { kind: 'NEW', name: 'Synthetic' },
-              },
-            })
+          ? await access.withActiveProjectWrite(
+              projectId,
+              (transaction: import('sequelize').Transaction) =>
+                uploadService.createProject({
+                  transaction,
+                  ownerSub: 'synthetic-admin',
+                  fileName: 'synthetic.zip',
+                  fileSize: 3,
+                  intent: {
+                    projectId,
+                    ownerName: 'Synthetic admin',
+                    target: { kind: 'NEW', name: 'Synthetic' },
+                  },
+                })
+            )
           : null;
       const archive = await db.transaction();
       let committed = false;
@@ -248,17 +285,20 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
           throw new Error('Synthetic session missing');
         const pending =
           operation === 'create session'
-            ? access.withActiveProjectWrite(projectId, () =>
-                uploadService.createProject({
-                  ownerSub: 'synthetic-admin',
-                  fileName: 'synthetic.zip',
-                  fileSize: 3,
-                  intent: {
-                    projectId,
-                    ownerName: 'Synthetic admin',
-                    target: { kind: 'NEW', name: 'Synthetic' },
-                  },
-                })
+            ? access.withActiveProjectWrite(
+                projectId,
+                (transaction: import('sequelize').Transaction) =>
+                  uploadService.createProject({
+                    transaction,
+                    ownerSub: 'synthetic-admin',
+                    fileName: 'synthetic.zip',
+                    fileSize: 3,
+                    intent: {
+                      projectId,
+                      ownerName: 'Synthetic admin',
+                      target: { kind: 'NEW', name: 'Synthetic' },
+                    },
+                  })
               )
             : uploadService.putChunk({
                 uploadId: existingId as string,
@@ -296,21 +336,25 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
     let acquired!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const locked = new Promise<void>((resolve) => (acquired = resolve));
-    const operation = access.withActiveProjectWrite(projectId, async () => {
-      const session = await uploadService.createProject({
-        ownerSub: 'synthetic-admin',
-        fileName: 'synthetic.zip',
-        fileSize: 3,
-        intent: {
-          projectId,
-          ownerName: 'Synthetic admin',
-          target: { kind: 'NEW', name: 'Synthetic' },
-        },
-      });
-      acquired();
-      await gate;
-      return session.uploadId;
-    });
+    const operation = access.withActiveProjectWrite(
+      projectId,
+      async (transaction: import('sequelize').Transaction) => {
+        const session = await uploadService.createProject({
+          transaction,
+          ownerSub: 'synthetic-admin',
+          fileName: 'synthetic.zip',
+          fileSize: 3,
+          intent: {
+            projectId,
+            ownerName: 'Synthetic admin',
+            target: { kind: 'NEW', name: 'Synthetic' },
+          },
+        });
+        acquired();
+        await gate;
+        return session.uploadId;
+      }
+    );
     await locked;
     const archive = access.setProjectArchived(projectId, true);
     try {

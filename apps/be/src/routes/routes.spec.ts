@@ -149,6 +149,7 @@ describe('private upload storage boundary on public file routes', () => {
     assets = path.join(boundaryRoot, 'assets');
     await Promise.all([
       mkdir(path.join(privateRoot, 'project-v2', SESSION), { recursive: true }),
+      mkdir(path.join(privateRoot, 'project-v3', SESSION), { recursive: true }),
       mkdir(gui),
       mkdir(oauth),
       mkdir(assets),
@@ -156,6 +157,10 @@ describe('private upload storage boundary on public file routes', () => {
     await writeFile(
       path.join(privateRoot, 'project-v2', SESSION, 'session.json'),
       '{"private":"synthetic-project-intent"}'
+    );
+    await writeFile(
+      path.join(privateRoot, 'project-v3', SESSION, 'session.json'),
+      '{"private":"synthetic-v3-intent"}'
     );
     await writeFile(path.join(gui, 'index.html'), '<h1>public GUI</h1>');
     await writeFile(path.join(assets, 'public.js'), 'window.publicAsset=true;');
@@ -202,6 +207,16 @@ describe('private upload storage boundary on public file routes', () => {
       expect(await response.text()).not.toContain('synthetic-project-intent');
     }
   );
+
+  it('blocks a runtime symlink to a v3 session record', async () => {
+    await mkdir(path.join(gui, 'nested'));
+    await linkDirectory(privateRoot, path.join(gui, 'nested', 'linked'));
+    const response = await fetch(
+      `${boundaryUrl}/nested/linked/project-v3/${SESSION}/session.json`
+    );
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain('synthetic-v3-intent');
+  });
 
   it('blocks a nested symlink to the parent of storage', async () => {
     await mkdir(path.join(gui, 'nested'));

@@ -55,6 +55,7 @@ export type SessionRecord = SessionRecordBase &
   (
     | { version: 1; projectIntent?: never }
     | { version: 2; projectIntent: ProjectSessionIntent }
+    | { version: 3; projectIntent: ProjectSessionIntent }
   );
 
 const UUID_RX =
@@ -75,7 +76,7 @@ export const validProjectIntent = (intent: ProjectSessionIntent) =>
 export class SessionPaths {
   constructor(
     readonly rootDir: string,
-    readonly kind: 'legacy' | 'project' = 'legacy'
+    readonly kind: 'legacy' | 'project' | 'project-v3' = 'legacy'
   ) {}
 
   /** Throws for anything that is not a UUID, before it is used in a path. */
@@ -84,6 +85,7 @@ export class SessionPaths {
     return path.join(
       this.rootDir,
       ...(this.kind === 'project' ? ['project-v2'] : []),
+      ...(this.kind === 'project-v3' ? ['project-v3'] : []),
       uploadId.toLowerCase()
     );
   }
@@ -129,7 +131,13 @@ export const readRecord = async (
       // A malformed scoped record must never be interpreted as legacy.
       return record.projectIntent === undefined ? record : null;
     }
-    if (paths.kind !== 'project' || record.version !== 2) return null;
+    if (
+      !(
+        (paths.kind === 'project' && record.version === 2) ||
+        (paths.kind === 'project-v3' && record.version === 3)
+      )
+    )
+      return null;
     const intent = record.projectIntent;
     if (
       !validProjectIntent(intent) ||
@@ -153,7 +161,8 @@ export const writeRecord = async (
 ) => {
   if (
     (paths.kind === 'legacy' && record.version !== 1) ||
-    (paths.kind === 'project' && record.version !== 2)
+    (paths.kind === 'project' && record.version !== 2) ||
+    (paths.kind === 'project-v3' && record.version !== 3)
   ) {
     throw new Error('Session storage namespace mismatch');
   }

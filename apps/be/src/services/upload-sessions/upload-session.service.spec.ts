@@ -13,6 +13,8 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
+import type { Transaction } from 'sequelize';
+import type { ProjectImportAttributes } from '../../db/models/ProjectImport.model';
 import { UploadSessionStatus, type UploadSessionResult } from '@libs/schemas';
 import { ArchiveError } from '../archive/archive.errors';
 import type { UploadSessionConfig } from './upload-session.config';
@@ -45,6 +47,35 @@ let patientExists: boolean;
 /** Patients that no longer exist (or `Error` to simulate a DB failure). */
 let deletedPatients: Set<string>;
 let patientCheckError: Error | undefined;
+let intents: Map<string, ProjectImportAttributes>;
+
+const fakeIntents = {
+  create: async (
+    input: import('../project-import-intent.service').ImportIntentInput
+  ) => {
+    intents.set(input.uploadId, {
+      ...input,
+      archiveSha256: null,
+      receiptImportedImages: null,
+      receiptReusedImages: null,
+      receiptSeriesCount: null,
+      receiptBrokenImages: null,
+      receiptSkippedFiles: null,
+      archiveStorageKey: null,
+      createdAt: new Date(now),
+      hashBoundAt: null,
+      committedAt: null,
+      closedAt: null,
+    });
+  },
+  get: async (uploadId: string) => intents.get(uploadId) ?? null,
+  close: async (uploadId: string, state: 'CANCELLED' | 'EXPIRED') => {
+    const intent = intents.get(uploadId);
+    if (!intent || intent.state === 'COMMITTED') return false;
+    intents.set(uploadId, { ...intent, state, closedAt: new Date(now) });
+    return true;
+  },
+};
 
 const config = (overrides: Partial<UploadSessionConfig> = {}) => ({
   rootDir: root,
@@ -68,6 +99,7 @@ const createService = (overrides: Partial<UploadSessionConfig> = {}) =>
       if (patientCheckError) throw patientCheckError;
       return patientExists && !deletedPatients.has(id);
     },
+    importIntents: fakeIntents,
     now: () => now,
   });
 
@@ -81,6 +113,7 @@ beforeEach(async () => {
   patientExists = true;
   deletedPatients = new Set();
   patientCheckError = undefined;
+  intents = new Map();
   importImpl = async (request) => {
     imported.push({ request, bytes: await readFile(request.archivePath) });
     return RESULT;
@@ -804,30 +837,33 @@ describe('cleanup', () => {
     ).rejects.toThrow(/publicly served/);
   });
 
-  it('rejects a symlinked project namespace and existing session directory', async () => {
-    const gui = path.join(root, 'gui');
-    const privateRoot = path.join(root, 'private');
-    await mkdir(gui);
-    await mkdir(privateRoot);
-    await linkDirectory(gui, path.join(privateRoot, 'project-v2'));
-    await expect(
-      createService({ rootDir: privateRoot }).init([gui])
-    ).rejects.toThrow(/symbolic link|publicly served/);
+  it.each(['project-v2', 'project-v3'])(
+    'rejects a symlinked %s namespace and existing session directory',
+    async (namespace) => {
+      const gui = path.join(root, 'gui');
+      const privateRoot = path.join(root, 'private');
+      await mkdir(gui);
+      await mkdir(privateRoot);
+      await linkDirectory(gui, path.join(privateRoot, namespace));
+      await expect(
+        createService({ rootDir: privateRoot }).init([gui])
+      ).rejects.toThrow(/symbolic link|publicly served/);
 
-    const otherRoot = path.join(root, 'other-private');
-    await mkdir(otherRoot);
-    await linkDirectory(gui, path.join(otherRoot, PATIENT));
-    await expect(
-      createService({ rootDir: otherRoot }).init([gui])
-    ).rejects.toThrow(/symbolic link|publicly served/);
+      const otherRoot = path.join(root, 'other-private');
+      await mkdir(otherRoot);
+      await linkDirectory(gui, path.join(otherRoot, PATIENT));
+      await expect(
+        createService({ rootDir: otherRoot }).init([gui])
+      ).rejects.toThrow(/symbolic link|publicly served/);
 
-    const scopedRoot = path.join(root, 'scoped-private');
-    await mkdir(path.join(scopedRoot, 'project-v2'), { recursive: true });
-    await linkDirectory(gui, path.join(scopedRoot, 'project-v2', PATIENT));
-    await expect(
-      createService({ rootDir: scopedRoot }).init([gui])
-    ).rejects.toThrow(/symbolic link|publicly served/);
-  });
+      const scopedRoot = path.join(root, 'scoped-private');
+      await mkdir(path.join(scopedRoot, namespace), { recursive: true });
+      await linkDirectory(gui, path.join(scopedRoot, namespace, PATIENT));
+      await expect(
+        createService({ rootDir: scopedRoot }).init([gui])
+      ).rejects.toThrow(/symbolic link|publicly served/);
+    }
+  );
 
   it('rejects a symlink used as the legacy namespace root', async () => {
     const privateRoot = path.join(root, 'private');
@@ -838,21 +874,24 @@ describe('cleanup', () => {
     ).rejects.toThrow(/symbolic link/);
   });
 
-  it('rejects a symlink inside an existing session directory', async () => {
-    const privateRoot = path.join(root, 'private');
-    const publicRoot = path.join(root, 'gui');
-    await mkdir(path.join(privateRoot, 'project-v2', PATIENT), {
-      recursive: true,
-    });
-    await mkdir(publicRoot);
-    await linkDirectory(
-      publicRoot,
-      path.join(privateRoot, 'project-v2', PATIENT, 'chunks')
-    );
-    await expect(
-      createService({ rootDir: privateRoot }).init([publicRoot])
-    ).rejects.toThrow(/symbolic link/);
-  });
+  it.each(['project-v2', 'project-v3'])(
+    'rejects a symlink inside an existing %s session directory',
+    async (namespace) => {
+      const privateRoot = path.join(root, 'private');
+      const publicRoot = path.join(root, 'gui');
+      await mkdir(path.join(privateRoot, namespace, PATIENT), {
+        recursive: true,
+      });
+      await mkdir(publicRoot);
+      await linkDirectory(
+        publicRoot,
+        path.join(privateRoot, namespace, PATIENT, 'chunks')
+      );
+      await expect(
+        createService({ rootDir: privateRoot }).init([publicRoot])
+      ).rejects.toThrow(/symbolic link/);
+    }
+  );
 
   it.each(['gui', 'oauth', 'assets'])(
     'rejects a preexisting nested %s symlink to the storage parent',
@@ -919,6 +958,7 @@ describe('cleanup', () => {
     const unguarded = createService({ rootDir: sessionRoot });
     await unguarded.init();
     const session = await unguarded.createProject({
+      transaction: {} as Transaction,
       ownerSub: OWNER,
       fileName: 'synthetic.zip',
       fileSize: FILE.length,
@@ -937,7 +977,7 @@ describe('cleanup', () => {
       if (!address || typeof address === 'string')
         throw new Error('No HTTP port');
       const response = await fetch(
-        `http://127.0.0.1:${address.port}/sessions/project-v2/${session.uploadId}/session.json`
+        `http://127.0.0.1:${address.port}/sessions/project-v3/${session.uploadId}/session.json`
       );
       expect(response.status).toBe(200);
       expect(await response.text()).toContain(session.uploadId);
@@ -957,6 +997,7 @@ describe('project-scoped upload intent (#101.2)', () => {
   const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   const createProject = (projectId = A, kind: 'NEW' | 'EXISTING' = 'NEW') =>
     service.createProject({
+      transaction: {} as Transaction,
       ownerSub: OWNER,
       fileName: 'synthetic.zip',
       fileSize: FILE.length,
@@ -971,13 +1012,184 @@ describe('project-scoped upload intent (#101.2)', () => {
       },
     });
 
+  it('rejects a missing or modified authoritative v3 binding', async () => {
+    const session = await createProject();
+    const recordPath = path.join(
+      root,
+      'project-v3',
+      session.uploadId,
+      'session.json'
+    );
+    const original = JSON.parse(await readFile(recordPath, 'utf8'));
+    await writeFile(
+      recordPath,
+      JSON.stringify({ ...original, ownerSub: 'other' })
+    );
+    await expectCode(
+      service.get(session.uploadId, 'other', A),
+      'SESSION_NOT_FOUND'
+    );
+    await writeFile(recordPath, JSON.stringify(original));
+    intents.delete(session.uploadId);
+    await expectCode(
+      service.get(session.uploadId, OWNER, A),
+      'SESSION_NOT_FOUND'
+    );
+    await expectCode(
+      put(session.uploadId, 0, { projectId: A }),
+      'SESSION_NOT_FOUND'
+    );
+    await expectCode(
+      service.cancel(session.uploadId, OWNER, A),
+      'SESSION_NOT_FOUND'
+    );
+    expect(imported).toEqual([]);
+  });
+
+  it('stops accepting chunks once the authoritative hash is bound', async () => {
+    const session = await createProject();
+    const intent = intents.get(session.uploadId);
+    if (!intent) throw new Error('Missing synthetic intent');
+    intents.set(session.uploadId, {
+      ...intent,
+      state: 'HASH_BOUND',
+      archiveSha256: sha(FILE),
+      hashBoundAt: new Date(now),
+    });
+    await expectCode(
+      put(session.uploadId, 0, { projectId: A }),
+      'SESSION_NOT_UPLOADING'
+    );
+  });
+
+  it('does not reserve transport quota after a durable commit', async () => {
+    service = createService({ maxActiveSessionsPerUser: 1 });
+    const session = await createProject();
+    const intent = intents.get(session.uploadId);
+    if (!intent) throw new Error('Missing synthetic intent');
+    intents.set(session.uploadId, { ...intent, state: 'COMMITTED' });
+    expect(await service.listForOwner(OWNER, A)).toEqual([]);
+    await expect(createProject()).resolves.toBeDefined();
+  });
+
+  it('keeps historical v2 readable and cancellable without adoption or chunks', async () => {
+    const source = await createProject();
+    const id = '22222222-2222-4222-8222-222222222222';
+    const record = JSON.parse(
+      await readFile(
+        path.join(root, 'project-v3', source.uploadId, 'session.json'),
+        'utf8'
+      )
+    );
+    await mkdir(path.join(root, 'project-v2', id, 'chunks'), {
+      recursive: true,
+    });
+    await writeFile(
+      path.join(root, 'project-v2', id, 'session.json'),
+      JSON.stringify({
+        ...record,
+        uploadId: id,
+        version: 2,
+      })
+    );
+    expect(await service.get(id, OWNER, A)).toMatchObject({ uploadId: id });
+    await expectCode(put(id, 0, { projectId: A }), 'SESSION_NOT_UPLOADING');
+    await expectCode(
+      service.completeProject(id, OWNER, A),
+      'PROJECT_IMPORT_NOT_READY'
+    );
+    await writeFile(
+      path.join(root, 'project-v2', id, 'session.json'),
+      JSON.stringify({
+        ...record,
+        uploadId: id,
+        version: 2,
+        status: UploadSessionStatus.COMPLETED,
+      })
+    );
+    await expectCode(
+      service.completeProject(id, OWNER, A),
+      'PROJECT_IMPORT_NOT_READY'
+    );
+    expect(intents.has(id)).toBe(false);
+    await service.cancel(id, OWNER, A);
+    await expectCode(service.get(id, OWNER, A), 'SESSION_NOT_FOUND');
+  });
+
+  it('removes a filesystem session orphaned by a failed create transaction', async () => {
+    const session = await createProject();
+    intents.delete(session.uploadId);
+    service = createService();
+    await service.init();
+    await expectCode(
+      service.get(session.uploadId, OWNER, A),
+      'SESSION_NOT_FOUND'
+    );
+    expect(
+      await readdir(path.join(root, 'project-v3', session.uploadId)).catch(
+        () => []
+      )
+    ).toEqual([]);
+  });
+
+  it('reconciles a rolled-back create only after the transaction settles', async () => {
+    const session = await service.createProject({
+      transaction: { afterCommit: jest.fn() } as unknown as Transaction,
+      ownerSub: OWNER,
+      fileName: 'synthetic.zip',
+      fileSize: FILE.length,
+      intent: {
+        projectId: A,
+        ownerName: 'Synthetic admin',
+        target: { kind: 'NEW', name: 'Synthetic draft' },
+      },
+    });
+    intents.delete(session.uploadId); // simulated transaction rollback
+    now += config().sessionTtlMs + 1;
+    await service.cleanup();
+    expect(
+      await readdir(path.join(root, 'project-v3', session.uploadId))
+    ).toContain('session.json');
+    await service.reconcileProjectCreate(session.uploadId);
+    expect(
+      await readdir(path.join(root, 'project-v3', session.uploadId)).catch(
+        () => []
+      )
+    ).toEqual([]);
+  });
+
+  it('expires the v3 intent when its EXISTING patient has been deleted', async () => {
+    const session = await createProject(A, 'EXISTING');
+    deletedPatients.add(PATIENT);
+    await service.cleanup();
+    expect(intents.get(session.uploadId)?.state).toBe('EXPIRED');
+    await expectCode(
+      service.get(session.uploadId, OWNER, A),
+      'SESSION_NOT_FOUND'
+    );
+  });
+
+  it('expires a malformed v3 transport cache before removing its files', async () => {
+    const session = await createProject();
+    const dir = path.join(root, 'project-v3', session.uploadId);
+    await writeFile(path.join(dir, 'session.json'), '{broken');
+    await utimes(
+      dir,
+      new Date(now - config().sessionTtlMs - 1),
+      new Date(now - config().sessionTtlMs - 1)
+    );
+    await service.cleanup();
+    expect(intents.get(session.uploadId)?.state).toBe('EXPIRED');
+    expect(await readdir(dir).catch(() => [])).toEqual([]);
+  });
+
   it('expires both namespaces on restart and releases shared reservations', async () => {
     const legacy = await createSession();
     const scoped = await createProject();
     for (const [file, status] of [
       [path.join(root, legacy.uploadId, 'session.json'), 'assembling'],
       [
-        path.join(root, 'project-v2', scoped.uploadId, 'session.json'),
+        path.join(root, 'project-v3', scoped.uploadId, 'session.json'),
         'processing',
       ],
     ]) {
@@ -996,7 +1208,7 @@ describe('project-scoped upload intent (#101.2)', () => {
       await readdir(path.join(root, legacy.uploadId)).catch(() => [])
     ).toEqual([]);
     expect(
-      await readdir(path.join(root, 'project-v2', scoped.uploadId)).catch(
+      await readdir(path.join(root, 'project-v3', scoped.uploadId)).catch(
         () => []
       )
     ).toEqual([]);
@@ -1006,11 +1218,11 @@ describe('project-scoped upload intent (#101.2)', () => {
     expect(imported).toEqual([]);
   });
 
-  it('recovers interrupted v1 assembly and v2 processing without ingestion', async () => {
+  it('recovers interrupted v1 assembly and v3 processing without ingestion', async () => {
     const legacy = await createSession();
     const scoped = await createProject();
     const legacyPath = path.join(root, legacy.uploadId);
-    const projectPath = path.join(root, 'project-v2', scoped.uploadId);
+    const projectPath = path.join(root, 'project-v3', scoped.uploadId);
     for (const [directory, status] of [
       [legacyPath, 'assembling'],
       [projectPath, 'processing'],
@@ -1044,7 +1256,7 @@ describe('project-scoped upload intent (#101.2)', () => {
     expect(imported).toEqual([]);
   });
 
-  it('persists a private v2 intent, reserves an ID, and survives restart without a patient row', async () => {
+  it('persists a private v3 intent, reserves an ID, and survives restart without a patient row', async () => {
     patientExists = false;
     const session = await createProject();
     expect(session).toMatchObject({ projectId: A, targetKind: 'NEW' });
@@ -1052,13 +1264,13 @@ describe('project-scoped upload intent (#101.2)', () => {
     expect(JSON.stringify(session)).not.toContain('Private draft');
     const recordPath = path.join(
       root,
-      'project-v2',
+      'project-v3',
       session.uploadId,
       'session.json'
     );
     const record = JSON.parse(await readFile(recordPath, 'utf8'));
     expect(record).toMatchObject({
-      version: 2,
+      version: 3,
       ownerSub: OWNER,
       patientId: session.patientId,
       projectIntent: {
@@ -1127,7 +1339,7 @@ describe('project-scoped upload intent (#101.2)', () => {
     );
     expect(
       await readdir(
-        path.join(root, 'project-v2', first.uploadId, 'chunks')
+        path.join(root, 'project-v3', first.uploadId, 'chunks')
       ).catch(() => [])
     ).toEqual([]);
   });
@@ -1165,7 +1377,7 @@ describe('project-scoped upload intent (#101.2)', () => {
       missingChunks: [],
     });
     expect(
-      await readdir(path.join(root, 'project-v2', id, 'chunks')).catch(() => [])
+      await readdir(path.join(root, 'project-v3', id, 'chunks')).catch(() => [])
     ).toHaveLength(3);
     await service.cancel(id, OWNER, A);
     await expectCode(service.get(id, OWNER, A), 'SESSION_NOT_FOUND');
@@ -1181,6 +1393,7 @@ describe('project-scoped upload intent (#101.2)', () => {
   it('shares the global byte reservation across both namespaces', async () => {
     service = createService({ maxActiveBytesTotal: FILE.length * 2 });
     await service.createProject({
+      transaction: {} as Transaction,
       ownerSub: OWNER,
       fileName: 'synthetic.zip',
       fileSize: FILE.length,
@@ -1198,7 +1411,7 @@ describe('project-scoped upload intent (#101.2)', () => {
     const session = await createProject();
     const filename = path.join(
       root,
-      'project-v2',
+      'project-v3',
       session.uploadId,
       'session.json'
     );
@@ -1265,7 +1478,7 @@ describe('project-scoped upload intent (#101.2)', () => {
     releaseStream();
     await expect(pending).rejects.toThrow('archived');
     expect(
-      await readdir(path.join(root, 'project-v2', session.uploadId, 'chunks'))
+      await readdir(path.join(root, 'project-v3', session.uploadId, 'chunks'))
     ).toEqual([]);
     expect(await service.get(session.uploadId, OWNER, A)).toMatchObject({
       receivedChunks: [],
@@ -1275,6 +1488,7 @@ describe('project-scoped upload intent (#101.2)', () => {
   it('rejects a malformed intent before creating a session directory', async () => {
     await expectCode(
       service.createProject({
+        transaction: {} as Transaction,
         ownerSub: OWNER,
         fileName: 'synthetic.zip',
         fileSize: FILE.length,

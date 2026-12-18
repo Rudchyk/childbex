@@ -12,6 +12,7 @@ import {
 } from 'node:fs/promises';
 import path from 'node:path';
 import type { ArchiveExtension } from '@libs/constants';
+import type { Transaction } from 'sequelize';
 import {
   UploadSessionStatus,
   type UploadSession,
@@ -25,6 +26,7 @@ import { requireAllowedExtension } from '../archive/archive.detect';
 import type { UploadSessionConfig } from './upload-session.config';
 import { UploadSessionError, sessionNotFound } from './upload-session.errors';
 import { assertPrivateUploadStorage } from './upload-storage-boundary';
+import type { ImportIntentStore } from '../project-import-intent.service';
 import {
   KeyedMutex,
   SessionPaths,
@@ -52,6 +54,8 @@ export interface UploadSessionDeps {
   /** Runs the existing archive validation/extraction/DICOM ingestion. */
   importArchive(request: ImportArchiveRequest): Promise<UploadSessionResult>;
   patientExists(patientId: string): Promise<boolean>;
+  /** Required for project v3; deliberately absent from legacy-only tests. */
+  importIntents?: ImportIntentStore;
   /** Publicly served directories; the session store must not be inside them. */
   publicRoots?: string[];
   now?: () => number;
@@ -128,8 +132,10 @@ const rethrowStorageError = (error: unknown): never => {
 export class UploadSessionService {
   private readonly paths: SessionPaths;
   private readonly projectPaths: SessionPaths;
+  private readonly projectV3Paths: SessionPaths;
   private readonly mutex = new KeyedMutex();
   private readonly jobs = new Map<string, Promise<void>>();
+  private readonly pendingCreates = new Map<string, 'inflight' | 'uncertain'>();
   private readonly chunkWrites = new Map<string, number>();
   private readonly incomingFiles = new Set<string>();
   private cleanupTimer?: NodeJS.Timeout;
@@ -140,6 +146,7 @@ export class UploadSessionService {
   ) {
     this.paths = new SessionPaths(config.rootDir);
     this.projectPaths = new SessionPaths(config.rootDir, 'project');
+    this.projectV3Paths = new SessionPaths(config.rootDir, 'project-v3');
   }
 
   private now() {
@@ -205,7 +212,7 @@ export class UploadSessionService {
     return {
       uploadId: record.uploadId,
       patientId: record.patientId,
-      ...(record.version === 2
+      ...(record.version !== 1
         ? {
             projectId: record.projectIntent.projectId,
             targetKind: record.projectIntent.target.kind,
@@ -249,7 +256,11 @@ export class UploadSessionService {
     projectId?: string
   ) {
     if (!isValidUploadId(uploadId)) throw sessionNotFound();
-    const record = await readRecord(this.pathsFor(projectId), uploadId);
+    const record =
+      projectId === undefined
+        ? await readRecord(this.paths, uploadId)
+        : (await readRecord(this.projectV3Paths, uploadId)) ??
+          (await readRecord(this.projectPaths, uploadId));
     if (
       !record ||
       record.ownerSub !== ownerSub ||
@@ -258,41 +269,103 @@ export class UploadSessionService {
     ) {
       throw sessionNotFound();
     }
+    if (record.version === 3) await this.assertImportBinding(record);
     return record;
   }
 
-  private pathsFor(projectId?: string) {
-    return projectId === undefined ? this.paths : this.projectPaths;
+  private intentStore() {
+    if (!this.deps.importIntents)
+      throw new Error('Project import intent store is unavailable');
+    return this.deps.importIntents;
+  }
+
+  private async assertImportBinding(record: SessionRecord) {
+    if (record.version !== 3) return;
+    const binding = await this.intentStore().get(record.uploadId);
+    const target = record.projectIntent.target;
+    if (
+      !binding ||
+      binding.sessionVersion !== 3 ||
+      binding.projectId !== record.projectIntent.projectId ||
+      binding.actorId !== record.ownerSub ||
+      binding.actorName !== record.projectIntent.ownerName ||
+      binding.targetKind !== target.kind ||
+      binding.patientId !== record.patientId ||
+      Number(binding.declaredSize) !== record.fileSize ||
+      binding.archiveExtension !== record.extension ||
+      (target.kind === 'EXISTING' && target.patientId !== binding.patientId) ||
+      (target.kind === 'NEW' &&
+        binding.state !== 'COMMITTED' &&
+        (binding.newPatientName !== target.name ||
+          binding.newPatientSlug !== (target.slug ?? null) ||
+          binding.newPatientNotes !== (target.notes ?? null))) ||
+      ['CANCELLED', 'EXPIRED', 'REJECTED'].includes(binding.state) ||
+      (binding.archiveSha256 !== null &&
+        record.sha256 !== undefined &&
+        binding.archiveSha256 !== record.sha256)
+    ) {
+      throw sessionNotFound();
+    }
+    return binding;
+  }
+
+  private pathsFor(projectId?: string, version?: 1 | 2 | 3) {
+    if (projectId === undefined) return this.paths;
+    return version === 3 ? this.projectV3Paths : this.projectPaths;
   }
 
   private inScope(record: SessionRecord, projectId?: string) {
     return projectId === undefined
       ? record.version === 1
-      : record.version === 2 && record.projectIntent.projectId === projectId;
+      : (record.version === 2 || record.version === 3) &&
+          record.projectIntent.projectId === projectId;
   }
 
   private patientExists(record: SessionRecord) {
     // A new patient's UUID is reserved, not inserted. Do not delete its
     // session on restart/cleanup just because the Patient does not exist yet.
-    return record.version === 2 && record.projectIntent.target.kind === 'NEW'
+    return record.version !== 1 && record.projectIntent.target.kind === 'NEW'
       ? Promise.resolve(true)
       : this.deps.patientExists(record.patientId);
   }
 
-  private async listRecords(): Promise<SessionRecord[]> {
+  private async listRecords(
+    includeUnboundV3 = false
+  ): Promise<SessionRecord[]> {
     const lists = await Promise.all(
-      [this.paths, this.projectPaths].map(async (paths) => {
-        const root =
-          paths.kind === 'project'
-            ? path.join(paths.rootDir, 'project-v2')
-            : paths.rootDir;
-        const names = await readdir(root).catch(() => []);
-        return Promise.all(
-          names.filter(isValidUploadId).map((id) => readRecord(paths, id))
-        );
+      [this.paths, this.projectPaths, this.projectV3Paths].map(
+        async (paths) => {
+          const root =
+            paths.kind === 'project'
+              ? path.join(paths.rootDir, 'project-v2')
+              : paths.kind === 'project-v3'
+              ? path.join(paths.rootDir, 'project-v3')
+              : paths.rootDir;
+          const names = await readdir(root).catch(() => []);
+          return Promise.all(
+            names.filter(isValidUploadId).map((id) => readRecord(paths, id))
+          );
+        }
+      )
+    );
+    const records = lists.flat().filter((r): r is SessionRecord => !!r);
+    const valid = await Promise.all(
+      records.map(async (record) => {
+        if (record.version !== 3) return true;
+        try {
+          const binding = await this.assertImportBinding(record);
+          return binding?.state !== 'COMMITTED';
+        } catch (error) {
+          if (
+            error instanceof UploadSessionError &&
+            error.code === 'SESSION_NOT_FOUND'
+          )
+            return includeUnboundV3;
+          throw error;
+        }
       })
     );
-    return lists.flat().filter((r): r is SessionRecord => !!r);
+    return records.filter((_, index) => valid[index]);
   }
 
   private holdsStorage(record: SessionRecord) {
@@ -324,8 +397,9 @@ export class UploadSessionService {
     fileSize: number;
     clientFingerprint?: string;
     intent: ProjectSessionIntent;
+    transaction: Transaction;
   }): Promise<UploadSession> {
-    const { intent: requestedIntent, ...common } = input;
+    const { intent: requestedIntent, transaction, ...common } = input;
     const intent = structuredClone(requestedIntent);
     if (!validProjectIntent(intent) || !common.ownerSub) {
       throw new UploadSessionError(
@@ -338,7 +412,7 @@ export class UploadSessionService {
         ? intent.target.patientId
         : randomUUID();
     if (!isValidUploadId(patientId)) throw sessionNotFound();
-    return this.createRecord({ ...common, patientId }, intent);
+    return this.createRecord({ ...common, patientId }, intent, transaction);
   }
 
   private async createRecord(
@@ -349,7 +423,8 @@ export class UploadSessionService {
       fileSize: number;
       clientFingerprint?: string;
     },
-    projectIntent?: ProjectSessionIntent
+    projectIntent?: ProjectSessionIntent,
+    transaction?: Transaction
   ): Promise<UploadSession> {
     const extension = requireAllowedExtension(input.fileName);
     const { clientFingerprint } = input;
@@ -376,7 +451,9 @@ export class UploadSessionService {
     }
 
     return this.mutex.run(CREATE_LOCK, async () => {
-      const active = (await this.listRecords()).filter((r) =>
+      // A peer create transaction can have written its private session file
+      // before its intent becomes visible. Count that reservation too.
+      const active = (await this.listRecords(true)).filter((r) =>
         this.holdsStorage(r)
       );
       if (
@@ -402,7 +479,7 @@ export class UploadSessionService {
       const now = new Date(this.now()).toISOString();
       const record: SessionRecord = {
         ...(projectIntent
-          ? { version: 2 as const, projectIntent }
+          ? { version: 3 as const, projectIntent }
           : { version: 1 as const }),
         uploadId,
         patientId: input.patientId,
@@ -420,14 +497,52 @@ export class UploadSessionService {
         expiresAt: now,
       };
       this.touch(record);
-      const paths = this.pathsFor(projectIntent?.projectId);
+      const paths = this.pathsFor(projectIntent?.projectId, record.version);
+      if (record.version === 3) this.pendingCreates.set(uploadId, 'inflight');
       try {
         await mkdir(paths.chunksDir(uploadId), {
           recursive: true,
           mode: 0o700,
         });
         await writeRecord(paths, record);
+        if (record.version === 3) {
+          if (!transaction)
+            throw new Error('Project creation requires a transaction');
+          await this.intentStore().create(
+            {
+              uploadId,
+              sessionVersion: 3,
+              projectId: record.projectIntent.projectId,
+              actorId: input.ownerSub,
+              actorName: record.projectIntent.ownerName,
+              targetKind: record.projectIntent.target.kind,
+              patientId: input.patientId,
+              newPatientName:
+                record.projectIntent.target.kind === 'NEW'
+                  ? record.projectIntent.target.name
+                  : null,
+              newPatientSlug:
+                record.projectIntent.target.kind === 'NEW'
+                  ? record.projectIntent.target.slug ?? null
+                  : null,
+              newPatientNotes:
+                record.projectIntent.target.kind === 'NEW'
+                  ? record.projectIntent.target.notes ?? null
+                  : null,
+              declaredSize: fileSize,
+              archiveExtension: extension,
+              state: 'PENDING',
+            },
+            transaction
+          );
+          if (typeof transaction.afterCommit === 'function')
+            transaction.afterCommit(() => {
+              this.pendingCreates.delete(uploadId);
+            });
+          else this.pendingCreates.delete(uploadId); // test transaction stub
+        }
       } catch (error) {
+        this.pendingCreates.delete(uploadId);
         await removeSessionDir(paths, uploadId).catch(() => undefined);
         rethrowStorageError(error);
       }
@@ -442,6 +557,20 @@ export class UploadSessionService {
       );
       return this.toView(record);
     });
+  }
+
+  /** Called if the create transaction fails or its commit outcome is unknown.
+   * A DB read is required before removing the transport file. */
+  async reconcileProjectCreate(uploadId: string) {
+    if (!this.pendingCreates.has(uploadId)) return;
+    this.pendingCreates.set(uploadId, 'uncertain');
+    try {
+      const binding = await this.intentStore().get(uploadId);
+      if (!binding) await removeSessionDir(this.projectV3Paths, uploadId);
+      this.pendingCreates.delete(uploadId);
+    } catch (error) {
+      logger.error(error, 'project upload create reconciliation deferred');
+    }
   }
 
   private async ensureFreeSpace(fileSize: number) {
@@ -493,7 +622,64 @@ export class UploadSessionService {
     ownerSub: string,
     projectId?: string
   ): Promise<UploadSession> {
-    return this.toView(await this.loadOwned(uploadId, ownerSub, projectId));
+    let record: SessionRecord;
+    try {
+      record = await this.loadOwned(uploadId, ownerSub, projectId);
+    } catch (error) {
+      if (
+        projectId === undefined ||
+        !isValidUploadId(uploadId) ||
+        !(
+          error instanceof UploadSessionError &&
+          error.code === 'SESSION_NOT_FOUND'
+        )
+      )
+        throw error;
+      const committed = await this.intentStore().get(uploadId);
+      if (
+        !committed ||
+        committed.state !== 'COMMITTED' ||
+        committed.projectId !== projectId ||
+        committed.actorId !== ownerSub
+      )
+        throw error;
+      return this.committedView(committed);
+    }
+    if (record.version === 3) {
+      const committed = await this.intentStore().get(uploadId);
+      if (committed?.state === 'COMMITTED')
+        return this.committedView(committed);
+    }
+    return this.toView(record);
+  }
+
+  private committedView(
+    binding: import('../../db/models/ProjectImport.model').ProjectImportAttributes
+  ): ProjectUploadSession {
+    const size = Number(binding.declaredSize);
+    return {
+      uploadId: binding.uploadId,
+      patientId: binding.patientId,
+      projectId: binding.projectId,
+      targetKind: binding.targetKind,
+      status: COMPLETED,
+      fileSize: size,
+      extension: binding.archiveExtension,
+      chunkSize: this.config.chunkSizeBytes,
+      totalChunks: Math.ceil(size / this.config.chunkSizeBytes),
+      receivedChunks: [],
+      missingChunks: [],
+      expiresAt:
+        binding.committedAt?.toISOString() ?? binding.createdAt.toISOString(),
+      retryable: false,
+      result: {
+        importedImages: binding.receiptImportedImages ?? 0,
+        alreadyImported: binding.receiptReusedImages ?? 0,
+        series: binding.receiptSeriesCount ?? 0,
+        brokenImages: binding.receiptBrokenImages ?? 0,
+        skippedFiles: binding.receiptSkippedFiles ?? 0,
+      },
+    };
   }
 
   // ------------------------------------------------------------- chunk ---
@@ -510,6 +696,20 @@ export class UploadSessionService {
       input.ownerSub,
       input.projectId
     );
+    if (record.version === 2) {
+      throw new UploadSessionError(
+        'SESSION_NOT_UPLOADING',
+        'This project upload version no longer accepts chunks.'
+      );
+    }
+    if (
+      record.version === 3 &&
+      (await this.intentStore().get(record.uploadId))?.state !== 'PENDING'
+    )
+      throw new UploadSessionError(
+        'SESSION_NOT_UPLOADING',
+        'This project upload no longer accepts chunks.'
+      );
     const uploadId = record.uploadId;
 
     if (
@@ -574,7 +774,10 @@ export class UploadSessionService {
     }
     this.chunkWrites.set(uploadId, writes + 1);
 
-    const temp = this.pathsFor(input.projectId).incoming(uploadId, index);
+    const temp = this.pathsFor(input.projectId, record.version).incoming(
+      uploadId,
+      index
+    );
     this.incomingFiles.add(temp);
     try {
       await this.receiveBody(input.body, temp, expectedSize, sha256);
@@ -646,6 +849,14 @@ export class UploadSessionService {
     temp: string
   ) {
     const record = await this.loadOwned(uploadId, ownerSub, projectId);
+    if (
+      record.version === 3 &&
+      (await this.intentStore().get(record.uploadId))?.state !== 'PENDING'
+    )
+      throw new UploadSessionError(
+        'SESSION_NOT_UPLOADING',
+        'This project upload no longer accepts chunks.'
+      );
     if (record.status !== UPLOADING) {
       throw new UploadSessionError(
         'SESSION_NOT_UPLOADING',
@@ -661,7 +872,7 @@ export class UploadSessionService {
         'A different chunk with this index was already uploaded.'
       );
     }
-    const paths = this.pathsFor(projectId);
+    const paths = this.pathsFor(projectId, record.version);
     const target = paths.chunk(uploadId, index);
     try {
       await link(temp, target);
@@ -687,7 +898,24 @@ export class UploadSessionService {
     ownerSub: string,
     projectId: string
   ): Promise<UploadSession> {
-    await this.loadOwned(uploadId, ownerSub, projectId);
+    await this.get(uploadId, ownerSub, projectId);
+    const historical = await readRecord(this.projectPaths, uploadId);
+    if (
+      historical?.version === 2 &&
+      historical.ownerSub === ownerSub &&
+      historical.projectIntent.projectId === projectId
+    )
+      throw new UploadSessionError(
+        'PROJECT_IMPORT_NOT_READY',
+        'Project import publication is not available yet.'
+      );
+    const committed = await this.intentStore().get(uploadId);
+    if (
+      committed?.state === 'COMMITTED' &&
+      committed.projectId === projectId &&
+      committed.actorId === ownerSub
+    )
+      return this.committedView(committed);
     throw new UploadSessionError(
       'PROJECT_IMPORT_NOT_READY',
       'Project import publication is not available yet.'
@@ -942,7 +1170,19 @@ export class UploadSessionService {
           'The archive is already being processed and cannot be cancelled.'
         );
       }
-      await removeSessionDir(this.pathsFor(projectId), record.uploadId);
+      if (
+        record.version === 3 &&
+        !(await this.intentStore().close(record.uploadId, 'CANCELLED'))
+      ) {
+        throw new UploadSessionError(
+          'SESSION_BUSY',
+          'The import has already been finalized.'
+        );
+      }
+      await removeSessionDir(
+        this.pathsFor(projectId, record.version),
+        record.uploadId
+      );
       logger.info({ uploadId: record.uploadId }, 'upload session cancelled');
     });
   }
@@ -994,41 +1234,95 @@ export class UploadSessionService {
    * sessions whose assembly/import was interrupted by a restart.
    */
   async cleanup() {
-    for (const paths of [this.paths, this.projectPaths]) {
+    for (const paths of [this.paths, this.projectPaths, this.projectV3Paths]) {
       const root =
         paths.kind === 'project'
           ? path.join(paths.rootDir, 'project-v2')
+          : paths.kind === 'project-v3'
+          ? path.join(paths.rootDir, 'project-v3')
           : paths.rootDir;
       const names = await readdir(root).catch(() => []);
       for (const name of names.filter(isValidUploadId)) {
-        await this.mutex
-          .run(name, () => this.cleanupSession(name, paths))
-          .catch((error) =>
-            logger.error(
-              { err: error, uploadId: name },
-              'session cleanup failed'
-            )
+        try {
+          await this.mutex.run(name, () => this.cleanupSession(name, paths));
+        } catch (error) {
+          if (paths.kind === 'project-v3') throw error;
+          logger.error(
+            { err: error, uploadId: name },
+            'session cleanup failed'
           );
+        }
       }
     }
   }
 
+  private async expireImportIfOpen(uploadId: string) {
+    const binding = await this.intentStore().get(uploadId);
+    if (
+      !binding ||
+      ['COMMITTED', 'CANCELLED', 'EXPIRED', 'REJECTED'].includes(binding.state)
+    )
+      return true;
+    return this.intentStore().close(uploadId, 'EXPIRED');
+  }
+
   private async cleanupSession(uploadId: string, paths: SessionPaths) {
     if (this.jobs.has(uploadId)) return;
+    const pending = this.pendingCreates.get(uploadId);
+    if (pending === 'inflight') return;
+    if (pending === 'uncertain') {
+      await this.reconcileProjectCreate(uploadId);
+      if (this.pendingCreates.has(uploadId)) return;
+    }
     const dir = paths.dir(uploadId);
     const record = await readRecord(paths, uploadId);
     if (!record) {
       // Unreadable or half-created session directory.
       const info = await stat(dir).catch(() => null);
       if (info && this.now() - info.mtimeMs > this.config.sessionTtlMs) {
+        if (
+          paths.kind === 'project-v3' &&
+          !(await this.expireImportIfOpen(uploadId))
+        )
+          return;
         await removeSessionDir(paths, uploadId);
       }
       return;
     }
 
+    if (record.version === 3) {
+      const binding = await this.intentStore().get(uploadId);
+      if (!binding) {
+        // A filesystem create may have survived a failed DB transaction.
+        await removeSessionDir(paths, uploadId);
+        return;
+      }
+      try {
+        await this.assertImportBinding(record);
+      } catch (error) {
+        if (
+          !(
+            error instanceof UploadSessionError &&
+            error.code === 'SESSION_NOT_FOUND'
+          )
+        )
+          throw error;
+        // Modified private metadata is unreadable; normal expiry reclaims it.
+        if (
+          this.now() - (await stat(dir)).mtimeMs > this.config.sessionTtlMs &&
+          (await this.expireImportIfOpen(uploadId))
+        )
+          await removeSessionDir(paths, uploadId);
+        return;
+      }
+    }
+
     // After a restart no job owns this session. Expiration takes precedence
     // over recovery so abandoned processing cannot reserve storage forever.
     if (this.now() > Date.parse(record.expiresAt)) {
+      if (record.version === 3) {
+        if (!(await this.expireImportIfOpen(uploadId))) return;
+      }
       await removeSessionDir(paths, uploadId);
       return;
     }
@@ -1059,6 +1353,8 @@ export class UploadSessionService {
     // The patient was deleted (e.g. before sessions were removed on delete):
     // the upload can never be imported. Only a definite "no" removes data.
     if (!(await this.patientExists(record))) {
+      if (record.version === 3 && !(await this.expireImportIfOpen(uploadId)))
+        return;
       await removeSessionDir(paths, uploadId);
       logger.info({ uploadId }, 'removed upload session of a deleted patient');
       return;

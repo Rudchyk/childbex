@@ -48,7 +48,11 @@ export const canonicalFuturePath = async (input: string): Promise<string> => {
   }
 };
 
-const namespacePaths = (root: string) => [root, path.join(root, 'project-v2')];
+const namespacePaths = (root: string) => [
+  root,
+  path.join(root, 'project-v2'),
+  path.join(root, 'project-v3'),
+];
 
 const assertNoNamespaceLink = async (directory: string) => {
   const entry = await lstatIfPresent(directory);
