@@ -1,5 +1,7 @@
 # Issue #81: test matrix (Phase 81.1, 81.1.1, 81.1.2, 81.2b, 81.2c, 81.2d, 81.3a.1, 81.3b and 81.3b.1)
 
+> **Archive note (2026-12-18).** The generated evidence (`results/`), the Phase 81.1 spike (`spike/`) and the one-time `verify-81.3b/` smoke script are no longer in the working tree. They are preserved unchanged at the Git tag [`issue-81-evidence`](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81) (commit `d199ec6`); paths such as `results/…` and `spike/…` below refer to that tag. The index, with the SHA-256 of every archived file, is [EVIDENCE-81.md](EVIDENCE-81.md). The reusable end-to-end scripts formerly in `verify-81.3b.1/`, `verify-81.4a/` and `verify-81.4b/` are now in [`scripts/issue81-e2e/`](../../scripts/issue81-e2e/).
+
 ## Legend and sources
 
 **Results:**
@@ -9,7 +11,7 @@
 - **N/A:** does not apply.
 
 **Where the results are:**
-- Browser checks (`spike/spike81.mjs`, real dwv 0.35.1 in headless Chrome 159, synthetic DICOM): [results/SUMMARY.md](results/SUMMARY.md), with raw evidence in `results/results-dpr1.json` and `results/results-dpr2.json`.
+- Browser checks (`spike/spike81.mjs`, real dwv 0.35.1 in headless Chrome 159, synthetic DICOM): [results/SUMMARY.md](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/SUMMARY.md), with raw evidence in `results/results-dpr1.json` and `results/results-dpr2.json`.
 - Node tests (`spike/test/*.test.mjs`): `results/node-tests.txt`, 74/74 (the 44 Phase 81.1 tests, 23 review regressions, 7 hardening tests).
 - Review regressions against the Phase 81.1 baseline (`spike/regress.mjs`): `results/regressions-baseline.txt`, `results/regressions-corrected.txt`, `results/regressions.json`.
 
@@ -220,7 +222,7 @@ Totals: 22 new tests; against 6f0fe8b 20 fail and the 2 controls pass; with 81.3
 
 - `annotations.spec`: `ProjectReviewViewer.annotations.spec.tsx` (real Viewer and dwv 0.35.1, mock API).
 - `dwvBridge.spec`: `annotationViewer/dwvBridge.spec.ts`.
-- Smoke: `verify-81.3b/run.mjs`, evidence in [results/81.3b/](results/81.3b/results.json).
+- Smoke: `verify-81.3b/run.mjs`, evidence in [results/81.3b/](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.3b/results.json).
 
 | Requirement | Evidence | Result |
 |---|---|---|
@@ -247,7 +249,7 @@ Totals: 22 new tests; against 6f0fe8b 20 fail and the 2 controls pass; with 81.3
 
 - `corrections.spec`: `ProjectReviewViewer.corrections.spec.tsx` (real Viewer and dwv 0.35.1, mock API).
 - `hashedDownload.spec`: `DicomViewer.hashedDownload.spec.ts`.
-- Smoke and benchmark: evidence in [results/81.3b.1/](results/81.3b.1/).
+- Smoke and benchmark: evidence in [results/81.3b.1/](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81/results/81.3b.1).
 - "Before" is the same test on `fd3b924`.
 
 | Requirement | Evidence | Before | Now |
@@ -275,7 +277,7 @@ Totals: 22 new tests; against 6f0fe8b 20 fail and the 2 controls pass; with 81.3
 
 ## 2i. Phase 81.4a: end to end
 
-Production builds, real backend, PostgreSQL 17 and Keycloak. Evidence: [results/81.4a/](results/81.4a/), details in [REPORT-81.4a](REPORT-81.4a.md).
+Production builds, real backend, PostgreSQL 17 and Keycloak. Evidence: [results/81.4a/](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81/results/81.4a), details in [REPORT-81.4a](REPORT-81.4a.md).
 
 | Requirement | Evidence | Result |
 |---|---|---|
@@ -297,7 +299,7 @@ Production builds, real backend, PostgreSQL 17 and Keycloak. Evidence: [results/
 
 ## 2j. Phase 81.4b: session recovery (#114) integrated
 
-Evidence: [results/81.4b/](results/81.4b/), details in [REPORT-81.4b](REPORT-81.4b.md). `recovery.spec` is `annotationViewer/sessionRecovery.spec.tsx` (22 tests; 20 fail on the merge without the integration). R and E are end-to-end scenarios with the real backend, PostgreSQL 17 and Keycloak. They replace the three FAIL results of §2i.
+Evidence: [results/81.4b/](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81/results/81.4b), details in [REPORT-81.4b](REPORT-81.4b.md). `recovery.spec` is `annotationViewer/sessionRecovery.spec.tsx` (22 tests; 20 fail on the merge without the integration). R and E are end-to-end scenarios with the real backend, PostgreSQL 17 and Keycloak. They replace the three FAIL results of §2i.
 
 | Requirement | Evidence | 81.4a build | Now |
 |---|---|---|---|

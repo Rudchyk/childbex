@@ -1,5 +1,7 @@
 # Issue #81: owner decisions (approved)
 
+> **Archive note (2026-12-18).** The generated evidence (`results/`), the Phase 81.1 spike (`spike/`) and the one-time `verify-81.3b/` smoke script are no longer in the working tree. They are preserved unchanged at the Git tag [`issue-81-evidence`](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81) (commit `d199ec6`); paths such as `results/…` and `spike/…` below refer to that tag. The index, with the SHA-256 of every archived file, is [EVIDENCE-81.md](EVIDENCE-81.md). The reusable end-to-end scripts formerly in `verify-81.3b.1/`, `verify-81.4a/` and `verify-81.4b/` are now in [`scripts/issue81-e2e/`](../../scripts/issue81-e2e/).
+
 **Status: APPROVED.** After the independent architecture review of Phase
 81.1.1 was accepted, the owner explicitly approved **every recommended default,
 OD-1 … OD-18**, recorded on 2026-12-11 (Phase 81.1.2). This includes:

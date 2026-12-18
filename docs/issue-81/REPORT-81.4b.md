@@ -1,5 +1,7 @@
 # Issue #81 Phase 81.4b: session recovery of #114 integrated, automated acceptance repeated
 
+> **Archive note (2026-12-18).** The generated evidence (`results/`), the Phase 81.1 spike (`spike/`) and the one-time `verify-81.3b/` smoke script are no longer in the working tree. They are preserved unchanged at the Git tag [`issue-81-evidence`](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81) (commit `d199ec6`); paths such as `results/…` and `spike/…` below refer to that tag. The index, with the SHA-256 of every archived file, is [EVIDENCE-81.md](EVIDENCE-81.md). The reusable end-to-end scripts formerly in `verify-81.3b.1/`, `verify-81.4a/` and `verify-81.4b/` are now in [`scripts/issue81-e2e/`](../../scripts/issue81-e2e/).
+
 **Branch:** `feat/81-dicom-annotation-persistence`. **Code under test:** `d57ec4b`. **Date:** 2026-12-17.
 
 **Scope:** merge of `main`, the connection between the annotation queues and the session recovery of #114, tests and documents. No PR, merge into `main`, deployment, production configuration or work on #116 and #117. The owner's manual acceptance has not started.
@@ -10,17 +12,17 @@ An unsaved annotation now survives the end of a session. Its owner signs in agai
 
 | Check | Result | Evidence |
 |---|---|---|
-| Recovery end to end, R1–R9 (new) | **64 of 64 PASS** | [recovery.json](results/81.4b/recovery.json) |
-| The same script on the 81.4a build, R1–R3 | 8 of 12, **4 FAIL as expected** | [recovery-before-81.4b.json](results/81.4b/recovery-before-81.4b.json) |
-| End-to-end matrix of 81.4a, E1–E17 | **77 of 77 PASS** (81.4a: 73 of 76) | [e2e.json](results/81.4b/e2e.json) |
-| Persistence off, #83 and #100 loading | 29 of 29 PASS on the repeat; first run 28 of 29 (§5) | [disabled.json](results/81.4b/disabled.json) |
-| #114 matrix with the real Keycloak | 56 of 56 PASS | [issue-114.json](results/81.4b/issue-114.json) |
-| #82, headed, DPR 1 and 2 | 104 of 104 PASS | [issue-82-headed.json](results/81.4b/issue-82-headed.json) |
-| #80, headed, every scenario at DPR 1 and 2 | 8192 of 8192 PASS (106 runs), no fullscreen refusal | [issue-80-headed.json](results/81.4b/issue-80-headed.json) |
+| Recovery end to end, R1–R9 (new) | **64 of 64 PASS** | [recovery.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4b/recovery.json) |
+| The same script on the 81.4a build, R1–R3 | 8 of 12, **4 FAIL as expected** | [recovery-before-81.4b.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4b/recovery-before-81.4b.json) |
+| End-to-end matrix of 81.4a, E1–E17 | **77 of 77 PASS** (81.4a: 73 of 76) | [e2e.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4b/e2e.json) |
+| Persistence off, #83 and #100 loading | 29 of 29 PASS on the repeat; first run 28 of 29 (§5) | [disabled.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4b/disabled.json) |
+| #114 matrix with the real Keycloak | 56 of 56 PASS | [issue-114.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4b/issue-114.json) |
+| #82, headed, DPR 1 and 2 | 104 of 104 PASS | [issue-82-headed.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4b/issue-82-headed.json) |
+| #80, headed, every scenario at DPR 1 and 2 | 8192 of 8192 PASS (106 runs), no fullscreen refusal | [issue-80-headed.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4b/issue-80-headed.json) |
 | Full GUI suite, 3 workers | 1755 of 1755 PASS, 83 suites | run on the content of `d57ec4b` |
-| Annotation suites on PostgreSQL | 57 of 57 PASS | [postgres-annotation.json](results/81.4b/postgres-annotation.json) |
+| Annotation suites on PostgreSQL | 57 of 57 PASS | [postgres-annotation.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4b/postgres-annotation.json) |
 | Dataset snapshot suite on PostgreSQL | 26 of 26 PASS | console only |
-| Full backend suite on PostgreSQL | 805 PASS, **4 FAIL**; none from this phase (§5) | [postgres-full.json](results/81.4b/postgres-full.json) |
+| Full backend suite on PostgreSQL | 805 PASS, **4 FAIL**; none from this phase (§5) | [postgres-full.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4b/postgres-full.json) |
 | Typecheck (GUI, backend), ESLint on the changed files, production builds | PASS | |
 
 ## 2. Merge
@@ -42,9 +44,9 @@ Drafts stay in memory only. The recovery screen never names the work, the projec
 
 ### The old failure first
 
-The new tests ran on the merge commit before the connection was made: **20 of 22 failed** ([list](results/81.4b/unit-before-integration.txt)). The two that passed are controls. With the change, all 22 pass.
+The new tests ran on the merge commit before the connection was made: **20 of 22 failed** ([list](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4b/unit-before-integration.txt)). The two that passed are controls. With the change, all 22 pass.
 
-In the browser, the 81.4a build shows "Redirecting to login…" with a question to leave the page. In R1 the drawing was gone after signing in again ([before](results/81.4b/R1-before-81.4b.png), [ended](results/81.4b/R1-ended.png), [recovered](results/81.4b/R1-recovered.png)). In R2 and R3 it came back only because the server had already stored it.
+In the browser, the 81.4a build shows "Redirecting to login…" with a question to leave the page. In R1 the drawing was gone after signing in again ([before](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4b/R1-before-81.4b.png), [ended](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4b/R1-ended.png), [recovered](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4b/R1-recovered.png)). In R2 and R3 it came back only because the server had already stored it.
 
 ## 4. Recovery matrix
 
@@ -70,7 +72,7 @@ R1–R3 also check, against the database and the recorded requests: nothing is s
 | Assertion | Before | Now | Why |
 |---|---|---|---|
 | F20, "a later change waiting…" (`ProjectReviewViewer.corrections.spec.tsx`) | Retry leads to 2 requests in all | Exactly 3: the first, its identical repeat (answered as a replay), then the later change | A confirmation to an ended session is no longer trusted |
-| E14 (`verify-81.4a/run.mjs`) | The browser asks before leaving; after "stay" the drawing is on the page | The page stays and hides the content without a question; after signing in again the drawing is there, and Retry stores it | The page no longer leaves. This assertion failed in 81.4a |
+| E14 (`scripts/issue81-e2e/persistence.mjs`, formerly `verify-81.4a/run.mjs`) | The browser asks before leaving; after "stay" the drawing is on the page | The page stays and hides the content without a question; after signing in again the drawing is there, and Retry stores it | The page no longer leaves. This assertion failed in 81.4a |
 
 No timeout was raised. The evidence of 81.4a is unchanged.
 
@@ -117,9 +119,9 @@ Annotation purge stays disabled. Saving annotations stays off by default.
 Build as in [ACCEPTANCE-81.4](ACCEPTANCE-81.4.md) §1. The comparisons also need the 81.4a build in `dist/81.4b/gui-before-81.4b` and the #100 build in `dist/81.4b/gui-baseline100`. `gui-legacy` is a GUI build without the two `VITE_` variables.
 
 ```
-CHILDBEX_81_DISPOSABLE=1 node docs/issue-81/verify-81.4b/recovery.mjs <outDir> [enabled|before-81.4b] [R1,R2,...]
-CHILDBEX_81_DISPOSABLE=1 node docs/issue-81/verify-81.4a/run.mjs <outDir>
-CHILDBEX_81_DISPOSABLE=1 node docs/issue-81/verify-81.4a/disabled.mjs <outDir>
+CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-e2e/recovery.mjs <outDir> [enabled|before-81.4b] [R1,R2,...]
+CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-e2e/persistence.mjs <outDir>
+CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-e2e/disabled.mjs <outDir>
 node docs/issue-114/verify/run.mjs dist/81.4b/gui-legacy <outDir> all dist/114/harness
 HEADED=1 ALL_DPR=1,2 node docs/issue-80/verify/run.mjs <url> <outDir> 10100
 ALL_DPR=1,2 node docs/issue-80/verify/check.mjs <outDir>/results.json <outDir>/report.json

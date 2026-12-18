@@ -1,5 +1,7 @@
 # Issue #81: Phase 81.3b.1 report (integration safety corrections)
 
+> **Archive note (2026-12-18).** The generated evidence (`results/`), the Phase 81.1 spike (`spike/`) and the one-time `verify-81.3b/` smoke script are no longer in the working tree. They are preserved unchanged at the Git tag [`issue-81-evidence`](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81) (commit `d199ec6`); paths such as `results/…` and `spike/…` below refer to that tag. The index, with the SHA-256 of every archived file, is [EVIDENCE-81.md](EVIDENCE-81.md). The reusable end-to-end scripts formerly in `verify-81.3b.1/`, `verify-81.4a/` and `verify-81.4b/` are now in [`scripts/issue81-e2e/`](../../scripts/issue81-e2e/).
+
 **Branch:** `feat/81-dicom-annotation-persistence`. **Reviewed base:** `fd3b924` (81.3b, CONDITIONAL FAIL). **Commits:** §10.
 
 **Scope:** review findings F20–F25 only. No backend, database, sharing or #85 work. No PR, merge, deployment or Phase 81.4 work. REPORT-81.3b and its evidence are unchanged.
@@ -57,7 +59,7 @@
 - Not showable on these images: reported with a code, without a Show button, and the slice on screen stays.
 - Unsaved annotations of another Series are listed as a link to it, in the panel and the logout dialog.
 
-![Two drawings on one slice, the second one located](results/81.3b.1/smoke/located-drawn.png)
+![Two drawings on one slice, the second one located](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.3b.1/smoke/located-drawn.png?raw=true)
 
 ## 6. F24: rollback switch
 
@@ -77,7 +79,7 @@
 
 ### 7.1 Method
 
-`verify-81.3b.1/bench.mjs`: production builds, headless Chrome, a local HTTP/1.1 mock server with 15 ms per file, 361 synthetic slices of 512 × 512 × 16 bit (181 MB). The baseline is `e596e3b` (#100). Throttled means 50 Mbit/s and 20 ms latency, by Chrome. Times run from the first file request. Raw results: [results/81.3b.1/benchmark/](results/81.3b.1/benchmark/).
+`verify-81.3b.1/bench.mjs`: production builds, headless Chrome, a local HTTP/1.1 mock server with 15 ms per file, 361 synthetic slices of 512 × 512 × 16 bit (181 MB). The baseline is `e596e3b` (#100). Throttled means 50 Mbit/s and 20 ms latency, by Chrome. Times run from the first file request. Raw results: [results/81.3b.1/benchmark/](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81/results/81.3b.1/benchmark).
 
 ### 7.2 Measurements
 
@@ -146,17 +148,19 @@ With persistence on, no slice is shown before every file is downloaded. dwv's pu
 
 ### 8.3 Browser
 
+The one-time smoke script `verify-81.3b/run.mjs` is archived at the tag `issue-81-evidence`; run the first three lines from a checkout of that tag. `bench.mjs` is now in `scripts/issue81-e2e/`.
+
 ```
 VITE_CHILDBEX_ANNOTATION_PERSISTENCE=ENABLED VITE_CHILDBEX_API_MODE=PROJECT_SCOPED npx nx build gui --skip-nx-cache
 node docs/issue-81/verify-81.3b/run.mjs <outDir> [port]
 PERSISTENCE=DISABLED DIST=<build without the variable> node docs/issue-81/verify-81.3b/run.mjs <outDir> [port]
-node docs/issue-81/verify-81.3b.1/bench.mjs <build> <label> <outDir> [port]
+node scripts/issue81-e2e/bench.mjs <build> <label> <outDir> [port]
 ```
 
-- **Smoke:** [enabled.json](results/81.3b.1/smoke/enabled.json), [disabled.json](results/81.3b.1/smoke/disabled.json) and screenshots beside them. The first run with the new checks had 2 failures, both in the script: it expected a drawn frame for an annotation that was deleted, and it did not confirm leaving a page with unsaved work.
+- **Smoke:** [enabled.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.3b.1/smoke/enabled.json), [disabled.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.3b.1/smoke/disabled.json) and screenshots beside them. The first run with the new checks had 2 failures, both in the script: it expected a drawn frame for an annotation that was deleted, and it did not confirm leaving a page with unsaved work.
 - **#80 and #82:** on a build in the default API mode, because these scripts use the legacy Viewer.
-  - **#82** ([issue-82.json](results/81.3b.1/regression/issue-82.json)), headless at DPR 1 and 2: 102 PASS, 0 FAIL, 2 N/A (real fullscreen is not possible headless). The #100 build gives the same numbers.
-  - **#80** ([issue-80.json](results/81.3b.1/regression/issue-80.json)), headless: 55 of 55 runs, 4480 of 4480 checks PASS.
+  - **#82** ([issue-82.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.3b.1/regression/issue-82.json)), headless at DPR 1 and 2: 102 PASS, 0 FAIL, 2 N/A (real fullscreen is not possible headless). The #100 build gives the same numbers.
+  - **#80** ([issue-80.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.3b.1/regression/issue-80.json)), headless: 55 of 55 runs, 4480 of 4480 checks PASS.
   - Headed runs: **NOT RUN**.
 - **Two corrections of these scripts.** No check was changed.
   - `bbda9d5`: the synthetic token had no roles. Since #100 roles come from the token only, so the #82 script stopped at the missing comment field, also on the #100 build.

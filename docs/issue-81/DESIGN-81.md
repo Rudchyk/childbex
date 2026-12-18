@@ -1,5 +1,7 @@
 # Issue #81: persistence design for DICOM annotations (approved architecture)
 
+> **Archive note (2026-12-18).** The generated evidence (`results/`), the Phase 81.1 spike (`spike/`) and the one-time `verify-81.3b/` smoke script are no longer in the working tree. They are preserved unchanged at the Git tag [`issue-81-evidence`](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81) (commit `d199ec6`); paths such as `results/…` and `spike/…` below refer to that tag. The index, with the SHA-256 of every archived file, is [EVIDENCE-81.md](EVIDENCE-81.md). The reusable end-to-end scripts formerly in `verify-81.3b.1/`, `verify-81.4a/` and `verify-81.4b/` are now in [`scripts/issue81-e2e/`](../../scripts/issue81-e2e/).
+
 **Status:** architecture **approved** by the owner on 2026-12-11 (Phase 81.1.2),
 after the independent review of Phase 81.1.1 was accepted. Every decision
 OD-1 … OD-18 is approved as its recommended default (DECISIONS-81.md),
@@ -55,7 +57,7 @@ sections keep the 2026-12-11 design as the historical record, with inline notes.
 
 ## 2. DWV 0.35.1 facts the design depends on
 
-All are verified on the installed package. The browser checks cited are in [results/SUMMARY.md](results/SUMMARY.md).
+All are verified on the installed package. The browser checks cited are in [results/SUMMARY.md](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/SUMMARY.md).
 
 | # | Fact | Consequence |
 |---|---|---|

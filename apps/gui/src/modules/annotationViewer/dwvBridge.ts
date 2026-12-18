@@ -1,7 +1,8 @@
 /**
  * Issue #81 Phase 81.3b: the bridge between one dwv load and its save queue
  * (DESIGN-81.md §7.5, §8.1). The production port of the approved spike bridge
- * (`docs/issue-81/spike/lib/dwvBridge.mjs`), on public dwv 0.35.1 API only.
+ * (`docs/issue-81/spike/lib/dwvBridge.mjs`, archived at the Git tag
+ * `issue-81-evidence`), on public dwv 0.35.1 API only.
  *
  * - The persistence boundary is a completed dwv command: every completed
  *   change (create, delete, anchor edit, shape move, label move, note, undo,

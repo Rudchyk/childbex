@@ -1,5 +1,7 @@
 # Issue #81: Phase 81.2b report (backend hardening and PostgreSQL validation)
 
+> **Archive note (2026-12-18).** The generated evidence (`results/`), the Phase 81.1 spike (`spike/`) and the one-time `verify-81.3b/` smoke script are no longer in the working tree. They are preserved unchanged at the Git tag [`issue-81-evidence`](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81) (commit `d199ec6`); paths such as `results/…` and `spike/…` below refer to that tag. The index, with the SHA-256 of every archived file, is [EVIDENCE-81.md](EVIDENCE-81.md). The reusable end-to-end scripts formerly in `verify-81.3b.1/`, `verify-81.4a/` and `verify-81.4b/` are now in [`scripts/issue81-e2e/`](../../scripts/issue81-e2e/).
+
 **Branch:** `feat/81-dicom-annotation-persistence`
 **main base:** `345d101` (origin/main, #99), merged by merge commit `49737d9` on top of `47180de` (81.1.2)
 **HEAD:** see the commit list in §11. This phase adds commits on top of `49737d9`.
@@ -202,8 +204,8 @@ node scripts/issue81-postgres-runner.js --self-test
 CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-postgres-runner.js --create   # once; refuses if it exists
 CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-postgres-runner.js --check
 CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-postgres-runner.js --run \
-  --evidence docs/issue-81/results/81.2b/annotation-run -- --testPathPatterns=annotation.integration
-CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-postgres-runner.js --run --evidence docs/issue-81/results/81.2b/full-run
+  --evidence tmp/issue-81/81.2b/annotation-run -- --testPathPatterns=annotation.integration
+CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-postgres-runner.js --run --evidence tmp/issue-81/81.2b/full-run
 CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-postgres-runner.js --cleanup  # role NOLOGIN, drop leftovers
 ```
 

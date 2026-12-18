@@ -1,5 +1,7 @@
 # Issue #81: Phase 81.3b report (Viewer integration)
 
+> **Archive note (2026-12-18).** The generated evidence (`results/`), the Phase 81.1 spike (`spike/`) and the one-time `verify-81.3b/` smoke script are no longer in the working tree. They are preserved unchanged at the Git tag [`issue-81-evidence`](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81) (commit `d199ec6`); paths such as `results/…` and `spike/…` below refer to that tag. The index, with the SHA-256 of every archived file, is [EVIDENCE-81.md](EVIDENCE-81.md). The reusable end-to-end scripts formerly in `verify-81.3b.1/`, `verify-81.4a/` and `verify-81.4b/` are now in [`scripts/issue81-e2e/`](../../scripts/issue81-e2e/).
+
 **Branch:** `feat/81-dicom-annotation-persistence`. **Accepted base:** `3ec9fb2` (81.3a.1). **Merged in:** origin/main `e596e3b` (PR #113, #100). **Commits:** §9.
 
 **Scope:** the approved persistence core is connected to the project-aware private Viewer of #100. No backend, database, migration, sharing, multi-frame, retention purge or #85 work. No PR, merge into main, deployment or Phase 81.4 work.
@@ -82,12 +84,14 @@ Test names are in `ProjectReviewViewer.annotations.spec.tsx` unless another file
 
 ## 5. Browser smoke
 
+The one-time smoke script `verify-81.3b/run.mjs` is archived at the tag `issue-81-evidence`; run it from a checkout of that tag. The end-to-end scripts in `scripts/issue81-e2e/` replace it.
+
 ```
 VITE_CHILDBEX_API_MODE=PROJECT_SCOPED npx nx build gui --skip-nx-cache
 node docs/issue-81/verify-81.3b/run.mjs <outDir> [port]
 ```
 
-- **Evidence:** [results/81.3b/results.json](results/81.3b/results.json) and 9 screenshots beside it.
+- **Evidence:** [results/81.3b/results.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.3b/results.json) and 9 screenshots beside it.
 - **Covered:** draw, move, note, reload and restore, off-slice, Delete / Ctrl+Z / Ctrl+Y, maintenance pause and identical retry, reload / leave / logout guards, conflict and "Use saved version", another Series, browser storage, `/dwv`.
 - **Repeated:** 22/22 in three consecutive runs, and again on the build of the committed code.
 - **Earlier runs failed.** One failure was the defect in §4. The others were errors in the script:

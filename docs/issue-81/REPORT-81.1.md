@@ -1,9 +1,11 @@
 # Issue #81 Phase 81.1: architecture audit and DWV roundtrip spike (report)
 
+> **Archive note (2026-12-18).** The generated evidence (`results/`), the Phase 81.1 spike (`spike/`) and the one-time `verify-81.3b/` smoke script are no longer in the working tree. They are preserved unchanged at the Git tag [`issue-81-evidence`](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81) (commit `d199ec6`); paths such as `results/…` and `spike/…` below refer to that tag. The index, with the SHA-256 of every archived file, is [EVIDENCE-81.md](EVIDENCE-81.md). The reusable end-to-end scripts formerly in `verify-81.3b.1/`, `verify-81.4a/` and `verify-81.4b/` are now in [`scripts/issue81-e2e/`](../../scripts/issue81-e2e/).
+
 **For:** independent review, then owner architecture approval.
 **Branch:** `feat/81-dicom-annotation-persistence`. Base: `origin/main` `42804ce494c757fdc45f49e1599dc9002c6fd9f9`.
 **State:** Phase 81.1 committed as `ebb6c9d`; the Phase 81.1.1 hardening (§8) follows it on the same branch. Only files under `docs/issue-81/`. No production file is changed.
-**Companion documents:** [DESIGN-81.md](DESIGN-81.md) (the proposal), [DECISIONS-81.md](DECISIONS-81.md) (owner decisions OD-1 … OD-18, all PENDING at the time of §1–§7 and approved in Phase 81.1.2, §9; plus the architecture-review clarifications), [TEST-MATRIX-81.md](TEST-MATRIX-81.md) (outcomes), [spike/README.md](spike/README.md) (how to reproduce).
+**Companion documents:** [DESIGN-81.md](DESIGN-81.md) (the proposal), [DECISIONS-81.md](DECISIONS-81.md) (owner decisions OD-1 … OD-18, all PENDING at the time of §1–§7 and approved in Phase 81.1.2, §9; plus the architecture-review clarifications), [TEST-MATRIX-81.md](TEST-MATRIX-81.md) (outcomes), [spike/README.md](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/spike/README.md) (how to reproduce).
 
 ## 1. Outcome
 
@@ -45,7 +47,7 @@ These are NOT RUN, and assigned to later phases ([TEST-MATRIX-81.md](TEST-MATRIX
    - a dwv bridge (boundaries, hydration, stale guard);
    - a per-annotation save queue (OCC, idempotency, unknown commit, conflict, user switch);
    - an executable reference model of the proposed API rules.
-4. **Browser driver** (`spike/spike81.mjs`): real input, both DPRs, and 77 checks with raw evidence ([results/](results/)).
+4. **Browser driver** (`spike/spike81.mjs`): real input, both DPRs, and 77 checks with raw evidence ([results/](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81/results)).
 5. **Backend and GUI re-audit** (§5).
 6. **Design, decisions, test matrix:** the companion documents.
 
@@ -140,7 +142,7 @@ These are worth carrying into production review.
 
 ## 7. Reproduce
 
-Run these from the repository root; see [spike/README.md](spike/README.md).
+The spike is archived: run these from the root of a checkout of the tag `issue-81-evidence` (for example `git worktree add ../childbex-issue-81-evidence issue-81-evidence`); see [spike/README.md](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/spike/README.md).
 
 ```sh
 node --test "docs/issue-81/spike/test/*.test.mjs"
@@ -199,7 +201,7 @@ removed or weakened.
 
 - **Node:** 74/74 PASS (44 existing, 23 review regressions, 7 hardening tests): `results/node-tests.txt`.
 - **Regressions against the 81.1 baseline** (`spike/regress.mjs`, modules extracted read-only from `ebb6c9d`): every finding is demonstrated on the baseline (21 of 23 tests fail there, each for the reason the finding describes; the 2 "(guard)" tests pass on both) and all 23 pass on the corrected models: `results/regressions-*.txt`, `results/regressions.json`. Among them is the reviewer's ghost case (unknown create → account switch → local delete reported as saved).
-- **Browser:** 88/88 PASS at DPR 1 and at DPR 2 (77 earlier checks plus R1-keep, R1-refresh, R2–R10), each run twice: [results/SUMMARY.md](results/SUMMARY.md).
+- **Browser:** 88/88 PASS at DPR 1 and at DPR 2 (77 earlier checks plus R1-keep, R1-refresh, R2–R10), each run twice: [results/SUMMARY.md](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/SUMMARY.md).
 - Details: [TEST-MATRIX-81.md](TEST-MATRIX-81.md) §2a.
 
 ### 8.5 Remaining risks and limits

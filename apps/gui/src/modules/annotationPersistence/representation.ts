@@ -1,7 +1,8 @@
 /**
  * Issue #81: the stored annotation representation, schema v1 (DESIGN-81.md
  * §3). The production port of the approved spike codec
- * (`docs/issue-81/spike/lib/codec.mjs`), with the same rules as the server's
+ * (`docs/issue-81/spike/lib/codec.mjs`, archived at the Git tag
+ * `issue-81-evidence`), with the same rules as the server's
  * `annotation-representation.ts`.
  *
  * Stored: kind, image identity (SOP Instance/Class UID, frame null), two

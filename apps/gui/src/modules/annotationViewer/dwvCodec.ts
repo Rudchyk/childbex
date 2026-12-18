@@ -2,7 +2,8 @@
  * Issue #81 Phase 81.3b: stored representation → live dwv annotation.
  *
  * The production port of the approved spike decoder
- * (`docs/issue-81/spike/lib/codec.mjs`). dwv 0.35.1 does not export its line
+ * (`docs/issue-81/spike/lib/codec.mjs`, archived at the Git tag
+ * `issue-81-evidence`). dwv 0.35.1 does not export its line
  * shape, so a stored record is turned into a transient DICOM SR (TID 1500)
  * measurement group and read back through dwv's own public
  * `AnnotationGroupFactory`. The SR lives in memory only and carries no patient

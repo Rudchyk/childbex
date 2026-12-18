@@ -1,5 +1,7 @@
 # Issue #81 Phase 81.4a: automated end-to-end acceptance
 
+> **Archive note (2026-12-18).** The evidence of this phase (`results/81.4a/`), including the three failed assertions, is no longer in the working tree. It is preserved unchanged at the Git tag [`issue-81-evidence`](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81) (commit `d199ec6`); the links below point there. The index, with the SHA-256 of every archived file, is [EVIDENCE-81.md](EVIDENCE-81.md). The scripts of this phase moved from `docs/issue-81/verify-81.4a/` to [`scripts/issue81-e2e/`](../../scripts/issue81-e2e/): `run.mjs` is now `persistence.mjs`; `disabled.mjs` and `workstation.mjs` keep their names.
+
 **Branch:** `feat/81-dicom-annotation-persistence`. **Code under test:** `b9df08c` (no product code changed in this phase). **Date:** 2026-12-16.
 
 **Scope:** tests, scripts and documents only. No PR, merge, deployment or clinical enablement.
@@ -10,12 +12,12 @@ Saving annotations works end to end. Three faults around sign-in and logout were
 
 | Part | Result | Evidence |
 |---|---|---|
-| End-to-end matrix, persistence on | **73 of 76 PASS, 3 FAIL** (findings 1–3) | [e2e.json](results/81.4a/e2e.json) |
-| Persistence off, and #83/#100 loading | 29 of 29 PASS | [disabled.json](results/81.4a/disabled.json) |
-| #82 browser regression, headed, DPR 1 and 2 | 104 of 104 PASS | [issue-82-headed.json](results/81.4a/issue-82-headed.json) |
-| #80 browser regression, headed, every scenario at DPR 1 and 2 | 8188 of 8192 PASS, **4 FAIL** in the full run; the same checks pass when repeated alone (§5) | [issue-80-headed.json](results/81.4a/issue-80-headed.json), [fullscreen](results/81.4a/issue-80-headed-fullscreen.json) |
-| Annotation suites on PostgreSQL | 57 of 57 PASS | [postgres-annotation.json](results/81.4a/postgres-annotation.json) |
-| Dataset snapshot suite on PostgreSQL, with one new test | 26 of 26 PASS | [postgres-snapshot.json](results/81.4a/postgres-snapshot.json) |
+| End-to-end matrix, persistence on | **73 of 76 PASS, 3 FAIL** (findings 1–3) | [e2e.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4a/e2e.json) |
+| Persistence off, and #83/#100 loading | 29 of 29 PASS | [disabled.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4a/disabled.json) |
+| #82 browser regression, headed, DPR 1 and 2 | 104 of 104 PASS | [issue-82-headed.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4a/issue-82-headed.json) |
+| #80 browser regression, headed, every scenario at DPR 1 and 2 | 8188 of 8192 PASS, **4 FAIL** in the full run; the same checks pass when repeated alone (§5) | [issue-80-headed.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4a/issue-80-headed.json), [fullscreen](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4a/issue-80-headed-fullscreen.json) |
+| Annotation suites on PostgreSQL | 57 of 57 PASS | [postgres-annotation.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4a/postgres-annotation.json) |
+| Dataset snapshot suite on PostgreSQL, with one new test | 26 of 26 PASS | [postgres-snapshot.json](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4a/postgres-snapshot.json) |
 
 ## 2. Findings
 
@@ -31,7 +33,7 @@ Saving annotations works end to end. Three faults around sign-in and logout were
 
 - **What happens:** the session ends while a change is not saved yet (here: ended by an administrator, then the token expired). The Viewer is replaced by "Redirecting to login…" and the browser asks whether to leave.
   - **Leave:** the page is replaced by the sign-in, so drafts kept in memory are gone.
-  - **Stay:** the page keeps showing "Redirecting to login…". There is no drawing, no Retry and no way back ([screenshot](results/81.4a/E14-session-ended-unsaved.png)).
+  - **Stay:** the page keeps showing "Redirecting to login…". There is no drawing, no Retry and no way back ([screenshot](https://github.com/Rudchyk/childbex/blob/issue-81-evidence/docs/issue-81/results/81.4a/E14-session-ended-unsaved.png)).
 - **What holds:** nothing wrong is stored, nothing is called saved, and annotations saved before are shown after the next sign-in.
 - **Cause:** the same `ProtectedRoute`. The retry after a new sign-in, built in 81.3b.1 (F20), is therefore not reachable in this situation: the sign-in reloads the page.
 - **Origin:** the route behaviour is older than #81, but the effect on annotations belongs to #81.
@@ -147,8 +149,8 @@ No existing assertion was changed and no timeout was raised.
 Build as in [ACCEPTANCE-81.4.md](ACCEPTANCE-81.4.md) §1. `disabled.mjs` also needs the #100 build (`e596e3b`, `PROJECT_SCOPED`) in `dist/81.4a/gui-baseline100`.
 
 ```
-CHILDBEX_81_DISPOSABLE=1 node docs/issue-81/verify-81.4a/run.mjs <outDir>
-CHILDBEX_81_DISPOSABLE=1 node docs/issue-81/verify-81.4a/disabled.mjs <outDir>
+CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-e2e/persistence.mjs <outDir>
+CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-e2e/disabled.mjs <outDir>
 CHILDBEX_81_DISPOSABLE=1 node scripts/issue81-postgres-runner.js --run -- --testPathPatterns=dataset-snapshot.integration
 HEADED=1 ALL_DPR=1,2 node docs/issue-80/verify/run.mjs <url> <outDir> 10100
 ```
