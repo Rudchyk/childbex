@@ -178,6 +178,7 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
             },
             get: async (uploadId: string) =>
               importIntents.get(uploadId) ?? null,
+            listOpenBefore: async () => [],
             close: async (uploadId: string, state: 'CANCELLED' | 'EXPIRED') => {
               const intent = importIntents.get(uploadId);
               if (!intent || intent.state === 'COMMITTED') return false;

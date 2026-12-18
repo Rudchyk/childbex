@@ -24,6 +24,7 @@ jest.mock('../../../services/project-import-intent.service', () => ({
       mockIntents.set(input.uploadId, { ...input, archiveSha256: null });
     },
     get: async (uploadId: string) => mockIntents.get(uploadId) ?? null,
+    listOpenBefore: async () => [],
     close: async (uploadId: string, state: string) => {
       const current = mockIntents.get(uploadId);
       if (!current || current.state === 'COMMITTED') return false;
@@ -358,5 +359,38 @@ describe('project upload HTTP', () => {
     } finally {
       mockArchived = false;
     }
+  });
+
+  it('authorizes the actor before returning a committed receipt without session files', async () => {
+    const session = await create();
+    const id = session.uploadId as string;
+    const intent = mockIntents.get(id);
+    if (!intent) throw new Error('Missing synthetic intent');
+    mockIntents.set(id, {
+      ...intent,
+      state: 'COMMITTED',
+      committedAt: new Date(),
+      receiptImportedImages: 1,
+      receiptReusedImages: 0,
+      receiptSeriesCount: 1,
+      receiptBrokenImages: 0,
+      receiptSkippedFiles: 0,
+    });
+    await rm(path.join(root, 'project-v3', id), { recursive: true });
+    for (const suffix of ['', '/complete']) {
+      const method = suffix ? 'POST' : 'GET';
+      expect(
+        (await call(method, url() + '/' + id + suffix, { user: 'admin-b' }))
+          .status
+      ).toBe(404);
+      expect((await call(method, url(B) + '/' + id + suffix)).status).toBe(404);
+    }
+    const receipt = await call('POST', url() + '/' + id + '/complete');
+    expect(receipt.status).toBe(202);
+    expect(await receipt.json()).toMatchObject({
+      uploadId: id,
+      status: 'completed',
+      result: { importedImages: 1, series: 1 },
+    });
   });
 });

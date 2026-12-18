@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import {
   link,
+  lstat,
   mkdir,
   open,
   readdir,
@@ -26,7 +27,10 @@ import { requireAllowedExtension } from '../archive/archive.detect';
 import type { UploadSessionConfig } from './upload-session.config';
 import { UploadSessionError, sessionNotFound } from './upload-session.errors';
 import { assertPrivateUploadStorage } from './upload-storage-boundary';
-import type { ImportIntentStore } from '../project-import-intent.service';
+import type {
+  ImportIntentScanCursor,
+  ImportIntentStore,
+} from '../project-import-intent.service';
 import {
   KeyedMutex,
   SessionPaths,
@@ -136,6 +140,7 @@ export class UploadSessionService {
   private readonly mutex = new KeyedMutex();
   private readonly jobs = new Map<string, Promise<void>>();
   private readonly pendingCreates = new Map<string, 'inflight' | 'uncertain'>();
+  private orphanScanCursor?: ImportIntentScanCursor;
   private readonly chunkWrites = new Map<string, number>();
   private readonly incomingFiles = new Set<string>();
   private cleanupTimer?: NodeJS.Timeout;
@@ -1254,6 +1259,35 @@ export class UploadSessionService {
         }
       }
     }
+    if (this.deps.importIntents) await this.expireOrphanIntents();
+  }
+
+  /** A missing v3 directory cannot be reconstructed from its DB row. Close
+   * old open intents in bounded batches; retain every terminal receipt. */
+  private async expireOrphanIntents() {
+    const store = this.intentStore();
+    const cutoff = new Date(this.now() - this.config.sessionTtlMs);
+    const candidates = await store.listOpenBefore(
+      cutoff,
+      this.orphanScanCursor,
+      100
+    );
+    for (const candidate of candidates) {
+      if (this.pendingCreates.has(candidate.uploadId)) {
+        this.orphanScanCursor = candidate;
+        continue;
+      }
+      try {
+        const entry = await lstat(this.projectV3Paths.dir(candidate.uploadId));
+        if (!entry.isDirectory() || entry.isSymbolicLink())
+          throw new Error('Unsafe project upload session path');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        await store.close(candidate.uploadId, 'EXPIRED');
+      }
+      this.orphanScanCursor = candidate;
+    }
+    if (candidates.length < 100) this.orphanScanCursor = undefined;
   }
 
   private async expireImportIfOpen(uploadId: string) {

@@ -130,10 +130,30 @@ export interface ProjectImportSeriesAttributes {
   createdAt: Date;
 }
 
+export type ProjectImportSeriesCreationAttributes =
+  | {
+      uploadId: string;
+      seriesId: string;
+      disposition: 'CREATED';
+      provenance: 'initial';
+    }
+  | {
+      uploadId: string;
+      seriesId: string;
+      disposition: 'REUSED_MEMBERSHIP_ADDED';
+      provenance: 'archive_add';
+    }
+  | {
+      uploadId: string;
+      seriesId: string;
+      disposition: 'REUSED_ALREADY_MEMBER';
+      provenance: null;
+    };
+
 export class ProjectImportSeries
   extends Model<
     ProjectImportSeriesAttributes,
-    Omit<ProjectImportSeriesAttributes, 'createdAt'>
+    ProjectImportSeriesCreationAttributes
   >
   implements ProjectImportSeriesAttributes
 {

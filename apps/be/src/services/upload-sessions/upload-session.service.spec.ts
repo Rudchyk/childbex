@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   mkdir,
   mkdtemp,
   readdir,
   readFile,
+  rename,
   rm,
   stat,
   symlink,
@@ -48,6 +49,8 @@ let patientExists: boolean;
 let deletedPatients: Set<string>;
 let patientCheckError: Error | undefined;
 let intents: Map<string, ProjectImportAttributes>;
+let intentScanError: Error | undefined;
+let intentGetError: Error | undefined;
 
 const fakeIntents = {
   create: async (
@@ -68,11 +71,50 @@ const fakeIntents = {
       closedAt: null,
     });
   },
-  get: async (uploadId: string) => intents.get(uploadId) ?? null,
+  get: async (uploadId: string) => {
+    if (intentGetError) throw intentGetError;
+    return intents.get(uploadId) ?? null;
+  },
+  listOpenBefore: async (
+    cutoff: Date,
+    after:
+      | import('../project-import-intent.service').ImportIntentScanCursor
+      | undefined,
+    limit: number
+  ) => {
+    if (intentScanError) throw intentScanError;
+    return [...intents.values()]
+      .filter(
+        (intent) =>
+          ['PENDING', 'HASH_BOUND'].includes(intent.state) &&
+          intent.createdAt.getTime() <= cutoff.getTime() &&
+          (!after ||
+            intent.createdAt.getTime() > Date.parse(after.createdAt) ||
+            (intent.createdAt.getTime() === Date.parse(after.createdAt) &&
+              intent.uploadId > after.uploadId))
+      )
+      .sort(
+        (a, b) =>
+          a.createdAt.getTime() - b.createdAt.getTime() ||
+          a.uploadId.localeCompare(b.uploadId)
+      )
+      .slice(0, limit)
+      .map(({ uploadId, createdAt }) => ({
+        uploadId,
+        createdAt: createdAt.toISOString(),
+      }));
+  },
   close: async (uploadId: string, state: 'CANCELLED' | 'EXPIRED') => {
     const intent = intents.get(uploadId);
     if (!intent || intent.state === 'COMMITTED') return false;
-    intents.set(uploadId, { ...intent, state, closedAt: new Date(now) });
+    intents.set(uploadId, {
+      ...intent,
+      state,
+      closedAt: new Date(now),
+      newPatientName: null,
+      newPatientSlug: null,
+      newPatientNotes: null,
+    });
     return true;
   },
 };
@@ -114,6 +156,8 @@ beforeEach(async () => {
   deletedPatients = new Set();
   patientCheckError = undefined;
   intents = new Map();
+  intentScanError = undefined;
+  intentGetError = undefined;
   importImpl = async (request) => {
     imported.push({ request, bytes: await readFile(request.archivePath) });
     return RESULT;
@@ -1130,6 +1174,211 @@ describe('project-scoped upload intent (#101.2)', () => {
         () => []
       )
     ).toEqual([]);
+  });
+
+  it('expires old database-only intents after restart and clears private input', async () => {
+    const pending = await createProject();
+    const bound = await createProject();
+    const recent = await createProject();
+    await rm(path.join(root, 'project-v3', pending.uploadId), {
+      recursive: true,
+    });
+    await rm(path.join(root, 'project-v3', bound.uploadId), {
+      recursive: true,
+    });
+    await rm(path.join(root, 'project-v3', recent.uploadId), {
+      recursive: true,
+    });
+    const boundIntent = intents.get(bound.uploadId);
+    if (!boundIntent) throw new Error('Missing synthetic intent');
+    intents.set(bound.uploadId, { ...boundIntent, state: 'HASH_BOUND' });
+    const recentIntent = intents.get(recent.uploadId);
+    if (!recentIntent) throw new Error('Missing synthetic intent');
+    intents.set(recent.uploadId, {
+      ...recentIntent,
+      createdAt: new Date(now + config().sessionTtlMs / 2),
+    });
+    now += config().sessionTtlMs + 1;
+    service = createService();
+    await service.init();
+    for (const id of [pending.uploadId, bound.uploadId]) {
+      expect(intents.get(id)).toMatchObject({
+        state: 'EXPIRED',
+        newPatientName: null,
+        newPatientSlug: null,
+        newPatientNotes: null,
+      });
+    }
+    expect(intents.get(recent.uploadId)?.state).toBe('PENDING');
+  });
+
+  it('retains old committed receipts and old intents with a live v3 directory', async () => {
+    const live = await createProject();
+    const committed = await createProject();
+    await rm(path.join(root, 'project-v3', committed.uploadId), {
+      recursive: true,
+    });
+    const committedIntent = intents.get(committed.uploadId);
+    if (!committedIntent) throw new Error('Missing synthetic intent');
+    intents.set(committed.uploadId, {
+      ...committedIntent,
+      state: 'COMMITTED',
+      createdAt: new Date(now - config().sessionTtlMs - 1),
+    });
+    const liveIntent = intents.get(live.uploadId);
+    if (!liveIntent) throw new Error('Missing synthetic intent');
+    intents.set(live.uploadId, {
+      ...liveIntent,
+      createdAt: new Date(now - config().sessionTtlMs - 1),
+    });
+    await service.cleanup();
+    expect(intents.get(committed.uploadId)?.state).toBe('COMMITTED');
+    expect(intents.get(live.uploadId)?.state).toBe('PENDING');
+  });
+
+  it('closes the durable intent before a v3 cancellation removes its files', async () => {
+    const session = await createProject();
+    await service.cancel(session.uploadId, OWNER, A);
+    expect(intents.get(session.uploadId)?.state).toBe('CANCELLED');
+    expect(
+      await readdir(path.join(root, 'project-v3', session.uploadId)).catch(
+        () => []
+      )
+    ).toEqual([]);
+  });
+
+  it('expires a v3 intent at its TTL and leaves a repeated cleanup unchanged', async () => {
+    const session = await createProject();
+    await rm(path.join(root, 'project-v3', session.uploadId), {
+      recursive: true,
+    });
+    now += config().sessionTtlMs - 1;
+    await service.cleanup();
+    expect(intents.get(session.uploadId)?.state).toBe('PENDING');
+    now += 1;
+    await service.cleanup();
+    const closedAt = intents.get(session.uploadId)?.closedAt;
+    expect(intents.get(session.uploadId)?.state).toBe('EXPIRED');
+    now += 1;
+    await service.cleanup();
+    expect(intents.get(session.uploadId)?.closedAt).toEqual(closedAt);
+  });
+
+  it('closes the durable intent before TTL cleanup removes a live v3 directory', async () => {
+    const session = await createProject();
+    now += config().sessionTtlMs + 1;
+    const scan = jest
+      .spyOn(fakeIntents, 'listOpenBefore')
+      .mockResolvedValue([]);
+    try {
+      await service.cleanup();
+    } finally {
+      scan.mockRestore();
+    }
+    expect(intents.get(session.uploadId)?.state).toBe('EXPIRED');
+    expect(
+      await readdir(path.join(root, 'project-v3', session.uploadId)).catch(
+        () => []
+      )
+    ).toEqual([]);
+  });
+
+  it('keeps concurrent orphan cleanup idempotent', async () => {
+    const session = await createProject();
+    await rm(path.join(root, 'project-v3', session.uploadId), {
+      recursive: true,
+    });
+    now += config().sessionTtlMs + 1;
+    await Promise.all([service.cleanup(), service.cleanup()]);
+    expect(intents.get(session.uploadId)).toMatchObject({
+      state: 'EXPIRED',
+      newPatientName: null,
+      newPatientNotes: null,
+    });
+  });
+
+  it('expires old intents whose v3 directory was renamed', async () => {
+    const session = await createProject();
+    const renamed = randomUUID();
+    await rename(
+      path.join(root, 'project-v3', session.uploadId),
+      path.join(root, 'project-v3', renamed)
+    );
+    now += config().sessionTtlMs + 1;
+    service = createService();
+    await service.init();
+    expect(intents.get(session.uploadId)?.state).toBe('EXPIRED');
+  });
+
+  it('closes an old v3 intent with missing session metadata before deleting its directory', async () => {
+    const session = await createProject();
+    const dir = path.join(root, 'project-v3', session.uploadId);
+    await rm(path.join(dir, 'session.json'));
+    await utimes(
+      dir,
+      new Date(now - config().sessionTtlMs - 1),
+      new Date(now - config().sessionTtlMs - 1)
+    );
+    await service.cleanup();
+    expect(intents.get(session.uploadId)?.state).toBe('EXPIRED');
+    expect(await readdir(dir).catch(() => [])).toEqual([]);
+  });
+
+  it('keeps uncertain creation files while the authoritative DB row exists or cannot be read', async () => {
+    const session = await service.createProject({
+      transaction: { afterCommit: jest.fn() } as unknown as Transaction,
+      ownerSub: OWNER,
+      fileName: 'synthetic.zip',
+      fileSize: FILE.length,
+      intent: {
+        projectId: A,
+        ownerName: 'Synthetic admin',
+        target: { kind: 'NEW', name: 'Synthetic draft' },
+      },
+    });
+    const dir = path.join(root, 'project-v3', session.uploadId);
+    intentGetError = new Error('Synthetic database outage');
+    await service.reconcileProjectCreate(session.uploadId);
+    expect(await readdir(dir)).toContain('session.json');
+    intentGetError = undefined;
+    await service.reconcileProjectCreate(session.uploadId);
+    expect(await readdir(dir)).toContain('session.json');
+    expect(intents.get(session.uploadId)?.state).toBe('PENDING');
+  });
+
+  it('expires database-only intents in bounded batches', async () => {
+    const session = await createProject();
+    const seed = intents.get(session.uploadId);
+    if (!seed) throw new Error('Missing synthetic intent');
+    await rm(path.join(root, 'project-v3', session.uploadId), {
+      recursive: true,
+    });
+    for (let index = 0; index < 100; index += 1) {
+      const uploadId = randomUUID();
+      intents.set(uploadId, { ...seed, uploadId });
+    }
+    now += config().sessionTtlMs + 1;
+    await service.cleanup();
+    expect(
+      [...intents.values()].filter((intent) => intent.state === 'EXPIRED')
+    ).toHaveLength(100);
+    await service.cleanup();
+    expect(
+      [...intents.values()].filter((intent) => intent.state === 'EXPIRED')
+    ).toHaveLength(101);
+  });
+
+  it('fails closed when the orphan-intent scan cannot read the database', async () => {
+    const session = await createProject();
+    await rm(path.join(root, 'project-v3', session.uploadId), {
+      recursive: true,
+    });
+    now += config().sessionTtlMs + 1;
+    intentScanError = new Error('Synthetic database outage');
+    await expect(service.cleanup()).rejects.toThrow(
+      'Synthetic database outage'
+    );
+    expect(intents.get(session.uploadId)?.state).toBe('PENDING');
   });
 
   it('reconciles a rolled-back create only after the transaction settles', async () => {

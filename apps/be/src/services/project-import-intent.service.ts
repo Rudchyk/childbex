@@ -1,25 +1,77 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import type { Transaction } from 'sequelize';
+import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
 import {
   ProjectImport,
   ProjectImportSeries,
   type ProjectImportAttributes,
   type ProjectImportCreationAttributes,
-  type ProjectImportDisposition,
+  type ProjectImportState,
 } from '../db/models/ProjectImport.model';
 import { sequelize } from '../db/sequelize';
 
 export type ImportIntentInput = ProjectImportCreationAttributes;
+export interface ImportIntentScanCursor {
+  uploadId: string;
+  /** PostgreSQL text preserves microseconds for stable keyset pagination. */
+  createdAt: string;
+}
 export interface ImportIntentStore {
   create(input: ImportIntentInput, transaction: Transaction): Promise<void>;
   get(uploadId: string): Promise<ProjectImportAttributes | null>;
   close(uploadId: string, state: 'CANCELLED' | 'EXPIRED'): Promise<boolean>;
+  listOpenBefore(
+    cutoff: Date,
+    after: ImportIntentScanCursor | undefined,
+    limit: number
+  ): Promise<ImportIntentScanCursor[]>;
 }
 
 const plain = (row: ProjectImport) =>
   row.get({ plain: true }) as ProjectImportAttributes;
+
+export const listOpenProjectImportsBefore = (
+  db: Sequelize,
+  cutoff: Date,
+  after: ImportIntentScanCursor | undefined,
+  limit: number
+) => {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+    throw new Error('Invalid project import scan limit');
+  return db.query<ImportIntentScanCursor>(
+    `SELECT "uploadId", "createdAt"::text AS "createdAt" FROM project_imports
+     WHERE state IN ('PENDING', 'HASH_BOUND') AND "createdAt" <= $1
+       AND ($2::timestamptz IS NULL OR
+            ("createdAt", "uploadId") > ($2::timestamptz, $3::uuid))
+     ORDER BY "createdAt", "uploadId" LIMIT $4`,
+    {
+      bind: [cutoff, after?.createdAt ?? null, after?.uploadId ?? null, limit],
+      type: QueryTypes.SELECT,
+    }
+  );
+};
+
+export const closeProjectImportIntent = (
+  db: Sequelize,
+  uploadId: string,
+  state: 'CANCELLED' | 'EXPIRED'
+) =>
+  db.transaction(async (transaction) => {
+    const [row] = await db.query<{ state: ProjectImportState }>(
+      `SELECT state FROM project_imports WHERE "uploadId" = $1 FOR UPDATE`,
+      { bind: [uploadId], type: QueryTypes.SELECT, transaction }
+    );
+    if (!row) return false;
+    if (row.state === state) return true;
+    if (['COMMITTED', 'CANCELLED', 'EXPIRED', 'REJECTED'].includes(row.state))
+      return false;
+    await db.query(
+      `UPDATE project_imports SET state = $2 WHERE "uploadId" = $1`,
+      { bind: [uploadId, state], transaction }
+    );
+    return true;
+  });
 
 export const projectImportIntentStore: ImportIntentStore = {
   async create(input, transaction) {
@@ -29,24 +81,11 @@ export const projectImportIntentStore: ImportIntentStore = {
     const row = await ProjectImport.findByPk(uploadId);
     return row ? plain(row) : null;
   },
+  async listOpenBefore(cutoff, after, limit) {
+    return listOpenProjectImportsBefore(sequelize, cutoff, after, limit);
+  },
   async close(uploadId, state) {
-    return sequelize.transaction(async (transaction) => {
-      const row = await ProjectImport.findByPk(uploadId, {
-        lock: transaction.LOCK.UPDATE,
-        transaction,
-      });
-      if (!row) return false;
-      if (row.state === state) return true;
-      if (
-        row.state === 'COMMITTED' ||
-        row.state === 'CANCELLED' ||
-        row.state === 'EXPIRED' ||
-        row.state === 'REJECTED'
-      )
-        return false;
-      await row.update({ state }, { transaction });
-      return true;
-    });
+    return closeProjectImportIntent(sequelize, uploadId, state);
   },
 };
 
@@ -91,11 +130,47 @@ export const rejectVerifiedArchive = (uploadId: string) =>
     await row.update({ state: 'REJECTED' }, { transaction });
   });
 
-export interface CommittedImportSeries {
-  seriesId: string;
-  disposition: ProjectImportDisposition;
-  provenance: 'initial' | 'archive_add' | null;
-}
+export type CommittedImportSeries =
+  | { seriesId: string; disposition: 'CREATED'; provenance: 'initial' }
+  | {
+      seriesId: string;
+      disposition: 'REUSED_MEMBERSHIP_ADDED';
+      provenance: 'archive_add';
+    }
+  | {
+      seriesId: string;
+      disposition: 'REUSED_ALREADY_MEMBER';
+      provenance: null;
+    };
+
+export const validImportSeriesReceipt = (
+  series: unknown
+): series is CommittedImportSeries[] => {
+  if (!Array.isArray(series) || series.length === 0) return false;
+  const ids = new Set<string>();
+  for (const item of series) {
+    if (!item || typeof item !== 'object') return false;
+    const entry = item as Record<string, unknown>;
+    if (
+      typeof entry.seriesId !== 'string' ||
+      !entry.seriesId ||
+      ids.has(entry.seriesId)
+    )
+      return false;
+    ids.add(entry.seriesId);
+    if (
+      !(
+        (entry.disposition === 'CREATED' && entry.provenance === 'initial') ||
+        (entry.disposition === 'REUSED_MEMBERSHIP_ADDED' &&
+          entry.provenance === 'archive_add') ||
+        (entry.disposition === 'REUSED_ALREADY_MEMBER' &&
+          entry.provenance === null)
+      )
+    )
+      return false;
+  }
+  return true;
+};
 
 /** Must be called inside the future hierarchy/membership transaction.
  * DB triggers recheck Series membership, patient ownership and receipt count. */
@@ -122,19 +197,10 @@ export const commitImportReceipt = async (
     row.archiveSha256 !== input.archiveSha256
   )
     throw new Error('Project import binding or state mismatch');
-  if (
-    !input.series.length ||
-    new Set(input.series.map((entry) => entry.seriesId)).size !==
-      input.series.length
-  )
+  if (!validImportSeriesReceipt(input.series))
     throw new Error('Invalid project import Series receipt');
   await ProjectImportSeries.bulkCreate(
-    input.series.map((entry) => ({
-      uploadId: input.uploadId,
-      seriesId: entry.seriesId,
-      disposition: entry.disposition,
-      provenance: entry.provenance,
-    })),
+    input.series.map((entry) => ({ ...entry, uploadId: input.uploadId })),
     { transaction }
   );
   await row.update(

@@ -8,6 +8,12 @@ import {
   ProjectImport,
   ProjectImportSeries,
 } from './models/ProjectImport.model';
+import { listOpenProjectImportsBefore } from '../services/project-import-intent.service';
+import {
+  closeProjectImportIntent,
+  validImportSeriesReceipt,
+  type CommittedImportSeries,
+} from '../services/project-import-intent.service';
 
 const url = process.env.TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
@@ -71,7 +77,8 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
     db.query(query, { bind });
   const insert = async (
     uploadId = randomUUID(),
-    target: 'NEW' | 'EXISTING' = 'NEW'
+    target: 'NEW' | 'EXISTING' = 'NEW',
+    targetProjectId = projectId
   ) => {
     await run(
       `INSERT INTO project_imports
@@ -80,7 +87,7 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
       VALUES ($1, $2, 'synthetic-actor', 'Synthetic Actor', $3, $4, $5, 17, '.zip', 'PENDING')`,
       [
         uploadId,
-        projectId,
+        targetProjectId,
         target,
         target === 'NEW' ? randomUUID() : patientId,
         target === 'NEW' ? 'Reserved synthetic' : null,
@@ -118,7 +125,9 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
     created = true;
     db = new Sequelize(url as string, {
       logging: false,
-      dialectOptions: { options: `-c search_path=${scratch}` },
+      dialectOptions: {
+        options: `-c search_path=${scratch} -c application_name=${scratch}`,
+      },
     });
     const [path] = await db.query<{ schema: string }>(
       'SELECT current_schema() AS schema',
@@ -201,6 +210,65 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
       { replacements: { id }, type: QueryTypes.SELECT }
     );
     expect(row.count).toBe(0);
+  });
+
+  it('requires a Project and restricts deletion while an intent exists', async () => {
+    const missingProject = randomUUID();
+    await expect(
+      insert(randomUUID(), 'NEW', missingProject)
+    ).rejects.toMatchObject({
+      parent: { code: '23503' },
+    });
+    const retainedProject = randomUUID();
+    const suffix = retainedProject.slice(0, 8);
+    await run(
+      `INSERT INTO research_projects (id, slug, name, "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, now(), now())`,
+      [retainedProject, `intent-${suffix}`, `Intent ${suffix}`]
+    );
+    await insert(randomUUID(), 'NEW', retainedProject);
+    await expect(
+      run('DELETE FROM research_projects WHERE id = $1', [retainedProject])
+    ).rejects.toBeDefined();
+    const [constraint] = await db.query<{ definition: string }>(
+      `SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+       WHERE conrelid = 'project_imports'::regclass AND contype = 'f'
+         AND confrelid = 'research_projects'::regclass`,
+      { type: QueryTypes.SELECT }
+    );
+    expect(constraint.definition).toContain('ON DELETE RESTRICT');
+  });
+
+  it('pages only old open intents with a stable database cursor', async () => {
+    const first = await insert();
+    const second = await insert();
+    const closed = await insert();
+    await run(
+      `UPDATE project_imports SET state = 'EXPIRED' WHERE "uploadId" = $1`,
+      [closed]
+    );
+    expect(
+      await listOpenProjectImportsBefore(
+        db,
+        new Date(Date.now() - 60_000),
+        undefined,
+        100
+      )
+    ).toEqual([]);
+    const cutoff = new Date(Date.now() + 60_000);
+    const found: string[] = [];
+    let cursor: { uploadId: string; createdAt: string } | undefined;
+    for (let pageNumber = 0; pageNumber < 100; pageNumber += 1) {
+      const page = await listOpenProjectImportsBefore(db, cutoff, cursor, 1);
+      if (page.length === 0) break;
+      expect(page[0]).not.toEqual(cursor);
+      found.push(page[0].uploadId);
+      cursor = page[0];
+    }
+    expect(found).toContain(first);
+    expect(found).toContain(second);
+    expect(found).not.toContain(closed);
+    expect(new Set(found).size).toBe(found.length);
   });
 
   it('blocks rebinding, invalid transitions and hash replacement', async () => {
@@ -314,6 +382,147 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
     ).rejects.toBeDefined();
   });
 
+  it('rejects TRUNCATE of immutable intents and receipt rows, including CASCADE', async () => {
+    const id = await insert(randomUUID(), 'EXISTING');
+    await bindHash(id);
+    await db.transaction(async (transaction) => {
+      await db.query(
+        `INSERT INTO project_import_series ("uploadId", "seriesId", disposition)
+         VALUES ($1, $2, 'REUSED_ALREADY_MEMBER')`,
+        { bind: [id, seriesId], transaction }
+      );
+      await db.query(
+        `UPDATE project_imports SET state = 'COMMITTED',
+         "receiptImportedImages" = 0, "receiptReusedImages" = 1,
+         "receiptSeriesCount" = 1, "receiptBrokenImages" = 0,
+         "receiptSkippedFiles" = 0, "archiveStorageKey" = 'private/synthetic.zip',
+         "committedAt" = now() WHERE "uploadId" = $1`,
+        { bind: [id], transaction }
+      );
+    });
+    for (const statement of [
+      'TRUNCATE project_import_series',
+      'TRUNCATE project_imports CASCADE',
+    ]) {
+      await expect(run(statement)).rejects.toBeDefined();
+    }
+    const [row] = await db.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM project_import_series WHERE "uploadId" = $1`,
+      { bind: [id], type: QueryTypes.SELECT }
+    );
+    expect(row.count).toBe(1);
+    const [parent] = await db.query<{ state: string }>(
+      `SELECT state FROM project_imports WHERE "uploadId" = $1`,
+      { bind: [id], type: QueryTypes.SELECT }
+    );
+    expect(parent.state).toBe('COMMITTED');
+  });
+
+  it('requires exact disposition/provenance pairs in SQL and at runtime', async () => {
+    const id = await insert();
+    expect(validImportSeriesReceipt(null)).toBe(false);
+    expect(validImportSeriesReceipt([])).toBe(false);
+    const cases = [
+      ['CREATED', 'initial', true],
+      ['CREATED', 'archive_add', false],
+      ['CREATED', null, false],
+      ['REUSED_MEMBERSHIP_ADDED', 'archive_add', true],
+      ['REUSED_MEMBERSHIP_ADDED', 'initial', false],
+      ['REUSED_MEMBERSHIP_ADDED', null, false],
+      ['REUSED_ALREADY_MEMBER', null, true],
+      ['REUSED_ALREADY_MEMBER', 'initial', false],
+      ['REUSED_ALREADY_MEMBER', 'archive_add', false],
+    ] as const;
+    for (const [disposition, provenance, valid] of cases) {
+      const series = { seriesId: randomUUID(), disposition, provenance };
+      expect(validImportSeriesReceipt([series as CommittedImportSeries])).toBe(
+        valid
+      );
+      if (valid) {
+        const transaction = await db.transaction();
+        try {
+          await db.query(
+            `INSERT INTO project_import_series ("uploadId", "seriesId", disposition, provenance)
+             VALUES ($1, $2, $3, $4)`,
+            {
+              bind: [id, series.seriesId, disposition, provenance],
+              transaction,
+            }
+          );
+        } finally {
+          await transaction.rollback();
+        }
+      } else {
+        await expect(
+          run(
+            `INSERT INTO project_import_series ("uploadId", "seriesId", disposition, provenance)
+             VALUES ($1, $2, $3, $4)`,
+            [id, series.seriesId, disposition, provenance]
+          )
+        ).rejects.toMatchObject({ parent: { code: '23514' } });
+      }
+    }
+  });
+
+  it('resolves receipt tables from its own schema despite a forged TEMP membership', async () => {
+    const unlinkedSeries = randomUUID();
+    await run(
+      `INSERT INTO series (id, "studyId", "seriesInstanceUid", "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, now(), now())`,
+      [
+        unlinkedSeries,
+        studyId,
+        `2.25.${BigInt('0x' + randomBytes(8).toString('hex'))}`,
+      ]
+    );
+    const id = await insert(randomUUID(), 'EXISTING');
+    await bindHash(id);
+    const configs = await db.query<{ proname: string; proconfig: string[] }>(
+      `SELECT proname, proconfig FROM pg_proc
+       WHERE proname IN ('project_import_protect', 'project_import_series_immutable', 'project_import_receipt_integrity')
+         AND pronamespace = (SELECT oid FROM pg_namespace WHERE nspname = $1)`,
+      { bind: [scratch], type: QueryTypes.SELECT }
+    );
+    expect(configs).toHaveLength(3);
+    for (const config of configs)
+      expect(config.proconfig?.join(',')).toContain(
+        `search_path=pg_catalog, ${scratch}, pg_temp`
+      );
+    await expect(
+      db.transaction(async (transaction) => {
+        await db.query(
+          `CREATE TEMP TABLE project_series ("projectId" uuid, "seriesId" uuid) ON COMMIT DROP`,
+          { transaction }
+        );
+        await db.query(
+          `INSERT INTO pg_temp.project_series ("projectId", "seriesId") VALUES ($1, $2)`,
+          { bind: [projectId, unlinkedSeries], transaction }
+        );
+        await db.query(
+          `INSERT INTO project_import_series ("uploadId", "seriesId", disposition)
+           VALUES ($1, $2, 'REUSED_ALREADY_MEMBER')`,
+          { bind: [id, unlinkedSeries], transaction }
+        );
+        await db.query(
+          `UPDATE project_imports SET state = 'COMMITTED',
+           "receiptImportedImages" = 0, "receiptReusedImages" = 1,
+           "receiptSeriesCount" = 1, "receiptBrokenImages" = 0,
+           "receiptSkippedFiles" = 0, "archiveStorageKey" = 'private/synthetic.zip',
+           "committedAt" = now() WHERE "uploadId" = $1`,
+          { bind: [id], transaction }
+        );
+      })
+    ).rejects.toThrow(
+      /Project import receipt has unlinked or wrong-patient Series/
+    );
+    const [actual] = await db.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM ${sqlName(scratch)}.project_series
+       WHERE "projectId" = $1 AND "seriesId" = $2`,
+      { bind: [projectId, unlinkedSeries], type: QueryTypes.SELECT }
+    );
+    expect(actual.count).toBe(0);
+  });
+
   it('rejects a receipt for a Series without project membership', async () => {
     const id = await insert(randomUUID(), 'EXISTING');
     await bindHash(id);
@@ -369,6 +578,50 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
           [id]
         )
       ).rejects.toBeDefined();
+    } finally {
+      if (!committed) await first.rollback();
+    }
+  });
+
+  it('re-reads terminal state under the close row lock after a concurrent transition', async () => {
+    const id = await insert();
+    const first = await db.transaction();
+    let committed = false;
+    try {
+      await db.query(
+        `UPDATE project_imports SET state = 'CANCELLED' WHERE "uploadId" = $1`,
+        { bind: [id], transaction: first }
+      );
+      const pending = closeProjectImportIntent(db, id, 'EXPIRED');
+      let waitingQuery = '';
+      for (let attempt = 0; attempt < 50 && !waitingQuery; attempt += 1) {
+        const waiting = await db.query<{ query: string }>(
+          `SELECT query FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock'
+             AND application_name = $1
+             AND query LIKE '%project_imports%'
+           ORDER BY query LIMIT 1`,
+          { bind: [scratch], type: QueryTypes.SELECT }
+        );
+        waitingQuery = waiting[0]?.query ?? '';
+        if (!waitingQuery)
+          await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await first.commit();
+      committed = true;
+      const outcome = await pending.then(
+        (value) => ({ value }),
+        (error: Error) => ({ error: error.message })
+      );
+      expect(waitingQuery).toMatch(
+        /SELECT state FROM project_imports.*FOR UPDATE/i
+      );
+      expect(outcome).toEqual({ value: false });
+      const [row] = await db.query<{ state: string }>(
+        `SELECT state FROM project_imports WHERE "uploadId" = $1`,
+        { bind: [id], type: QueryTypes.SELECT }
+      );
+      expect(row.state).toBe('CANCELLED');
     } finally {
       if (!committed) await first.rollback();
     }
