@@ -1,6 +1,6 @@
 # Issue #81: manual acceptance of saved annotations (Phase 81.4)
 
-**Status: not started.** It starts only after the independent review of Phase 81.4b and a separate decision.
+**Status: PASS (owner, Phase 81.4c).** All 26 steps passed. Result in §6 and [REPORT-81.4c](REPORT-81.4c.md).
 
 For the owner, guided by ChatGPT. Everything runs on this computer with synthetic images and accounts. Do not use real patient data.
 
@@ -122,3 +122,9 @@ Passing this checklist does not enable clinical use. These stay open:
 - **F25:** progressive loading with exact-byte SHA-256 verification.
 
 Deleting annotations permanently (purge) stays disabled.
+
+## 6. Result (Phase 81.4c)
+
+- **Verdict: PASS**, by the owner. 26 of 26 steps passed on 2026-12-18, with the §1 builds in `dist/81.4b`; branch HEAD `49d9573`.
+- **Scope:** functional acceptance of #81 for controlled use, not clinical approval. Every gate in §5 stays open.
+- **Follow-up, not blocking:** some saving and recovery messages are hard to notice and do not always say what to do next. This is a UX improvement, not a defect of #81. It moved to #119 and is not part of this branch.

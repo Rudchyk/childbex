@@ -20,7 +20,7 @@
 | # | #81 criterion (abridged) | 81.1 evidence | Result | Remaining for later phases |
 |---|---|---|---|---|
 | AC1 | Create Ruler/Rectangle on different images; edit labels and anchors; delete; undo/redo; completed changes saved automatically | A1–A4, F1–F10, B2; `syncQueue.test` | PASS (spike) | Production GUI (81.3), real API (81.2) |
-| AC2 | Restored after full reload, Series reopen, re-login, another device | A6–A12 (new page, new dwv App, state via JSON); E4 (another user gets nothing) | PASS (simulated) | Real re-login, another workstation, Keycloak: owner manual acceptance (81.4), **NOT RUN** |
+| AC2 | Restored after full reload, Series reopen, re-login, another device | A6–A12 (new page, new dwv App, state via JSON); E4 (another user gets nothing) | PASS (simulated) | Real re-login, another workstation, Keycloak: owner manual acceptance (81.4), **NOT RUN** → **PASS in 81.4c** with the local Keycloak (re-login, second window, second account; §2k). Another physical device and the production Keycloak: **NOT RUN** (#116) |
 | AC3 | Exact geometry and image binding regardless of DPR, zoom, load order or partial load; no duplicates, no undo entries, no autosave echo | A7, A8, A11, A12, B1–B3, C0–C4, E1–E3, H1–H4 at DPR 1 and 2 | PASS | — |
 | AC4 | Restored values follow #80; ambiguous cases show no unverified values | A9, A10 (production `readMeasurement` and `canvasLabelText`), C4, D12 | PASS | #80 physician wording: **clinical gate, open** |
 | AC5 | Loading, saving, saved, error and conflict are distinguishable; unsaved is never shown as saved | Q1–Q4; `syncQueue.test` (states, `hasUnsaved`) | PASS (state model); **PASS in 81.3b** (§2g) | Full browser acceptance (81.4) |
@@ -31,7 +31,7 @@
 | AC10 | Real isolated PostgreSQL: migration, constraints, authorization, concurrency, history; backup and rollback documented | Schema proposal (DESIGN §5); semantics in `serverModel.test` | **NOT RUN** (no DB in 81.1, by scope) | 81.2, with owner authorization |
 | AC11 | GUI unit/integration and real DWV browser regressions, including #82 keys | G1, G2 (spike) | PASS (spike); GUI integration and browser smoke **PASS in 81.3b** (§2g) | #80/#82 browser scripts and full acceptance (81.4) |
 | AC12 | Source DICOM unchanged; no regressions in votes, completion, snapshots or labels | Design §12; no production code changed (`git status`: only `docs/issue-81/`) | N/A in 81.1 | Regression check (81.2/81.3) |
-| AC13 | Independent audit; access, deletion, retention and freeze decided; owner manual acceptance | Independent reviews of 81.1 and 81.1.1 accepted; [DECISIONS-81.md](DECISIONS-81.md) OD-1 … OD-18 **approved by the owner** (2026-12-11, N = 90 days) | Decisions: **APPROVED**. Manual acceptance: **NOT RUN** | Owner manual acceptance (81.4); acceptance gates F7–F10 and PG (§2b) |
+| AC13 | Independent audit; access, deletion, retention and freeze decided; owner manual acceptance | Independent reviews of 81.1 and 81.1.1 accepted; [DECISIONS-81.md](DECISIONS-81.md) OD-1 … OD-18 **approved by the owner** (2026-12-11, N = 90 days) | Decisions: **APPROVED**. Manual acceptance: **NOT RUN** → **PASS in 81.4c** (owner, 26/26; §2k) | Owner manual acceptance (81.4); acceptance gates F7–F10 and PG (§2b) |
 
 ## 2. Phase 81.1 requirements → evidence
 
@@ -323,9 +323,20 @@ Evidence: [results/81.4b/](results/81.4b/), details in [REPORT-81.4b](REPORT-81.
 | Full GUI suite, 3 workers | 83 suites | | PASS (1755/1755) |
 | Annotation suites on PostgreSQL | `postgres-annotation.json` | 57/57 | PASS (57/57) |
 | Full backend suite on PostgreSQL | `postgres-full.json` | | 805 PASS, 4 **FAIL**, none from this phase (REPORT-81.4b §5) |
-| Owner's manual acceptance | [ACCEPTANCE-81.4](ACCEPTANCE-81.4.md) | | **NOT RUN** |
+| Owner's manual acceptance | [ACCEPTANCE-81.4](ACCEPTANCE-81.4.md) | | **NOT RUN** → **PASS in 81.4c** (§2k) |
 
 Gates before clinical enablement, all open: #116, #117, the #80 physician wording acceptance, and F25 progressive loading. Purge stays disabled.
+
+## 2k. Phase 81.4c: owner's manual acceptance
+
+Details in [REPORT-81.4c](REPORT-81.4c.md). No code, test or script changed. The owner ran it on 2026-12-18 with the Phase 81.4b builds `dist/81.4b/gui-enabled`, `gui-disabled` and `be`; branch HEAD was `49d9573` (application code as in `d57ec4b`).
+
+| Requirement | Evidence | Result |
+|---|---|---|
+| Owner's manual acceptance, steps 1–24 with saving on, 25–26 with saving off | [ACCEPTANCE-81.4](ACCEPTANCE-81.4.md) §3; the owner's verdict | **PASS** (26/26) |
+| Messages for saving and recovery are hard to notice | Owner's observation | Not a defect of #81 and not blocking; moved to [#119](https://github.com/Rudchyk/childbex/issues/119), not implemented here |
+
+Gates before clinical enablement, all still open: #116, #117, the #80 physician wording acceptance, and F25 progressive loading. Purge stays disabled. Saving stays off by default.
 
 ## 3. Node tests (`node --test "docs/issue-81/spike/test/*.test.mjs"`)
 
