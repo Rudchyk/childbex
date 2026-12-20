@@ -147,7 +147,9 @@ export class ExtractionSink {
   constructor(
     private readonly destDir: string,
     private readonly limits: ArchiveLimits,
-    private readonly signal?: AbortSignal
+    private readonly signal?: AbortSignal,
+    /** Strict project planning must inspect content even under junk filenames. */
+    private readonly inspectAllFiles = false
   ) {}
 
   private countEntry(rawName: string): string[] {
@@ -204,7 +206,7 @@ export class ExtractionSink {
     openData: () => Promise<AsyncIterable<Buffer | Uint8Array>>
   ): Promise<string | null> {
     const segments = this.countEntry(rawName);
-    if (isJunkPath(segments)) {
+    if (!this.inspectAllFiles && isJunkPath(segments)) {
       this.stats.skippedJunk += 1;
       return null;
     }

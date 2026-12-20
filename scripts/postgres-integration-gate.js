@@ -50,6 +50,7 @@ const REQUIRED_SUITES = [
   'apps/be/src/services/hierarchy.integration.spec.ts',
   'apps/be/src/services/instance-dedup.integration.spec.ts',
   'apps/be/src/services/review.integration.spec.ts',
+  'apps/be/src/services/strict-import/identity-plan.integration.spec.ts',
   'apps/be/src/services/upload-sessions/project-upload-archive.integration.spec.ts',
 ];
 

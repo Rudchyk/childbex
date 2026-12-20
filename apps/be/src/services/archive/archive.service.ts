@@ -98,13 +98,14 @@ export const extractArchive = async (
   archivePath: string,
   clientFileName: string,
   destDir: string,
-  limits: ArchiveLimits = archiveLimits
+  limits: ArchiveLimits = archiveLimits,
+  inspectAllFiles = false
 ): Promise<ExtractedArchive> => {
   const detected = await detectArchiveFormat(archivePath, clientFileName);
   await mkdir(destDir, { recursive: true, mode: 0o700 });
 
   const signal = AbortSignal.timeout(limits.timeoutMs);
-  const sink = new ExtractionSink(destDir, limits, signal);
+  const sink = new ExtractionSink(destDir, limits, signal, inspectAllFiles);
   try {
     if (detected.format === 'zip') {
       await extractZip(archivePath, sink, signal);
@@ -124,7 +125,8 @@ export const extractArchive = async (
  */
 export const listCandidateFiles = async (
   dir: string,
-  maxDepth: number = archiveLimits.maxPathDepth
+  maxDepth: number = archiveLimits.maxPathDepth,
+  inspectAllFiles = false
 ): Promise<string[]> => {
   const result: string[] = [];
   const walk = async (current: string, segments: string[]) => {
@@ -134,8 +136,12 @@ export const listCandidateFiles = async (
       const entrySegments = [...segments, entry.name];
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) {
-        if (!isJunkDirectoryName(entry.name)) await walk(full, entrySegments);
-      } else if (entry.isFile() && !isJunkPath(entrySegments)) {
+        if (inspectAllFiles || !isJunkDirectoryName(entry.name))
+          await walk(full, entrySegments);
+      } else if (
+        entry.isFile() &&
+        (inspectAllFiles || !isJunkPath(entrySegments))
+      ) {
         result.push(full);
       }
     }

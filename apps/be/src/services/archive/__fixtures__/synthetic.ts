@@ -67,6 +67,9 @@ export interface SyntheticDicomOptions {
   ushorts?: Partial<Record<SyntheticUShortAttribute, number | null>>;
   /** File meta Transfer Syntax UID (default explicit VR LE); null omits it. */
   transferSyntaxUid?: string | null;
+  /** Override file-meta identities without changing Dataset identity. */
+  mediaStorageSopInstanceUid?: string;
+  mediaStorageSopClassUid?: string;
   /**
    * Pixel data as encapsulated fragments (undefined length, empty basic
    * offset table), as written for compressed transfer syntaxes. A single
@@ -82,6 +85,7 @@ type TagDef = [group: number, element: number, vr: string];
 
 const textAttributes = {
   ImageType: [0x0008, 0x0008, 'CS'],
+  SpecificCharacterSet: [0x0008, 0x0005, 'CS'],
   SOPClassUID: [0x0008, 0x0016, 'UI'],
   SOPInstanceUID: [0x0008, 0x0018, 'UI'],
   StudyDate: [0x0008, 0x0020, 'DA'],
@@ -91,6 +95,10 @@ const textAttributes = {
   ContrastBolusAgent: [0x0018, 0x0010, 'LO'],
   SliceThickness: [0x0018, 0x0050, 'DS'],
   ConvolutionKernel: [0x0018, 0x1210, 'SH'],
+  PatientName: [0x0010, 0x0010, 'PN'],
+  PatientID: [0x0010, 0x0020, 'LO'],
+  IssuerOfPatientID: [0x0010, 0x0021, 'LO'],
+  PatientBirthDate: [0x0010, 0x0030, 'DA'],
   StudyInstanceUID: [0x0020, 0x000d, 'UI'],
   SeriesInstanceUID: [0x0020, 0x000e, 'UI'],
   SeriesNumber: [0x0020, 0x0011, 'IS'],
@@ -160,6 +168,8 @@ export const makeSyntheticDicom = ({
   attributes = {},
   ushorts = {},
   transferSyntaxUid = EXPLICIT_VR_LE,
+  mediaStorageSopInstanceUid,
+  mediaStorageSopClassUid,
   encapsulatedPixelData,
 }: SyntheticDicomOptions = {}): Buffer => {
   const explicit = part10;
@@ -167,6 +177,7 @@ export const makeSyntheticDicom = ({
 
   const texts: Record<SyntheticTextAttribute, string | null> = {
     ImageType: 'ORIGINAL\\PRIMARY\\AXIAL',
+    SpecificCharacterSet: null,
     SOPClassUID: CT_IMAGE_STORAGE,
     SOPInstanceUID: sopInstanceUid,
     StudyDate: '20200101',
@@ -176,6 +187,10 @@ export const makeSyntheticDicom = ({
     ContrastBolusAgent: null,
     SliceThickness: '1.25',
     ConvolutionKernel: 'STANDARD',
+    PatientName: null,
+    PatientID: null,
+    IssuerOfPatientID: null,
+    PatientBirthDate: null,
     StudyInstanceUID: SYNTHETIC_STUDY_UID,
     SeriesInstanceUID: SYNTHETIC_SERIES_UID,
     SeriesNumber: '2',
@@ -237,8 +252,20 @@ export const makeSyntheticDicom = ({
   const sopClassUid = texts.SOPClassUID ?? CT_IMAGE_STORAGE;
   const metaElements = Buffer.concat([
     element(0x0002, 0x0001, 'OB', Buffer.from([0x00, 0x01]), true),
-    element(0x0002, 0x0002, 'UI', str(sopClassUid), true),
-    element(0x0002, 0x0003, 'UI', str(texts.SOPInstanceUID ?? sopInstanceUid), true),
+    element(
+      0x0002,
+      0x0002,
+      'UI',
+      str(mediaStorageSopClassUid ?? sopClassUid),
+      true
+    ),
+    element(
+      0x0002,
+      0x0003,
+      'UI',
+      str(mediaStorageSopInstanceUid ?? texts.SOPInstanceUID ?? sopInstanceUid),
+      true
+    ),
     ...(transferSyntaxUid === null
       ? []
       : [element(0x0002, 0x0010, 'UI', str(transferSyntaxUid), true)]),
@@ -249,6 +276,26 @@ export const makeSyntheticDicom = ({
     element(0x0002, 0x0000, 'UL', ul(metaElements.length), true),
     metaElements,
     dataset,
+  ]);
+};
+
+/** Minimal synthetic media-directory object for strict exclusion tests. */
+export const makeSyntheticDicomDir = (): Buffer => {
+  const directoryClass = '1.2.840.10008.1.3.10';
+  const directoryInstance = '2.25.900000000000000000000000001';
+  const metaElements = Buffer.concat([
+    element(0x0002, 0x0001, 'OB', Buffer.from([0, 1]), true),
+    element(0x0002, 0x0002, 'UI', str(directoryClass), true),
+    element(0x0002, 0x0003, 'UI', str(directoryInstance), true),
+    element(0x0002, 0x0010, 'UI', str(EXPLICIT_VR_LE), true),
+  ]);
+  return Buffer.concat([
+    Buffer.alloc(128),
+    str('DICM'),
+    element(0x0002, 0x0000, 'UL', ul(metaElements.length), true),
+    metaElements,
+    element(0x0004, 0x1130, 'CS', str('SYNTHETIC'), true),
+    element(0x0004, 0x1220, 'SQ', Buffer.alloc(0), true),
   ]);
 };
 

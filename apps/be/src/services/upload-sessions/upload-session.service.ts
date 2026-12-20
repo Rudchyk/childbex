@@ -822,6 +822,26 @@ export class UploadSessionService {
     return this.toView(record);
   }
 
+  /** Internal D-phase handoff. Reads the authoritative v3 binding and private
+   * assembled path without changing intent state or transport lifetime. */
+  async projectPlanningArchive(
+    uploadId: string,
+    ownerSub: string,
+    projectId: string
+  ) {
+    const record = await this.loadOwned(uploadId, ownerSub, projectId);
+    if (record.version !== 3) throw sessionNotFound();
+    const binding = await this.assertImportBinding(record);
+    if (
+      !binding ||
+      binding.state !== 'HASH_BOUND' ||
+      !binding.archiveSha256 ||
+      record.sha256 !== binding.archiveSha256
+    )
+      throw sessionNotFound();
+    return { binding, assembledPath: this.projectV3Paths.assembled(uploadId) };
+  }
+
   private committedView(
     binding: import('../../db/models/ProjectImport.model').ProjectImportAttributes
   ): ProjectUploadSession {
