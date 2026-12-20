@@ -34,6 +34,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
+import * as schemaLibrary from '@libs/schemas';
 import { QueryTypes, Sequelize } from 'sequelize';
 import type * as MigratorModule from '../db/migrator';
 // Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
@@ -914,28 +915,155 @@ describeWithDatabase(
       }
     );
 
-    describe('authorization boundary of clinical writes', () => {
-      /** A fingerprint of all clinical evidence and the internal projection. */
-      const evidence = async () => {
-        const tables = [
-          'project_image_review_votes',
-          'project_image_review_vote_events',
-          'project_series_review_completions',
-          'project_series_completion_images',
-          'project_image_review_states',
-          'project_image_review_resolutions',
-          'patient_image_review_votes',
-          'patient_image_review_resolutions',
-        ];
-        const result: Record<string, unknown> = {};
-        for (const table of tables) {
-          const [row] = await rows<{ count: number; digest: string | null }>(
-            `SELECT count(*)::int AS count, md5(string_agg(t::text, '|' ORDER BY t::text)) AS digest FROM ${table} t`
-          );
-          result[table] = row;
+    /** A fingerprint of all clinical evidence and the internal projections. */
+    const evidence = async () => {
+      const tables = [
+        'project_image_review_votes',
+        'project_image_review_vote_events',
+        'project_series_review_completions',
+        'project_series_completion_images',
+        'project_image_review_completions',
+        'project_image_review_states',
+        'project_image_review_resolutions',
+        'patient_image_review_votes',
+        'patient_image_review_resolutions',
+        'patients_images',
+      ];
+      const result: Record<string, unknown> = {};
+      for (const table of tables) {
+        const [row] = await rows<{ count: number; digest: string | null }>(
+          `SELECT count(*)::int AS count, md5(string_agg(t::text, '|' ORDER BY t::text)) AS digest FROM ${table} t`
+        );
+        result[table] = row;
+      }
+      return result;
+    };
+
+    /**
+     * QA-85.2-04: a mutation whose response fails its closed contract must
+     * commit nothing. The contract check runs inside the clinical transaction,
+     * so the refusal rolls back the vote, its event, the completion and every
+     * internal projection; the reviewer's OCC base stays valid and the same
+     * request succeeds once the fault is gone.
+     *
+     * Controlled fault: the response schema shared with the service
+     * temporarily requires a property no body has, so every response of that
+     * mutation fails the check after all of its writes have been made.
+     */
+    describe('a refused mutation response commits nothing', () => {
+      const FAULT = 'syntheticContractFault85';
+      const schemas = () =>
+        schemaLibrary as unknown as Record<
+          string,
+          { properties: Record<string, unknown>; required?: string[] }
+        >;
+      const cases: [
+        string,
+        string,
+        string,
+        () => string,
+        unknown,
+        number,
+        boolean
+      ][] = [
+        [
+          'create vote',
+          'ProjectVoteResponseSchema',
+          'POST',
+          () => route.vote(PA, I2),
+          { vote: 'abnormal', comment: 'own retry', expected: NONE },
+          201,
+          true,
+        ],
+        [
+          'patch vote',
+          'ProjectVoteResponseSchema',
+          'PATCH',
+          () => route.patch(PA, I1, A_VOTE),
+          { vote: 'normal', expected: { voteId: A_VOTE, revision: 1 } },
+          200,
+          true,
+        ],
+        [
+          'bulk votes',
+          'ProjectBulkVoteResponseSchema',
+          'POST',
+          () => route.bulk(PA),
+          {
+            imageIds: [I2, I3],
+            vote: 'uncertain',
+            expected: [I2, I3].map((imageId) => ({ imageId, ...NONE })),
+          },
+          200,
+          true,
+        ],
+        [
+          'Complete Review',
+          'ProjectCompleteResponseSchema',
+          'POST',
+          () => route.complete(PA),
+          {
+            presentedImageIds: REVIEWABLE,
+            expectedImageSetRevision: revision(REVIEWABLE),
+          },
+          200,
+          false,
+        ],
+      ];
+
+      it.each(cases)(
+        '%s: rolled back, OCC base intact, the same request succeeds afterwards',
+        async (_name, schemaName, method, url, body, status, occGuarded) => {
+          await seedBase();
+          await peer.normal();
+          const before = await evidence();
+          const ownBefore = await ok(A, 'GET', route.detail(PA));
+
+          // New objects, never in-place edits: the bulk and completion
+          // schemas share their `properties` object with the legacy ones.
+          const schema = schemas()[schemaName];
+          const { properties, required } = schema;
+          schema.properties = {
+            ...properties,
+            [FAULT]: schemaLibrary.Type.String(),
+          };
+          schema.required = [...(required ?? []), FAULT];
+          let refused: Awaited<ReturnType<typeof call>>;
+          try {
+            refused = await call(A, method, url(), body);
+          } finally {
+            schema.properties = properties;
+            schema.required = required;
+          }
+          expect(refused.status).toBe(500);
+          expect(refused.body).toEqual({
+            message: 'Internal Server Error',
+            code: 'RESPONSE_CONTRACT_VIOLATION',
+          });
+          expect([refused.cacheControl, refused.vary]).toEqual([
+            'private, no-store',
+            'Authorization',
+          ]);
+          // Nothing committed: no vote, event, completion or projection change.
+          expect(await evidence()).toEqual(before);
+          // The authoritative state the client reads is the unchanged one.
+          expect(await ok(A, 'GET', route.detail(PA))).toEqual(ownBefore);
+
+          // No automatic retry happened; a deliberate one with the same OCC
+          // base is accepted exactly once.
+          const retried = await call(A, method, url(), body);
+          expect(retried.status).toBe(status);
+          expect(await evidence()).not.toEqual(before);
+          if (occGuarded) {
+            const replay = await call(A, method, url(), body);
+            expect(replay.status).toBe(409);
+            expect(replay.body.code).toBe('VOTE_CONFLICT');
+          }
         }
-        return result;
-      };
+      );
+    });
+
+    describe('authorization boundary of clinical writes', () => {
       const refused: [string, Actor, number][] = [
         ['unauthenticated', { user: null }, 401],
         ['ordinary user', { user: 'u', roles: 'user' }, 403],

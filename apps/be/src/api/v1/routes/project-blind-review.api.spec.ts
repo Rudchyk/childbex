@@ -522,11 +522,65 @@ describe('Issue #85 Ordinary Review disclosure boundary (HTTP, no database)', ()
         message: 'Internal Server Error',
         code: 'RESPONSE_CONTRACT_VIOLATION',
       });
-      // The log names the offending path, never a value.
+      // The log carries static diagnostics only, never a value or a path.
       expect(logger.error).toHaveBeenCalledTimes(1);
       expect(
         JSON.stringify((logger.error as jest.Mock).mock.calls)
       ).not.toContain(PEER);
+    }
+  );
+
+  /**
+   * QA-85.2-03: sensitive synthetic markers both as property names and as
+   * values, planted in every object of every body. Neither the response nor
+   * the log may carry them: the log holds only the code, the fixed TypeBox
+   * error kinds and a bounded count.
+   */
+  const SENSITIVE_KEY = 'Synthetic-Patient-MRN-85-sub-peer-85';
+  const SENSITIVE_VALUE = 'PEER-COMMENT-85 Synthetic-Patient-Name-85';
+  const SENSITIVE = /MRN-85|sub-peer-85|PEER-COMMENT-85|Patient-Name-85/;
+  const plant = (value: unknown): void => {
+    if (Array.isArray(value)) value.forEach(plant);
+    else if (value && typeof value === 'object') {
+      Object.values(value).forEach(plant);
+      (value as Record<string, unknown>)[SENSITIVE_KEY] = SENSITIVE_VALUE;
+    }
+  };
+
+  it.each(routes)(
+    '%s: neither the response nor the log discloses sensitive property names or values',
+    async (route) => {
+      services[route].mockImplementation(async () => {
+        const body = clean[route]();
+        plant(body);
+        return body;
+      });
+      const response = await send(route);
+      expect(response.status).toBe(500);
+      expectPrivate(response);
+      const text = await response.text();
+      expect(text).not.toMatch(SENSITIVE);
+      expect(JSON.parse(text)).toEqual({
+        message: 'Internal Server Error',
+        code: 'RESPONSE_CONTRACT_VIOLATION',
+      });
+      const calls = (logger.error as jest.Mock).mock.calls;
+      expect(calls).toHaveLength(1);
+      expect(JSON.stringify(calls)).not.toMatch(SENSITIVE);
+      const [[fields, message]] = calls;
+      expect(message).toBe(
+        'Project clinical response refused: contract violation'
+      );
+      expect(Object.keys(fields).sort()).toEqual([
+        'code',
+        'errorCount',
+        'errorCountCapped',
+        'errorTypes',
+      ]);
+      expect(fields.code).toBe('RESPONSE_CONTRACT_VIOLATION');
+      expect(fields.errorTypes).toContain('ObjectAdditionalProperties');
+      expect(fields.errorCount).toBeGreaterThan(0);
+      expect(fields.errorCount).toBeLessThanOrEqual(100);
     }
   );
 

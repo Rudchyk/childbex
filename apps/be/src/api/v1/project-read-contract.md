@@ -238,11 +238,20 @@ detail, vote create/patch, bulk and Complete Review responses are built by
 explicit allow-list projections and checked at runtime against closed schemas
 (`additionalProperties: false` on every nested object;
 `ProjectRead.schema.ts`, `ProjectWrite.schema.ts`). fets does not validate
-responses, so `apps/be/src/api/v1/lib/own-response.ts` performs the check
-before sending. A body that does not match is never sent: the request fails
-with 500 `{message:"Internal Server Error",code:"RESPONSE_CONTRACT_VIOLATION"}`,
-`Cache-Control: private, no-store`, and the log names only the offending
-paths. Responses never contain other reviewers' votes, identities, comments,
+responses, so `apps/be/src/services/response-contract.ts` performs the check
+(through `apps/be/src/api/v1/lib/own-response.ts` for reads). A body that does
+not match is never sent: the request fails with 500
+`{message:"Internal Server Error",code:"RESPONSE_CONTRACT_VIOLATION"}` and
+`Cache-Control: private, no-store`. The log carries static diagnostics only:
+the code, the TypeBox error kinds and a count bounded at 100; never values,
+paths, property names or validator messages.
+
+For vote create/patch, bulk and Complete Review the check runs inside the
+clinical transaction, before commit: a refused mutation response rolls back
+the vote, its event, the completion and every internal projection, so a 500
+`RESPONSE_CONTRACT_VIOLATION` always means "nothing was written". The
+reviewer's OCC base stays valid; nothing retries automatically, and the client
+reads the current review before another write. Responses never contain other reviewers' votes, identities, comments,
 implicit Normals, completion or progress, peer-derived aggregates or counters,
 conflict indicators or resolution evidence, also after the caller's own
 Complete Review. Readers without a clinical capability (`user`, technical

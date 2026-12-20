@@ -4,6 +4,9 @@
 import { QueryTypes, type Transaction } from 'sequelize';
 import {
   PatientImageReviewVoteTypes,
+  ProjectBulkVoteResponseSchema,
+  ProjectCompleteResponseSchema,
+  ProjectVoteResponseSchema,
   ResearchProjectStatus,
   type ProjectBulkVoteBody,
   type ProjectCompleteBody,
@@ -35,6 +38,7 @@ import {
   type VotePrecondition,
 } from './review.service';
 import { deriveReviewCaches } from './review-state';
+import { assertResponseContract } from './response-contract';
 import {
   stackImageColumns,
   toStackImage,
@@ -339,7 +343,7 @@ export const createProjectVote = (
       { transaction }
     );
     await recomputeProjectStates(context, [imageId], transaction);
-    return ownVote(row);
+    return assertResponseContract(ProjectVoteResponseSchema, ownVote(row));
   });
 
 export const patchProjectVote = (
@@ -376,7 +380,7 @@ export const patchProjectVote = (
     const comment = body.comment === undefined ? row.comment : body.comment;
     if (await change(row, reviewer, vote, comment, transaction))
       await recomputeProjectStates(context, [imageId], transaction);
-    return ownVote(row);
+    return assertResponseContract(ProjectVoteResponseSchema, ownVote(row));
   });
 
 export const bulkProjectVotes = (
@@ -491,12 +495,12 @@ export const bulkProjectVotes = (
     for (const batch of batches(events))
       await ProjectImageReviewVoteEvent.bulkCreate(batch, { transaction });
     await recomputeProjectStates(context, changedIds, transaction);
-    return {
+    return assertResponseContract(ProjectBulkVoteResponseSchema, {
       requested: ids.length,
       created: toCreate.length,
       changed: toChange.length,
       unchanged: ids.length - toCreate.length - toChange.length,
-    };
+    });
   });
 
 export const completeProjectSeries = (
@@ -572,7 +576,7 @@ export const completeProjectSeries = (
     );
     const count = (vote: PatientImageReviewVoteTypes) =>
       ownVotes.filter((row) => row.vote === vote).length;
-    return {
+    return assertResponseContract(ProjectCompleteResponseSchema, {
       completionId: completion.id,
       completedAt: completion.completedAt.toISOString(),
       imageSetRevision: completion.imageSetHash,
@@ -582,5 +586,5 @@ export const completeProjectSeries = (
       explicitNormal: count(PatientImageReviewVoteTypes.NORMAL),
       implicitNormal: ids.length - ownVotes.length,
       skippedBroken: rows.length - ids.length,
-    };
+    });
   });
