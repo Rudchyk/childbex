@@ -9,6 +9,7 @@ import LocalHospitalIcon from '@mui/icons-material/LocalHospital';
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
 import PsychologyAltIcon from '@mui/icons-material/PsychologyAlt';
 import { useAuth } from '../../../auth/useAuth';
+import { useGuardedLogout } from '../../../modules/annotationViewer/useGuardedLogout';
 
 export const HeaderAuth = () => {
   const {
@@ -21,7 +22,13 @@ export const HeaderAuth = () => {
     isAdmin,
     isDoctor,
     isUser,
+    sessionKey,
   } = useAuth();
+  // Unsaved annotations are finished or explicitly discarded first (#81).
+  const { requestLogout, dialog } = useGuardedLogout(
+    () => logout(),
+    sessionKey
+  );
   const getIcon = () => {
     if (isAdmin) {
       return <AdminPanelSettingsIcon />;
@@ -62,10 +69,11 @@ export const HeaderAuth = () => {
         </Tooltip>
       )}
       <Tooltip title="logout">
-        <IconButton onClick={() => logout()} color="inherit">
+        <IconButton onClick={requestLogout} color="inherit">
           <Logout />
         </IconButton>
       </Tooltip>
+      {dialog}
     </>
   );
 };

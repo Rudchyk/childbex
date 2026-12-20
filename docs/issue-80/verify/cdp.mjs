@@ -11,7 +11,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** A fake signed-in doctor (keycloak.ts reuses window.keycloak). */
 export const FAKE_KEYCLOAK = `window.keycloak = {
   // A JWT like Keycloak's ({"sub":"synthetic-doctor"}; only the payload is read).
-  authenticated: true, token: 'h.eyJzdWIiOiJzeW50aGV0aWMtZG9jdG9yIn0.s',
+  authenticated: true, clientId: 'dashboard', token: 'h.eyJzdWIiOiJzeW50aGV0aWMtZG9jdG9yIiwibmFtZSI6IlN5bnRoZXRpYyBEb2N0b3IiLCJyZWFsbV9hY2Nlc3MiOnsicm9sZXMiOlsiZG9jdG9yIl19fQ.s',
   tokenParsed: { sub: 'synthetic-doctor', name: 'Synthetic Doctor', realm_access: { roles: ['doctor'] } },
   updateToken: async () => false, login() {}, logout() {}, isTokenExpired: () => false,
 };`;

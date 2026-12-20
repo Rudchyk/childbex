@@ -3,8 +3,17 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { QueryTypes, Sequelize, Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
+// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+const scratchTarget: typeof import('../../../../scripts/issue81-scratch-target') = require('../../../../scripts/issue81-scratch-target');
+type ScratchTarget = import('../../../../scripts/issue81-scratch-target').ScratchTarget;
 
-const enabled = process.env.CHILDBEX_99_DISPOSABLE === '1';
+/**
+ * Issue #81 Phase 81.2d: under scripts/issue81-postgres-runner.js this suite
+ * runs in scratch schemas of the authorized #81 disposable database
+ * (scripts/issue81-scratch-target.js); otherwise it is unchanged.
+ */
+const scratchMode = scratchTarget.enabled();
+const enabled = process.env.CHILDBEX_99_DISPOSABLE === '1' || scratchMode;
 const suite = enabled ? describe : describe.skip;
 jest.setTimeout(180_000);
 
@@ -27,8 +36,14 @@ suite('Issue #99 archive protection under PostgreSQL isolation', () => {
   const ownedSchemas = new Set<string>();
   let admin: Sequelize;
   let gateway: string;
+  let target: ScratchTarget | undefined;
 
   beforeAll(async () => {
+    if (scratchMode) {
+      target = await scratchTarget.createTarget();
+      admin = target.admin;
+      return;
+    }
     require('dotenv').config({ path: 'apps/be/.env.local', quiet: true });
     gateway =
       execFileSync('ip', ['route', 'show', 'default'], {
@@ -70,20 +85,28 @@ suite('Issue #99 archive protection under PostgreSQL isolation', () => {
   });
 
   const scratch = async (to?: string) => {
-    const schema = `issue99_race_${randomBytes(8).toString('hex')}`;
-    await admin.query(`CREATE SCHEMA "${schema}"`);
-    ownedSchemas.add(schema);
-    const db = new Sequelize(
-      database,
-      process.env.DB_USER as string,
-      process.env.DB_PASS as string,
-      {
-        host: gateway,
-        dialect: 'postgres',
-        logging: false,
-        dialectOptions: { options: `-c search_path=${schema}` },
-      }
-    );
+    let schema: string;
+    let db: Sequelize;
+    if (target) {
+      schema = await target.createSchema();
+      ownedSchemas.add(schema);
+      db = target.connect(schema);
+    } else {
+      schema = `issue99_race_${randomBytes(8).toString('hex')}`;
+      await admin.query(`CREATE SCHEMA "${schema}"`);
+      ownedSchemas.add(schema);
+      db = new Sequelize(
+        database,
+        process.env.DB_USER as string,
+        process.env.DB_PASS as string,
+        {
+          host: gateway,
+          dialect: 'postgres',
+          logging: false,
+          dialectOptions: { options: `-c search_path=${schema}` },
+        }
+      );
+    }
     const [identity] = await db.query<{ name: string }>(
       'SELECT current_schema() AS name',
       { type: QueryTypes.SELECT }
@@ -99,7 +122,7 @@ suite('Issue #99 archive protection under PostgreSQL isolation', () => {
 
   afterAll(async () => {
     for (const schema of ownedSchemas) {
-      if (!/^issue99_race_[0-9a-f]{16}$/.test(schema))
+      if (!/^issue99_race_[0-9a-f]{16}$/.test(schema) && !(target && scratchTarget.SCRATCH.test(schema)))
         throw new Error('Refusing to drop an unowned scratch schema.');
       await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
       const [row] = await admin.query<{ exists: boolean }>(
@@ -108,7 +131,8 @@ suite('Issue #99 archive protection under PostgreSQL isolation', () => {
       );
       expect(row.exists).toBe(false);
     }
-    if (admin) await admin.close();
+    if (target) await target.close();
+    else if (admin) await admin.close();
   });
 
   const fixture = async (db: Sequelize, withAlternate = false) => {

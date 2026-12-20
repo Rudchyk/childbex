@@ -26,14 +26,28 @@ import type * as MigratorModule from '../../db/migrator';
 import type * as ReviewModule from '../review.service';
 import type * as SnapshotModule from './snapshot.service';
 import type * as ApiModule from '../../api/v1/api';
+// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+const scratchTarget: typeof import('../../../../../scripts/issue81-scratch-target') = require('../../../../../scripts/issue81-scratch-target');
+type ScratchTarget = import('../../../../../scripts/issue81-scratch-target').ScratchTarget;
 
 jest.mock('../logger.service', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), fatal: jest.fn() },
 }));
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
-const describeWithDatabase = databaseUrl ? describe : describe.skip;
-if (!databaseUrl) {
+/**
+ * Issue #81 Phase 81.2d: under scripts/issue81-postgres-runner.js this suite
+ * runs in a scratch schema of the authorized disposable database instead
+ * (scripts/issue81-scratch-target.js); otherwise it is unchanged.
+ */
+const scratchMode = scratchTarget.enabled();
+let target: ScratchTarget | undefined;
+let schema = '';
+/** Empties the suite's schema: `public` of its own database, or its scratch schema. */
+const resetSchemaSql = () =>
+  target ? target.resetSql(schema) : 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;';
+const describeWithDatabase = databaseUrl || scratchMode ? describe : describe.skip;
+if (!databaseUrl && !scratchMode) {
   console.info('Skipping PostgreSQL dataset snapshot tests: TEST_DATABASE_URL is not set.');
 }
 
@@ -107,33 +121,39 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
   let uploadRoot: string;
 
   beforeAll(async () => {
-    const url = new URL(databaseUrl as string);
-    const database = `${url.pathname.slice(1)}_datasets`;
-    if (!/test/i.test(database)) {
-      throw new Error(`TEST_DATABASE_URL must name a test database (got "${database}").`);
+    if (scratchMode) {
+      target = await scratchTarget.createTarget();
+      schema = await target.createSchema();
+    } else {
+      const url = new URL(databaseUrl as string);
+      const database = `${url.pathname.slice(1)}_datasets`;
+      if (!/test/i.test(database)) {
+        throw new Error(`TEST_DATABASE_URL must name a test database (got "${database}").`);
+      }
+      if (url.port && url.port !== '5432') {
+        throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
+      }
+      const admin = new Sequelize(databaseUrl as string, { logging: false });
+      const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', {
+        bind: [database],
+        type: QueryTypes.SELECT,
+      });
+      if (!exists.length) await admin.query(`CREATE DATABASE "${database}"`);
+      await admin.close();
+      process.env.DB_USER = decodeURIComponent(url.username);
+      process.env.DB_PASS = decodeURIComponent(url.password);
+      process.env.DB_HOST = url.hostname;
+      process.env.DB_NAME = database;
     }
-    if (url.port && url.port !== '5432') {
-      throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
-    }
-    const admin = new Sequelize(databaseUrl as string, { logging: false });
-    const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', {
-      bind: [database],
-      type: QueryTypes.SELECT,
-    });
-    if (!exists.length) await admin.query(`CREATE DATABASE "${database}"`);
-    await admin.close();
 
     tmp = await mkdtemp(path.join(os.tmpdir(), 'childbex-datasets-'));
     uploadRoot = path.join(tmp, 'uploads');
     process.env.UPLOAD_ROOT = uploadRoot;
     process.env.UPLOAD_SESSIONS_DIR = path.join(tmp, 'sessions');
-    process.env.DB_USER = decodeURIComponent(url.username);
-    process.env.DB_PASS = decodeURIComponent(url.password);
-    process.env.DB_HOST = url.hostname;
-    process.env.DB_NAME = database;
 
     require('../patients.service');
     ({ sequelize } = require('../../db/sequelize'));
+    if (target) target.pin(sequelize, schema);
     migrator = require('../../db/migrator');
     review = require('../review.service');
     snapshots = require('./snapshot.service');
@@ -246,7 +266,7 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
   };
 
   beforeEach(async () => {
-    await sequelize.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await sequelize.query(resetSchemaSql());
     await rm(uploadRoot, { recursive: true, force: true });
     await mkdir(uploadRoot, { recursive: true });
     await migrator.migrateUp(sequelize);
@@ -272,8 +292,9 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
   });
 
   afterAll(async () => {
-    await sequelize?.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await sequelize?.query(resetSchemaSql());
     await sequelize?.close();
+    await target?.close();
     await rm(tmp, { recursive: true, force: true });
   });
 
@@ -463,6 +484,71 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
     const splits = async (id: string) =>
       rows(`SELECT "patientGroupKey", split, "splitRank" FROM dataset_snapshot_patients WHERE "snapshotId" = $1 ORDER BY "patientGroupKey"`, [id]);
     expect(await splits(b.id)).toEqual(await splits(a.id));
+  });
+
+  it('project annotations are no snapshot input: preview, labels, split and manifest are identical with them (issue #81)', async () => {
+    const output = async (id: string) => {
+      const { patients, items, exclusions } = await membership(id);
+      const own = ['id', 'snapshotId', 'createdAt'];
+      const same = (list: Record<string, unknown>[]) =>
+        list.map((row) => Object.fromEntries(Object.entries(row).filter(([column]) => !own.includes(column))));
+      return { patients: same(patients), items: same(items), exclusions: same(exclusions) };
+    };
+    // Both snapshots see the same images; annotations need the SOP Class the shared fixture leaves out.
+    const CT = '1.2.840.10008.5.1.4.1.1.2';
+    await sequelize.query('UPDATE patients_images SET "sopClassUid" = $1', { bind: [CT] });
+    const [before, after] = [await draft(SEED), await draft(SEED)];
+    const previewBefore = await snapshots.previewSnapshot(before.id);
+    await finalizeFrozen(before.id);
+
+    // One annotation on an included NORMAL image, one on an excluded (conflicted) one.
+    const project = uuid('8', 1);
+    await sequelize.query(
+      `INSERT INTO research_projects (id, slug, name, status, "createdAt", "updatedAt")
+       VALUES ($1, 'synthetic-81', 'Synthetic', 'ACTIVE', now(), now())`,
+      { bind: [project] }
+    );
+    for (const [n, series] of [[1, 1], [13, 5]]) {
+      await sequelize.query(
+        `INSERT INTO project_series ("projectId", "seriesId", "addedById", "addedByName", "addedAt", provenance)
+         VALUES ($1, $2, 'synthetic', 'Synthetic', now(), 'initial')`,
+        { bind: [project, seriesId(series)] }
+      );
+      const representation = {
+        schemaVersion: 1,
+        kind: 'ruler',
+        image: { sopInstanceUid: `${UID_PREFIX}${n}`, sopClassUid: CT, frame: null },
+        geometry: { points: [[0.5, 0.5], [3, 3]] },
+        label: { expression: 'abnormal (synthetic note)', position: [1, 1] },
+        style: { colour: '#ffff80' },
+      };
+      await sequelize.transaction(async (transaction) => {
+        await sequelize.query(
+          `INSERT INTO project_image_annotations (id, "projectId", "seriesId", "patientImageId", "ownerId", "imageSha256",
+             revision, "schemaVersion", kind, representation, "imageFingerprint", "createdAt", "updatedAt")
+           VALUES ($1, $2, $3, $4, 'sub-a', $5, 1, 1, 'ruler', $6::jsonb, $7, now(), now())`,
+          {
+            bind: [uuid('9', n), project, seriesId(series), imageId(n), sha(fileBytes(n)), JSON.stringify(representation), `v1:${'c'.repeat(64)}`],
+            transaction,
+          }
+        );
+        await sequelize.query(
+          `INSERT INTO project_image_annotation_mutations ("annotationId", "mutationId", "ownerId", "projectId", "seriesId",
+             "actorId", action, "revisionBefore", "revisionAfter", "resultDeleted", "requestHash", "responseStatus", "createdAt")
+           VALUES ($1, $2, 'sub-a', $3, $4, 'sub-a', 'created', 0, 1, false, $5, 201, now())`,
+          { bind: [uuid('9', n), uuid('7', n), project, seriesId(series), 'e'.repeat(64)], transaction }
+        );
+      });
+    }
+    expect(await count('project_image_annotations')).toBe(2);
+
+    await review.unfreezeReview(ADMIN);
+    const previewAfter = await snapshots.previewSnapshot(after.id);
+    expect(previewAfter).toEqual({ ...previewBefore, snapshotId: after.id });
+    await finalizeFrozen(after.id);
+    const result = await output(after.id);
+    expect(result.items.length).toBeGreaterThan(0);
+    expect(JSON.stringify(result)).toBe(JSON.stringify(await output(before.id)));
   });
 
   it('freezes the review provenance, hashes, ids, creator, finalizer and configuration', async () => {

@@ -3,7 +3,7 @@
  * signed in, local files are only viewed. It never gets context actions
  * (so the browser's own menu stays and no vote can be made from it).
  */
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { Component as DWVPage } from './DWVPage';
 
 let mockViewerProps: Record<string, unknown> | undefined;
@@ -30,4 +30,15 @@ it('/dwv: a standalone viewer of local files, without context actions', () => {
   expect(mockViewerProps?.isClean).toBe(true);
   expect(mockViewerProps?.renderContextActions).toBeUndefined();
   expect(mockViewerProps?.list).toBeUndefined();
+});
+
+it('/dwv: says that annotations are temporary, and has nothing that could store them (Issue #81)', () => {
+  const store = jest.spyOn(Storage.prototype, 'setItem');
+  render(<DWVPage />);
+  expect(screen.getByRole('alert').textContent).toBe(
+    'Annotations in this viewer are temporary and are not saved.'
+  );
+  expect(mockViewerProps?.annotationHost).toBeUndefined();
+  expect(store).not.toHaveBeenCalled();
+  store.mockRestore();
 });

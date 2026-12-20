@@ -6,7 +6,7 @@ import { until } from './environment.mjs';
 const SIGN_IN = `location.host === 'auth.childbex.com' && !!document.querySelector('#password') && !!document.querySelector('#kc-login')`;
 
 /** A second CDP connection, for a window opened by the page. */
-const attach = async (url) => {
+export const attach = async (url) => {
   const listeners = [];
   const ws = new WebSocket(url);
   await new Promise((done, fail) => { ws.onopen = done; ws.onerror = fail; });
@@ -31,7 +31,7 @@ const attach = async (url) => {
 };
 
 /** Types an account into Keycloak's own page, in a page or window. */
-const typeAccount = async (t, user, password) => {
+export const typeAccount = async (t, user, password) => {
   await until('the sign-in page of Keycloak', () => t.evaluate(SIGN_IN), 40);
   for (const [field, value] of [['username', user], ['password', password]]) {
     await t.evaluate(`(() => { const e = document.querySelector('#${field}'); e.focus(); e.select(); })()`);

@@ -20,14 +20,28 @@ import type * as MigratorModule from './migrator';
 import type * as PatientsServiceModule from '../services/patients.service';
 import type * as BackfillModule from './backfill/dicom-metadata.backfill';
 import type * as CleanupModule from './cleanup/duplicate-sop.cleanup';
+// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+const scratchTarget: typeof import('../../../../scripts/issue81-scratch-target') = require('../../../../scripts/issue81-scratch-target');
+type ScratchTarget = import('../../../../scripts/issue81-scratch-target').ScratchTarget;
 
 jest.mock('../services/logger.service', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
-const describeWithDatabase = databaseUrl ? describe : describe.skip;
-if (!databaseUrl) {
+/**
+ * Issue #81 Phase 81.2d: under scripts/issue81-postgres-runner.js this suite
+ * runs in a scratch schema of the authorized disposable database instead
+ * (scripts/issue81-scratch-target.js); otherwise it is unchanged.
+ */
+const scratchMode = scratchTarget.enabled();
+let target: ScratchTarget | undefined;
+let schema = '';
+/** Empties the suite's schema: `public` of its own database, or its scratch schema. */
+const resetSchemaSql = () =>
+  target ? target.resetSql(schema) : 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;';
+const describeWithDatabase = databaseUrl || scratchMode ? describe : describe.skip;
+if (!databaseUrl && !scratchMode) {
   console.info('Skipping PostgreSQL unique SOP tests: TEST_DATABASE_URL is not set.');
 }
 
@@ -54,40 +68,46 @@ describeWithDatabase('unique SOP Instance UID (PostgreSQL)', () => {
   let archiveCount = 0;
 
   beforeAll(async () => {
-    const url = new URL(databaseUrl as string);
-    const database = `${url.pathname.slice(1)}_unique`;
-    if (!/test/i.test(database)) {
-      throw new Error(`TEST_DATABASE_URL must name a test database (got "${database}").`);
+    if (scratchMode) {
+      target = await scratchTarget.createTarget();
+      schema = await target.createSchema();
+    } else {
+      const url = new URL(databaseUrl as string);
+      const database = `${url.pathname.slice(1)}_unique`;
+      if (!/test/i.test(database)) {
+        throw new Error(`TEST_DATABASE_URL must name a test database (got "${database}").`);
+      }
+      if (url.port && url.port !== '5432') {
+        throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
+      }
+      const admin = new Sequelize(databaseUrl as string, { logging: false });
+      const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', {
+        bind: [database],
+        type: QueryTypes.SELECT,
+      });
+      if (!exists.length) await admin.query(`CREATE DATABASE "${database}"`);
+      await admin.close();
+      process.env.DB_USER = decodeURIComponent(url.username);
+      process.env.DB_PASS = decodeURIComponent(url.password);
+      process.env.DB_HOST = url.hostname;
+      process.env.DB_NAME = database;
     }
-    if (url.port && url.port !== '5432') {
-      throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
-    }
-    const admin = new Sequelize(databaseUrl as string, { logging: false });
-    const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', {
-      bind: [database],
-      type: QueryTypes.SELECT,
-    });
-    if (!exists.length) await admin.query(`CREATE DATABASE "${database}"`);
-    await admin.close();
 
     tmp = await mkdtemp(path.join(os.tmpdir(), 'childbex-unique-'));
     uploadRoot = path.join(tmp, 'uploads');
     process.env.UPLOAD_ROOT = uploadRoot;
     process.env.ARCHIVES_ROOT = path.join(tmp, 'archives');
     process.env.ARCHIVE_WORK_DIR = path.join(tmp, 'work');
-    process.env.DB_USER = decodeURIComponent(url.username);
-    process.env.DB_PASS = decodeURIComponent(url.password);
-    process.env.DB_HOST = url.hostname;
-    process.env.DB_NAME = database;
 
     ({ importPatientArchiveFile } = require('../services/patients.service'));
     ({ sequelize } = require('./sequelize'));
+    if (target) target.pin(sequelize, schema);
     migrator = require('./migrator');
   });
 
   /** A database migrated up to (not including) the unique index. */
   beforeEach(async () => {
-    await sequelize.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await sequelize.query(resetSchemaSql());
     await rm(uploadRoot, { recursive: true, force: true });
     await mkdir(uploadRoot, { recursive: true });
     await migrator.migrateUp(sequelize, undefined, { to: BEFORE_UNIQUE });
@@ -106,8 +126,9 @@ describeWithDatabase('unique SOP Instance UID (PostgreSQL)', () => {
   });
 
   afterAll(async () => {
-    await sequelize?.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await sequelize?.query(resetSchemaSql());
     await sequelize?.close();
+    await target?.close();
     await rm(tmp, { recursive: true, force: true });
   });
 

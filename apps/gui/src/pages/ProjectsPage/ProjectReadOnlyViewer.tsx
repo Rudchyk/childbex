@@ -4,6 +4,7 @@ import {
   DicomViewer,
   type DicomLoadResult,
 } from '../../components/lib/DicomViewer/DicomViewer';
+import { SessionOnlyAnnotationsNotice } from '../../components/lib/DicomViewer/SessionOnlyAnnotationsNotice';
 import { apiBaseUrl } from '../../store/apis/lib/apiStore';
 import type {
   ProjectSeriesContext,
@@ -64,6 +65,7 @@ const ScopedViewer = ({ detail, context }: ViewerProps) => {
       <Typography variant="h6" component="h2">
         DICOM Viewer
       </Typography>
+      <SessionOnlyAnnotationsNotice />
       {result && result.sliceCount < urls.length && (
         <Alert severity="info">
           The Series is still loading. {result.sliceCount} of {urls.length}{' '}
