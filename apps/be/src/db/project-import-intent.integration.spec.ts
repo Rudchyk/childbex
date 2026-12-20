@@ -1,7 +1,7 @@
 /** #101.3C: disposable scratch schema only; no shared public schema writes. */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { QueryTypes, Sequelize } from 'sequelize';
@@ -250,29 +250,30 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
       renew: (id, at, expiry) => renewProjectImport(db, id, at, expiry),
       close: (id, state) => closeProjectImportIntent(db, id, state),
     };
-    const service = new UploadSessionService(
-      {
-        rootDir: root,
-        chunkSizeBytes: 10,
-        maxFileBytes: 1000,
-        maxActiveSessionsPerUser: 3,
-        maxActiveBytesTotal: 3000,
-        sessionTtlMs: 60_000,
-        finishedRetentionMs: 10_000,
-        incomingMaxAgeMs: 5000,
-        cleanupIntervalMs: 60_000,
-        maxConcurrentChunkWrites: 4,
-        minFreeDiskBytes: 0,
+    const serviceConfig = {
+      rootDir: root,
+      chunkSizeBytes: 10,
+      maxFileBytes: 1000,
+      maxActiveSessionsPerUser: 3,
+      maxActiveBytesTotal: 3000,
+      sessionTtlMs: 60_000,
+      finishedRetentionMs: 10_000,
+      incomingMaxAgeMs: 5000,
+      cleanupIntervalMs: 60_000,
+      maxConcurrentChunkWrites: 4,
+      minFreeDiskBytes: 0,
+    };
+    const serviceDeps = {
+      importArchive: async () => {
+        throw new Error('Unexpected archive import');
       },
-      {
-        importArchive: async () => {
-          throw new Error('Unexpected archive import');
-        },
-        patientExists: async () => true,
-        importIntents: store,
-        now: () => clock,
-      }
-    );
+      patientExists: async () => true,
+      importIntents: store,
+      now: () => clock,
+    };
+    const makeService = () =>
+      new UploadSessionService(serviceConfig, serviceDeps);
+    const service = makeService();
     try {
       await service.init();
       const session = await db.transaction((transaction) =>
@@ -288,6 +289,24 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
           },
         })
       );
+      const marker = path.join(root, '.project-import-storage.json');
+      const markerContents = await readFile(marker, 'utf8');
+      await rm(marker);
+      await expect(makeService().init()).rejects.toThrow(
+        /storage identity is unavailable/
+      );
+      const [open] = await db.query<{ state: string }>(
+        `SELECT state FROM project_imports WHERE "uploadId" = $1`,
+        { bind: [session.uploadId], type: QueryTypes.SELECT }
+      );
+      expect(open.state).toBe('PENDING');
+      expect(
+        await readFile(
+          path.join(root, 'project-v3', session.uploadId, 'session.json'),
+          'utf8'
+        )
+      ).toContain(session.uploadId);
+      await writeFile(marker, markerContents);
       await rm(path.join(root, 'project-v3', session.uploadId), {
         recursive: true,
       });
@@ -298,6 +317,13 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
         { bind: [session.uploadId], type: QueryTypes.SELECT }
       );
       expect(row.state).toBe('EXPIRED');
+      const sentinel = path.join(root, 'project-v3', 'synthetic-sentinel');
+      await writeFile(sentinel, 'retain');
+      await rm(marker);
+      await expect(makeService().init()).rejects.toThrow(
+        /storage identity is unavailable/
+      );
+      expect(await readFile(sentinel, 'utf8')).toBe('retain');
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -462,6 +488,39 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
       { bind: [id], type: QueryTypes.SELECT }
     );
     expect(row.state).toBe('EXPIRED');
+  });
+
+  it('rejects renewal exactly at and after database expiry without scheduling delays', async () => {
+    const at = new Date('2026-06-01T12:00:00.000Z');
+    const future = new Date(at.getTime() + 60_000);
+    const before = await insert(randomUUID(), 'NEW', projectId, at);
+    expect(
+      await renewProjectImport(db, before, new Date(at.getTime() - 1), future)
+    ).toBe(true);
+    const exact = await insert(randomUUID(), 'NEW', projectId, at);
+    expect(await renewProjectImport(db, exact, at, future)).toBe(false);
+    const past = await insert(randomUUID(), 'NEW', projectId, at);
+    expect(
+      await renewProjectImport(db, past, new Date(at.getTime() + 1), future)
+    ).toBe(false);
+    await run(
+      `UPDATE project_imports SET state = 'EXPIRED' WHERE "uploadId" = $1`,
+      [past]
+    );
+    expect(
+      await renewProjectImport(db, past, new Date(at.getTime() - 1), future)
+    ).toBe(false);
+    const rows = await db.query<{ uploadId: string; expiresAt: Date }>(
+      `SELECT "uploadId", "expiresAt" FROM project_imports
+       WHERE "uploadId" IN ($1, $2, $3)`,
+      { bind: [before, exact, past], type: QueryTypes.SELECT }
+    );
+    expect(
+      rows.find((row) => row.uploadId === before)?.expiresAt.getTime()
+    ).toBe(future.getTime());
+    expect(
+      rows.find((row) => row.uploadId === exact)?.expiresAt.getTime()
+    ).toBe(at.getTime());
   });
 
   it('makes expiry and renewal wait for the same intent row lock', async () => {

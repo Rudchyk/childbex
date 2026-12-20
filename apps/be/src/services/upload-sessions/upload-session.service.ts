@@ -66,7 +66,39 @@ export interface UploadSessionDeps {
   now?: () => number;
   /** Filesystem fault injection for reconciliation tests. */
   lstatProjectEntry?: (entry: string) => Promise<Stats>;
+  readSessionRecord?: typeof readRecord;
+  /** Storage health fault injection; production uses the real write/read probe. */
+  storageHealthProbe?: (directory: string) => Promise<void>;
 }
+
+interface ScannedSessionEntry {
+  paths: SessionPaths;
+  uploadId: string;
+  directory: boolean;
+  record: SessionRecord | null;
+}
+
+type CleanupWarning = (
+  uploadId: string,
+  message: string,
+  code?: string
+) => void;
+
+const entryErrorCode = (error: unknown) =>
+  (error as NodeJS.ErrnoException)?.code;
+
+/** The storage check distinguishes a local bad entry from a failed root. */
+const isLocalEntryError = (error: unknown) =>
+  [
+    'EACCES',
+    'EPERM',
+    'EIO',
+    'EBUSY',
+    'EISDIR',
+    'ENOTDIR',
+    'ELOOP',
+    'UNKNOWN',
+  ].includes(entryErrorCode(error) ?? '');
 
 export interface PutChunkInput {
   uploadId: string;
@@ -181,7 +213,8 @@ export class UploadSessionService {
         root,
         await this.intentStore().storageIds(),
         true,
-        true
+        true,
+        this.deps.storageHealthProbe
       );
     }
     await this.cleanup();
@@ -191,7 +224,13 @@ export class UploadSessionService {
     this.stopCleanupTimer();
     this.cleanupTimer = setInterval(() => {
       this.cleanup().catch((error) =>
-        logger.error(error, 'upload session cleanup failed')
+        logger.error(
+          {
+            code: entryErrorCode(error),
+            name: error instanceof Error ? error.name : 'UnknownError',
+          },
+          'upload session cleanup failed'
+        )
       );
     }, this.config.cleanupIntervalMs);
     this.cleanupTimer.unref();
@@ -273,11 +312,21 @@ export class UploadSessionService {
     projectId?: string
   ) {
     if (!isValidUploadId(uploadId)) throw sessionNotFound();
+    const read = async (paths: SessionPaths) => {
+      try {
+        return await (this.deps.readSessionRecord ?? readRecord)(
+          paths,
+          uploadId
+        );
+      } catch (error) {
+        if (entryErrorCode(error) === 'EISDIR') return null;
+        throw error;
+      }
+    };
     const record =
       projectId === undefined
-        ? await readRecord(this.paths, uploadId)
-        : (await readRecord(this.projectV3Paths, uploadId)) ??
-          (await readRecord(this.projectPaths, uploadId));
+        ? await read(this.paths)
+        : (await read(this.projectV3Paths)) ?? (await read(this.projectPaths));
     if (
       !record ||
       record.ownerSub !== ownerSub ||
@@ -303,7 +352,8 @@ export class UploadSessionService {
       this.config.rootDir,
       [this.storageId],
       false,
-      probe
+      probe,
+      this.deps.storageHealthProbe
     );
     return this.storageId;
   }
@@ -341,7 +391,7 @@ export class UploadSessionService {
       throw sessionNotFound();
     }
     if (binding.state !== 'COMMITTED') {
-      if (!allowExpired && this.now() > binding.expiresAt.getTime())
+      if (!allowExpired && this.now() >= binding.expiresAt.getTime())
         throw sessionNotFound();
       record.expiresAt = binding.expiresAt.toISOString();
     }
@@ -368,29 +418,50 @@ export class UploadSessionService {
       : this.deps.patientExists(record.patientId);
   }
 
-  private async listRecords(
-    includeUnboundV3 = false
-  ): Promise<SessionRecord[]> {
-    const lists = await Promise.all(
-      [this.paths, this.projectPaths, this.projectV3Paths].map(
-        async (paths) => {
-          const root =
-            paths.kind === 'project'
-              ? path.join(paths.rootDir, 'project-v2')
-              : paths.kind === 'project-v3'
-              ? path.join(paths.rootDir, 'project-v3')
-              : paths.rootDir;
-          const names =
-            paths.kind === 'project-v3'
-              ? await readdir(root)
-              : await readdir(root).catch(() => []);
-          return Promise.all(
-            names.filter(isValidUploadId).map((id) => readRecord(paths, id))
-          );
+  private async scanSessionEntries(): Promise<ScannedSessionEntry[]> {
+    const entries: ScannedSessionEntry[] = [];
+    for (const paths of [this.paths, this.projectPaths, this.projectV3Paths]) {
+      const root =
+        paths.kind === 'project'
+          ? path.join(paths.rootDir, 'project-v2')
+          : paths.kind === 'project-v3'
+          ? path.join(paths.rootDir, 'project-v3')
+          : paths.rootDir;
+      let names: string[];
+      try {
+        names = await readdir(root);
+      } catch (error) {
+        if (paths.kind === 'project' && entryErrorCode(error) === 'ENOENT')
+          continue;
+        throw error;
+      }
+      for (const uploadId of names.filter(isValidUploadId)) {
+        let directory = true;
+        let record: SessionRecord | null = null;
+        try {
+          const info = await lstat(paths.dir(uploadId));
+          directory = info.isDirectory() && !info.isSymbolicLink();
+          if (directory)
+            record = await (this.deps.readSessionRecord ?? readRecord)(
+              paths,
+              uploadId
+            );
+        } catch (error) {
+          if (entryErrorCode(error) === 'ENOENT') continue;
+          if (!isLocalEntryError(error)) throw error;
+          if (this.deps.importIntents) await this.verifyProjectStorage(true);
+          record = null;
         }
-      )
-    );
-    const records = lists.flat().filter((r): r is SessionRecord => !!r);
+        entries.push({ paths, uploadId, directory, record });
+      }
+    }
+    return entries;
+  }
+
+  private async listRecords(): Promise<SessionRecord[]> {
+    const records = (await this.scanSessionEntries())
+      .map((entry) => entry.record)
+      .filter((record): record is SessionRecord => !!record);
     const valid = await Promise.all(
       records.map(async (record) => {
         if (record.version !== 3) return true;
@@ -402,12 +473,63 @@ export class UploadSessionService {
             error instanceof UploadSessionError &&
             error.code === 'SESSION_NOT_FOUND'
           )
-            return includeUnboundV3;
+            return false;
           throw error;
         }
       })
     );
     return records.filter((_, index) => valid[index]);
+  }
+
+  /** A v3 row reserves its declared size even when transport metadata is
+   * malformed. An unreadable v1/v2 directory has no durable quota source. */
+  private async quotaReservations() {
+    const reservations: { ownerSub: string; fileSize: number }[] = [];
+    for (const entry of await this.scanSessionEntries()) {
+      if (entry.paths.kind === 'project-v3') {
+        const binding = await this.intentStore().get(entry.uploadId);
+        if (binding) {
+          if (binding.storageId !== this.storageId)
+            throw new Error(
+              'Project upload intent has another storage identity'
+            );
+          if (
+            ['PENDING', 'HASH_BOUND'].includes(binding.state) &&
+            this.now() < binding.expiresAt.getTime()
+          ) {
+            const fileSize = Number(binding.declaredSize);
+            if (!Number.isSafeInteger(fileSize) || fileSize <= 0)
+              throw new UploadSessionError(
+                'SESSION_BUSY',
+                'Upload quota cannot be verified.'
+              );
+            reservations.push({ ownerSub: binding.actorId, fileSize });
+          }
+        } else if (this.pendingCreates.has(entry.uploadId)) {
+          if (!entry.record)
+            throw new UploadSessionError(
+              'SESSION_BUSY',
+              'Upload quota cannot be verified.'
+            );
+          reservations.push({
+            ownerSub: entry.record.ownerSub,
+            fileSize: entry.record.fileSize,
+          });
+        }
+      } else if (entry.record) {
+        if (this.holdsStorage(entry.record))
+          reservations.push({
+            ownerSub: entry.record.ownerSub,
+            fileSize: entry.record.fileSize,
+          });
+      } else if (entry.directory) {
+        throw new UploadSessionError(
+          'SESSION_BUSY',
+          'Upload quota cannot be verified.'
+        );
+      }
+    }
+    return reservations;
   }
 
   private holdsStorage(record: SessionRecord) {
@@ -496,9 +618,7 @@ export class UploadSessionService {
       if (projectIntent) await this.verifyProjectStorage();
       // A peer create transaction can have written its private session file
       // before its intent becomes visible. Count that reservation too.
-      const active = (await this.listRecords(true)).filter((r) =>
-        this.holdsStorage(r)
-      );
+      const active = await this.quotaReservations();
       if (
         active.filter((r) => r.ownerSub === input.ownerSub).length >=
         this.config.maxActiveSessionsPerUser
@@ -615,7 +735,10 @@ export class UploadSessionService {
       if (!binding) await removeSessionDir(this.projectV3Paths, uploadId);
       this.pendingCreates.delete(uploadId);
     } catch (error) {
-      logger.error(error, 'project upload create reconciliation deferred');
+      logger.error(
+        { uploadId, code: entryErrorCode(error) },
+        'project upload create reconciliation deferred'
+      );
     }
   }
 
@@ -1291,7 +1414,11 @@ export class UploadSessionService {
    */
   async cleanup() {
     if (this.deps.importIntents) await this.verifyProjectStorage(true);
-    let entryWarnings = 0;
+    let detailedWarnings = 0;
+    const warn: CleanupWarning = (uploadId, message, code) => {
+      if (detailedWarnings++ >= 5) return;
+      logger.warn({ uploadId, ...(code ? { code } : {}) }, message);
+    };
     for (const paths of [this.paths, this.projectPaths, this.projectV3Paths]) {
       const root =
         paths.kind === 'project'
@@ -1305,37 +1432,25 @@ export class UploadSessionService {
           : await readdir(root).catch(() => []);
       for (const name of names.filter(isValidUploadId)) {
         try {
-          await this.mutex.run(name, () => this.cleanupSession(name, paths));
+          await this.mutex.run(name, () =>
+            this.cleanupSession(name, paths, warn)
+          );
         } catch (error) {
-          if (paths.kind === 'project-v3') {
-            const code = (error as NodeJS.ErrnoException).code;
-            if (
-              ['EACCES', 'EPERM', 'EIO', 'ENOTDIR', 'ELOOP'].includes(
-                code ?? ''
-              )
-            ) {
-              await this.verifyProjectStorage(true);
-              if (entryWarnings++ < 5)
-                logger.warn(
-                  { uploadId: name, code },
-                  'project upload entry is unreadable'
-                );
-              continue;
-            }
-            throw error;
-          }
-          logger.error(
-            { err: error, uploadId: name },
-            'session cleanup failed'
+          if (!isLocalEntryError(error)) throw error;
+          if (this.deps.importIntents) await this.verifyProjectStorage(true);
+          warn(
+            name,
+            'upload session entry is unreadable',
+            entryErrorCode(error)
           );
         }
       }
     }
-    if (this.deps.importIntents) await this.expireOrphanIntents();
+    if (this.deps.importIntents) await this.expireOrphanIntents(warn);
   }
 
   /** A missing v3 directory cannot be reconstructed from its DB row. */
-  private async expireOrphanIntents() {
+  private async expireOrphanIntents(warn: CleanupWarning) {
     const store = this.intentStore();
     const cutoff = new Date(this.now());
     const candidates = await store.listOpenBefore(
@@ -1343,7 +1458,6 @@ export class UploadSessionService {
       this.orphanScanCursor,
       100
     );
-    let entryWarnings = 0;
     for (const candidate of candidates) {
       if (candidate.storageId !== this.storageId)
         throw new Error('Project upload intent has another storage identity');
@@ -1360,26 +1474,20 @@ export class UploadSessionService {
           this.projectV3Paths.dir(candidate.uploadId)
         );
         if (!entry.isDirectory() || entry.isSymbolicLink()) {
-          if (entryWarnings++ < 5)
-            logger.warn(
-              { uploadId: candidate.uploadId },
-              'project upload entry is malformed'
-            );
+          warn(candidate.uploadId, 'project upload entry is malformed');
         }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
           await this.verifyProjectStorage(true);
           await store.expireIfDue(candidate.uploadId, cutoff);
         } else {
+          if (!isLocalEntryError(error)) throw error;
           await this.verifyProjectStorage(true);
-          if (entryWarnings++ < 5)
-            logger.warn(
-              {
-                uploadId: candidate.uploadId,
-                code: (error as NodeJS.ErrnoException).code,
-              },
-              'project upload entry could not be checked'
-            );
+          warn(
+            candidate.uploadId,
+            'project upload entry could not be checked',
+            entryErrorCode(error)
+          );
         }
       }
       this.orphanScanCursor = candidate;
@@ -1399,7 +1507,11 @@ export class UploadSessionService {
       : this.intentStore().close(uploadId, 'EXPIRED');
   }
 
-  private async cleanupSession(uploadId: string, paths: SessionPaths) {
+  private async cleanupSession(
+    uploadId: string,
+    paths: SessionPaths,
+    warn: CleanupWarning
+  ) {
     if (this.jobs.has(uploadId) || (this.chunkWrites.get(uploadId) ?? 0) > 0)
       return;
     const pending = this.pendingCreates.get(uploadId);
@@ -1409,7 +1521,9 @@ export class UploadSessionService {
       if (this.pendingCreates.has(uploadId)) return;
     }
     const dir = paths.dir(uploadId);
-    const entry = await lstat(dir).catch((error) => {
+    const entry = await (paths.kind === 'project-v3'
+      ? this.deps.lstatProjectEntry ?? lstat
+      : lstat)(dir).catch((error) => {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw error;
     });
@@ -1418,10 +1532,13 @@ export class UploadSessionService {
       paths.kind === 'project-v3' &&
       (!entry.isDirectory() || entry.isSymbolicLink())
     ) {
-      logger.warn({ uploadId }, 'project upload entry is malformed');
+      warn(uploadId, 'project upload entry is malformed');
       return;
     }
-    const record = await readRecord(paths, uploadId);
+    const record = await (this.deps.readSessionRecord ?? readRecord)(
+      paths,
+      uploadId
+    );
     if (!record) {
       // Unreadable or half-created session directory.
       if (this.now() - entry.mtimeMs > this.config.sessionTtlMs) {
@@ -1430,8 +1547,7 @@ export class UploadSessionService {
           !(await this.expireImportIfOpen(uploadId, true))
         )
           return;
-        if (paths.kind !== 'project-v3')
-          await removeSessionDir(paths, uploadId);
+        warn(uploadId, 'upload session metadata is unavailable');
       }
       return;
     }
@@ -1458,17 +1574,18 @@ export class UploadSessionService {
           this.now() - (await stat(dir)).mtimeMs > this.config.sessionTtlMs &&
           (await this.expireImportIfOpen(uploadId, true))
         )
-          logger.warn(
-            { uploadId },
-            'project upload metadata does not match intent'
-          );
+          warn(uploadId, 'project upload metadata does not match intent');
         return;
       }
     }
 
     // After a restart no job owns this session. Expiration takes precedence
     // over recovery so abandoned processing cannot reserve storage forever.
-    if (this.now() > Date.parse(record.expiresAt)) {
+    if (
+      record.version === 3
+        ? this.now() >= Date.parse(record.expiresAt)
+        : this.now() > Date.parse(record.expiresAt)
+    ) {
       if (record.version === 3) {
         if (!(await this.expireImportIfOpen(uploadId, true))) return;
       }
@@ -1504,13 +1621,20 @@ export class UploadSessionService {
       } else this.touch(record);
       await writeRecord(paths, record);
       await releaseLock(paths, uploadId);
-      logger.warn({ uploadId }, 'interrupted upload session recovered');
+      warn(uploadId, 'interrupted upload session recovered');
       return;
     }
 
     // The patient was deleted (e.g. before sessions were removed on delete):
     // the upload can never be imported. Only a definite "no" removes data.
-    if (!(await this.patientExists(record))) {
+    let patientExists: boolean;
+    try {
+      patientExists = await this.patientExists(record);
+    } catch {
+      warn(uploadId, 'upload session patient check is unavailable');
+      return;
+    }
+    if (!patientExists) {
       if (record.version === 3 && !(await this.expireImportIfOpen(uploadId)))
         return;
       await removeSessionDir(paths, uploadId);

@@ -77,7 +77,8 @@ export const checkProjectUploadStorage = async (
   root: string,
   expectedIds: readonly string[],
   allowInitialize: boolean,
-  probe: boolean
+  probe: boolean,
+  healthProbe: (directory: string) => Promise<void> = probeStorage
 ): Promise<string> => {
   if (expectedIds.length > 1 || expectedIds.some((id) => !UUID.test(id)))
     throw new Error('Project upload storage identity is ambiguous');
@@ -121,7 +122,7 @@ export const checkProjectUploadStorage = async (
     marker.namespaceInode !== namespaceInode
   )
     throw new Error('Project upload storage identity does not match');
-  if (probe) await probeStorage(namespace);
+  if (probe) await healthProbe(namespace);
   const after = await rootIdentity(root);
   const namespaceAfter = await lstat(namespace, { bigint: true });
   if (

@@ -11,10 +11,10 @@ import path from 'node:path';
 import type { ArchiveExtension } from '@libs/constants';
 import {
   ProjectUploadTargetSchema,
+  UploadSessionStatus,
   Value,
   type ProjectUploadTarget,
   type UploadSessionResult,
-  type UploadSessionStatus,
 } from '@libs/schemas';
 
 /** Persisted state of an upload session. The storage namespace is authoritative. */
@@ -126,6 +126,24 @@ export const readRecord = async (
     const record = JSON.parse(
       await readFile(paths.record(uploadId), 'utf8')
     ) as SessionRecord;
+    if (
+      !record ||
+      typeof record.ownerSub !== 'string' ||
+      !record.ownerSub ||
+      !isValidUploadId(record.patientId) ||
+      !Number.isSafeInteger(record.fileSize) ||
+      record.fileSize <= 0 ||
+      !Number.isSafeInteger(record.chunkSize) ||
+      record.chunkSize <= 0 ||
+      !Number.isSafeInteger(record.totalChunks) ||
+      record.totalChunks !== Math.ceil(record.fileSize / record.chunkSize) ||
+      !Object.values(UploadSessionStatus).includes(record.status) ||
+      !record.chunks ||
+      typeof record.chunks !== 'object' ||
+      Array.isArray(record.chunks) ||
+      !Number.isFinite(Date.parse(record.expiresAt))
+    )
+      return null;
     if (record.uploadId !== uploadId.toLowerCase()) return null;
     if (paths.kind === 'legacy' && record.version === 1) {
       // A malformed scoped record must never be interpreted as legacy.

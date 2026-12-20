@@ -20,11 +20,14 @@ import type { Transaction } from 'sequelize';
 import type { ProjectImportAttributes } from '../../db/models/ProjectImport.model';
 import { UploadSessionStatus, type UploadSessionResult } from '@libs/schemas';
 import { ArchiveError } from '../archive/archive.errors';
+import { logger } from '../logger.service';
 import type { UploadSessionConfig } from './upload-session.config';
 import {
   UploadSessionService,
   type ImportArchiveRequest,
+  type UploadSessionDeps,
 } from './upload-session.service';
+import { readRecord } from './upload-session.store';
 
 jest.mock('../logger.service', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -163,7 +166,181 @@ const config = (overrides: Partial<UploadSessionConfig> = {}) => ({
   ...overrides,
 });
 
-const createService = (overrides: Partial<UploadSessionConfig> = {}) =>
+describe('malformed session availability and conservative quotas', () => {
+  const projectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const roomy = {
+    maxActiveSessionsPerUser: 20,
+    maxActiveBytesTotal: 100_000,
+  };
+  const projectSession = (ownerSub: string) =>
+    service.createProject({
+      transaction: {} as Transaction,
+      ownerSub,
+      fileName: 'synthetic.zip',
+      fileSize: FILE.length,
+      intent: {
+        projectId,
+        ownerName: 'Synthetic admin',
+        target: { kind: 'NEW', name: 'Synthetic draft' },
+      },
+    });
+  const makeSession = async (
+    namespace: 'legacy' | 'project-v2' | 'project-v3',
+    ownerSub: string
+  ) => {
+    if (namespace === 'legacy')
+      return service.create({
+        patientId: PATIENT,
+        ownerSub,
+        fileName: 'synthetic.zip',
+        fileSize: FILE.length,
+      });
+    const source = await projectSession(
+      namespace === 'project-v2' ? `source-${randomUUID()}` : ownerSub
+    );
+    if (namespace === 'project-v3') return source;
+    const uploadId = randomUUID();
+    const sourceRecord = JSON.parse(
+      await readFile(
+        path.join(root, 'project-v3', source.uploadId, 'session.json'),
+        'utf8'
+      )
+    );
+    const directory = path.join(root, 'project-v2', uploadId);
+    await mkdir(path.join(directory, 'chunks'), { recursive: true });
+    await writeFile(
+      path.join(directory, 'session.json'),
+      JSON.stringify({
+        ...sourceRecord,
+        uploadId,
+        ownerSub,
+        version: 2,
+      })
+    );
+    return { uploadId };
+  };
+  const sessionDirectory = (
+    namespace: 'legacy' | 'project-v2' | 'project-v3',
+    uploadId: string
+  ) =>
+    namespace === 'legacy'
+      ? path.join(root, uploadId)
+      : path.join(root, namespace, uploadId);
+
+  it.each([
+    ['legacy', 'directory'],
+    ['legacy', 'invalid'],
+    ['legacy', 'missing'],
+    ['legacy', 'unreadable'],
+    ['project-v2', 'directory'],
+    ['project-v2', 'invalid'],
+    ['project-v2', 'missing'],
+    ['project-v2', 'unreadable'],
+    ['project-v3', 'directory'],
+    ['project-v3', 'invalid'],
+    ['project-v3', 'missing'],
+    ['project-v3', 'unreadable'],
+  ] as const)(
+    '%s isolates a %s record for listing and applies safe quotas',
+    async (namespace, fault) => {
+      service = createService(roomy);
+      await service.init();
+      const before = await makeSession(namespace, OWNER);
+      const bad = await makeSession(namespace, OWNER);
+      const after = await makeSession(namespace, OWNER);
+      const other = await makeSession(namespace, 'other-user');
+      const recordPath = path.join(
+        sessionDirectory(namespace, bad.uploadId),
+        'session.json'
+      );
+      if (fault === 'directory') {
+        await rm(recordPath);
+        await mkdir(recordPath);
+      } else if (fault === 'invalid') {
+        await writeFile(recordPath, '{invalid');
+      } else if (fault === 'missing') {
+        await rm(recordPath);
+      } else {
+        service = createService(roomy, {
+          readSessionRecord: async (paths, uploadId) => {
+            if (uploadId === bad.uploadId)
+              throw Object.assign(new Error('Synthetic unreadable record'), {
+                code: 'EACCES',
+              });
+            return readRecord(paths, uploadId);
+          },
+        });
+        await service.init();
+      }
+      if (fault !== 'unreadable') {
+        service = createService(roomy);
+        await service.init();
+      }
+      await service.cleanup();
+      const scope = namespace === 'legacy' ? undefined : projectId;
+      const mine = await service.listForOwner(OWNER, scope);
+      expect(mine.map((session) => session.uploadId).sort()).toEqual(
+        [before.uploadId, after.uploadId].sort()
+      );
+      const theirs = await service.listForOwner('other-user', scope);
+      expect(theirs.map((session) => session.uploadId)).toEqual([
+        other.uploadId,
+      ]);
+      const direct = service.get(bad.uploadId, OWNER, scope);
+      const intruder = service.get(bad.uploadId, 'intruder', scope);
+      if (fault === 'unreadable') {
+        await expect(direct).rejects.toMatchObject({ code: 'EACCES' });
+        await expect(intruder).rejects.toMatchObject({ code: 'EACCES' });
+      } else {
+        await expectCode(direct, 'SESSION_NOT_FOUND');
+        await expectCode(intruder, 'SESSION_NOT_FOUND');
+      }
+      if (namespace === 'project-v3') {
+        expect(intents.get(bad.uploadId)?.state).toBe('PENDING');
+        await expect(makeSession('legacy', 'new-user')).resolves.toBeDefined();
+        await expect(projectSession('new-user')).resolves.toBeDefined();
+      } else {
+        await expectCode(makeSession('legacy', 'new-user'), 'SESSION_BUSY');
+        await expectCode(projectSession('new-user'), 'SESSION_BUSY');
+      }
+      expect(
+        await stat(sessionDirectory(namespace, bad.uploadId))
+      ).toBeDefined();
+      if (fault === 'directory')
+        expect((await stat(recordPath)).isDirectory()).toBe(true);
+      if (fault === 'invalid')
+        expect(await readFile(recordPath, 'utf8')).toBe('{invalid');
+    }
+  );
+
+  it.each(['legacy', 'project-v2'] as const)(
+    '%s rejects a structurally inconsistent size instead of releasing quota',
+    async (namespace) => {
+      const session = await makeSession(namespace, OWNER);
+      const metadata = path.join(
+        sessionDirectory(namespace, session.uploadId),
+        'session.json'
+      );
+      const record = JSON.parse(await readFile(metadata, 'utf8'));
+      await writeFile(metadata, JSON.stringify({ ...record, fileSize: 1 }));
+      await expectCode(makeSession('legacy', 'other-user'), 'SESSION_BUSY');
+      await expectCode(
+        service.get(
+          session.uploadId,
+          OWNER,
+          namespace === 'legacy' ? undefined : projectId
+        ),
+        'SESSION_NOT_FOUND'
+      );
+      expect(await readFile(metadata, 'utf8')).toContain('"fileSize":1');
+    }
+  );
+});
+
+const createService = (
+  overrides: Partial<UploadSessionConfig> = {},
+  depsOverride: Partial<UploadSessionDeps> = {}
+) =>
   new UploadSessionService(config(overrides), {
     importArchive: (request) => importImpl(request),
     patientExists: async (id) => {
@@ -178,6 +355,7 @@ const createService = (overrides: Partial<UploadSessionConfig> = {}) =>
         throw Object.assign(new Error('Synthetic storage fault'), { code });
       return lstat(entry);
     },
+    ...depsOverride,
   });
 
 const linkDirectory = (target: string, link: string) =>
@@ -1877,7 +2055,7 @@ describe('project-scoped upload intent (#101.2)', () => {
       recursive: true,
     });
     await writeFile(regularPath, 'unknown synthetic file');
-    await symlink(root, linkedPath);
+    await linkDirectory(root, linkedPath);
     now += config().sessionTtlMs + 1;
     await service.cleanup();
     expect(intents.get(regular.uploadId)?.state).toBe('PENDING');
@@ -1936,5 +2114,339 @@ describe('project-scoped upload intent (#101.2)', () => {
     now += config().sessionTtlMs + 1;
     await expect(service.cleanup()).rejects.toThrow(/namespace is unavailable/);
     expect(intents.get(session.uploadId)?.state).toBe('PENDING');
+  });
+});
+
+describe('project import availability safety regressions', () => {
+  const projectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const project = (ownerSub = OWNER) =>
+    service.createProject({
+      transaction: {} as Transaction,
+      ownerSub,
+      fileName: 'synthetic.zip',
+      fileSize: FILE.length,
+      intent: {
+        projectId,
+        ownerName: 'Synthetic admin',
+        target: { kind: 'NEW', name: 'Synthetic draft' },
+      },
+    });
+  const directory = (uploadId: string) =>
+    path.join(root, 'project-v3', uploadId);
+
+  it('counts a malformed v3 record using its durable declared size and actor', async () => {
+    service = createService({
+      maxActiveSessionsPerUser: 2,
+      maxActiveBytesTotal: FILE.length * 2,
+    });
+    await service.init();
+    const first = await project();
+    const recordPath = path.join(directory(first.uploadId), 'session.json');
+    const record = JSON.parse(await readFile(recordPath, 'utf8'));
+    await writeFile(recordPath, JSON.stringify({ ...record, fileSize: 1 }));
+    await project();
+    await expectCode(project(), 'TOO_MANY_SESSIONS');
+    await expectCode(project('other-owner'), 'INSUFFICIENT_STORAGE');
+    expect(intents.get(first.uploadId)?.declaredSize).toBe(FILE.length);
+  });
+
+  it.each([
+    'EISDIR',
+    'EBUSY',
+    'EACCES',
+    'EPERM',
+    'EIO',
+    'ENOTDIR',
+    'ELOOP',
+    'UNKNOWN',
+  ])(
+    'isolates local cleanup %s while reconciling an independent orphan',
+    async (code) => {
+      const blocked = await project();
+      const orphan = await project('other-owner');
+      await rm(directory(orphan.uploadId), { recursive: true });
+      projectEntryErrors.set(blocked.uploadId, code);
+      now += config().sessionTtlMs + 1;
+      await service.cleanup();
+      expect(intents.get(blocked.uploadId)?.state).toBe('PENDING');
+      expect(intents.get(orphan.uploadId)?.state).toBe('EXPIRED');
+      expect(await stat(directory(blocked.uploadId))).toBeDefined();
+    }
+  );
+
+  it('suspends reconciliation on EMFILE rather than treating entries as absent', async () => {
+    const blocked = await project();
+    const orphan = await project('other-owner');
+    await rm(directory(orphan.uploadId), { recursive: true });
+    projectEntryErrors.set(blocked.uploadId, 'EMFILE');
+    now += config().sessionTtlMs + 1;
+    await expect(service.cleanup()).rejects.toMatchObject({ code: 'EMFILE' });
+    expect(intents.get(blocked.uploadId)?.state).toBe('PENDING');
+    expect(intents.get(orphan.uploadId)?.state).toBe('PENDING');
+  });
+
+  it('suspends reconciliation on an unexpected unclassified entry error', async () => {
+    const blocked = await project();
+    const orphan = await project('other-owner');
+    await rm(directory(orphan.uploadId), { recursive: true });
+    let inject = false;
+    service = createService(
+      {},
+      {
+        lstatProjectEntry: async (entry) => {
+          if (inject && path.basename(entry) === blocked.uploadId)
+            throw new Error('Synthetic unclassified failure');
+          return lstat(entry);
+        },
+      }
+    );
+    await service.init();
+    inject = true;
+    now += config().sessionTtlMs + 1;
+    await expect(service.cleanup()).rejects.toThrow(
+      'Synthetic unclassified failure'
+    );
+    expect(intents.get(blocked.uploadId)?.state).toBe('PENDING');
+    expect(intents.get(orphan.uploadId)?.state).toBe('PENDING');
+  });
+
+  it('reconciles a genuinely missing session after the final storage check', async () => {
+    const missing = await project();
+    const present = await project('other-owner');
+    await rm(directory(missing.uploadId), { recursive: true });
+    now += config().sessionTtlMs + 1;
+    await service.cleanup();
+    expect(intents.get(missing.uploadId)?.state).toBe('EXPIRED');
+    expect(intents.get(present.uploadId)?.state).toBe('EXPIRED');
+  });
+
+  it('bounds malformed-entry diagnostics across cleanup paths and resets next pass', async () => {
+    service = createService({
+      maxActiveSessionsPerUser: 20,
+      maxActiveBytesTotal: 100_000,
+    });
+    await service.init();
+    const ids: string[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      const session = await project(`owner-${index}`);
+      ids.push(session.uploadId);
+      if (index < 6) {
+        await rm(directory(session.uploadId), { recursive: true });
+        await writeFile(directory(session.uploadId), 'unknown synthetic file');
+      } else {
+        const metadata = path.join(directory(session.uploadId), 'session.json');
+        await rm(metadata);
+        await mkdir(metadata);
+      }
+    }
+    now += config().sessionTtlMs + 1;
+    const warnings = logger.warn as jest.Mock;
+    for (let pass = 0; pass < 2; pass += 1) {
+      warnings.mockClear();
+      await service.cleanup();
+      expect(warnings).toHaveBeenCalledTimes(5);
+      for (const [details, message] of warnings.mock.calls) {
+        expect(Object.keys(details).sort()).toEqual(
+          expect.arrayContaining(['uploadId'])
+        );
+        expect(JSON.stringify({ details, message })).not.toMatch(
+          /Synthetic draft|Private draft|session\.json|unknown synthetic file/
+        );
+      }
+    }
+    expect(intents.get(ids[0])?.state).toBe('PENDING');
+    expect(await readFile(directory(ids[0]), 'utf8')).toBe(
+      'unknown synthetic file'
+    );
+  });
+
+  it('rejects v3 access at the exact half-open expiry boundary', async () => {
+    const session = await project();
+    const expiry = intents.get(session.uploadId)?.expiresAt.getTime();
+    if (!expiry) throw new Error('Missing synthetic expiry');
+    now = expiry - 1;
+    await expect(
+      service.get(session.uploadId, OWNER, projectId)
+    ).resolves.toMatchObject({
+      uploadId: session.uploadId,
+    });
+    now = expiry;
+    await expectCode(
+      service.get(session.uploadId, OWNER, projectId),
+      'SESSION_NOT_FOUND'
+    );
+    expect(await service.listForOwner(OWNER, projectId)).toEqual([]);
+    await expectCode(
+      put(session.uploadId, 0, { projectId }),
+      'SESSION_NOT_FOUND'
+    );
+    await service.cleanup();
+    expect(intents.get(session.uploadId)?.state).toBe('EXPIRED');
+    now = expiry + 1;
+    await expectCode(
+      service.get(session.uploadId, OWNER, projectId),
+      'SESSION_NOT_FOUND'
+    );
+  });
+
+  it('keeps database expiry authoritative over shortened and extended JSON expiry', async () => {
+    const session = await project();
+    const recordPath = path.join(directory(session.uploadId), 'session.json');
+    const original = JSON.parse(await readFile(recordPath, 'utf8'));
+    const expiry = intents.get(session.uploadId)?.expiresAt.getTime();
+    if (!expiry) throw new Error('Missing synthetic expiry');
+    await writeFile(
+      recordPath,
+      JSON.stringify({
+        ...original,
+        expiresAt: new Date(now - 1000).toISOString(),
+      })
+    );
+    now = expiry - 1;
+    await expect(
+      service.get(session.uploadId, OWNER, projectId)
+    ).resolves.toMatchObject({
+      uploadId: session.uploadId,
+    });
+    await service.cleanup();
+    expect(intents.get(session.uploadId)?.state).toBe('PENDING');
+    await writeFile(
+      recordPath,
+      JSON.stringify({
+        ...original,
+        expiresAt: new Date(expiry + 1_000_000).toISOString(),
+      })
+    );
+    now = expiry;
+    await expectCode(
+      service.get(session.uploadId, OWNER, projectId),
+      'SESSION_NOT_FOUND'
+    );
+    await service.cleanup();
+    expect(intents.get(session.uploadId)?.state).toBe('EXPIRED');
+  });
+
+  it('rechecks storage after an ENOENT when the root changed mid-pass', async () => {
+    const session = await project();
+    await rm(directory(session.uploadId), { recursive: true });
+    const original = `${root}-original`;
+    const sentinel = path.join(root, 'project-v3', 'sentinel');
+    await writeFile(sentinel, 'retain');
+    let replaced = false;
+    service = createService(
+      {},
+      {
+        lstatProjectEntry: async (entry) => {
+          if (
+            path.basename(entry) === session.uploadId &&
+            !replaced &&
+            now >= Date.parse('2026-01-01T00:01:00Z')
+          ) {
+            await rename(root, original);
+            await mkdir(path.join(root, 'project-v3'), { recursive: true });
+            await copyFile(
+              path.join(original, '.project-import-storage.json'),
+              path.join(root, '.project-import-storage.json')
+            );
+            replaced = true;
+            throw Object.assign(new Error('Synthetic missing entry'), {
+              code: 'ENOENT',
+            });
+          }
+          return lstat(entry);
+        },
+      }
+    );
+    await service.init();
+    try {
+      now += config().sessionTtlMs + 1;
+      await expect(service.cleanup()).rejects.toThrow(
+        /identity does not match/
+      );
+      expect(intents.get(session.uploadId)?.state).toBe('PENDING');
+      expect(
+        await readFile(path.join(original, 'project-v3', 'sentinel'), 'utf8')
+      ).toBe('retain');
+    } finally {
+      if (replaced) {
+        await rm(root, { recursive: true, force: true });
+        await rename(original, root);
+      }
+    }
+  });
+
+  it('requires the health probe before orphan expiry', async () => {
+    const session = await project();
+    await rm(directory(session.uploadId), { recursive: true });
+    let failProbe = false;
+    service = createService(
+      {},
+      {
+        storageHealthProbe: async () => {
+          if (failProbe)
+            throw Object.assign(new Error('Synthetic write failure'), {
+              code: 'EIO',
+            });
+        },
+      }
+    );
+    await service.init();
+    now += config().sessionTtlMs + 1;
+    failProbe = true;
+    await expect(service.cleanup()).rejects.toMatchObject({ code: 'EIO' });
+    expect(intents.get(session.uploadId)?.state).toBe('PENDING');
+  });
+
+  it('protects an in-flight chunk from orphan reconciliation until its barrier releases', async () => {
+    let target = '';
+    service = createService(
+      {},
+      {
+        lstatProjectEntry: async (entry) => {
+          if (
+            path.basename(entry) === target &&
+            now >= Date.parse('2026-01-01T00:01:00Z')
+          )
+            throw Object.assign(new Error('Synthetic missing entry'), {
+              code: 'ENOENT',
+            });
+          return lstat(entry);
+        },
+      }
+    );
+    await service.init();
+    const session = await project();
+    target = session.uploadId;
+    const data = chunkOf(0);
+    let release: () => void = () => undefined;
+    let entered: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const started = new Promise<void>((resolve) => (entered = resolve));
+    async function* heldBody() {
+      entered();
+      await gate;
+      yield new Uint8Array(data);
+    }
+    const pending = service.putChunk({
+      uploadId: session.uploadId,
+      ownerSub: OWNER,
+      projectId,
+      index: '0',
+      chunkCount: '3',
+      sha256: sha(data),
+      contentLength: String(data.length),
+      body: heldBody(),
+    });
+    try {
+      await started;
+      now += config().sessionTtlMs;
+      await service.cleanup();
+      expect(intents.get(session.uploadId)?.state).toBe('PENDING');
+    } finally {
+      release();
+    }
+    await expectCode(pending, 'SESSION_NOT_FOUND');
+    await service.cleanup();
+    expect(intents.get(session.uploadId)?.state).toBe('EXPIRED');
   });
 });
