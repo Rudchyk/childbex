@@ -40,6 +40,15 @@ Before making significant changes, inspect the existing implementation and prese
 
 Prefer small, reviewable changes over large rewrites.
 
+## Repository hygiene and evidence
+
+Follow the shared repository hygiene and evidence retention policy in
+[AGENTS.md §3.1](AGENTS.md#31-repository-hygiene-and-evidence-retention).
+Use ignored `tmp/` for disposable work, `scripts/` for reusable tools and
+`docs/` for durable documentation. Preserve safety and clinical evidence
+in an owner-approved durable archive; the medical-data and privacy rules
+below apply to every artifact and archive.
+
 ## Before editing code
 
 Before implementing a task:
