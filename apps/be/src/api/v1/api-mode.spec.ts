@@ -6,7 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { router } from './apiRouter';
 import { setupAPIRoutes } from './api';
-import { apiRouteScope, readApiMode, type ApiMode } from './api-mode';
+import {
+  apiRouteScope,
+  assertClinicalMode,
+  BLIND_REVIEW_ENV,
+  readApiMode,
+  readBlindReviewRequirement,
+  type ApiMode,
+} from './api-mode';
 import { setupRoutes } from '../../routes/routes';
 
 jest.mock('../../services/logger.service', () => ({
@@ -211,4 +218,134 @@ describe('clinical API mode', () => {
       }
     }
   );
+});
+
+/** Issue #85 Phase 85.2 (OD-1, OD-7): the fail-closed Blind Review mode guard. */
+describe('Blind Review clinical-mode guard', () => {
+  const saved = process.env[BLIND_REVIEW_ENV];
+  afterEach(() => {
+    if (saved === undefined) delete process.env[BLIND_REVIEW_ENV];
+    else process.env[BLIND_REVIEW_ENV] = saved;
+  });
+
+  it('is off when unset and rejects every value other than REQUIRED and NOT_REQUIRED', () => {
+    expect(readBlindReviewRequirement(undefined)).toBe('NOT_REQUIRED');
+    expect(readBlindReviewRequirement('NOT_REQUIRED')).toBe('NOT_REQUIRED');
+    expect(readBlindReviewRequirement('REQUIRED')).toBe('REQUIRED');
+    for (const invalid of [
+      '',
+      'required',
+      'true',
+      '1',
+      'yes',
+      'ON',
+      'REQUIRED ',
+      ' REQUIRED',
+    ]) {
+      expect(() => readBlindReviewRequirement(invalid)).toThrow(
+        BLIND_REVIEW_ENV
+      );
+      // An invalid requirement fails startup whatever the API mode is.
+      expect(() => readApiMode('PROJECT_SCOPED', invalid)).toThrow(
+        BLIND_REVIEW_ENV
+      );
+      expect(() => readApiMode(undefined, invalid)).toThrow(BLIND_REVIEW_ENV);
+    }
+  });
+
+  it('keeps the existing behaviour when Blind Review is not required', () => {
+    for (const requirement of [undefined, 'NOT_REQUIRED']) {
+      expect(readApiMode(undefined, requirement)).toBe('LEGACY');
+      expect(readApiMode('LEGACY', requirement)).toBe('LEGACY');
+      expect(readApiMode('PROJECT_SCOPED', requirement)).toBe('PROJECT_SCOPED');
+      expect(() => readApiMode('project_scoped', requirement)).toThrow(
+        'CHILDBEX_API_MODE'
+      );
+    }
+  });
+
+  it('refuses LEGACY, an unset mode and an invalid mode when Blind Review is required', () => {
+    expect(readApiMode('PROJECT_SCOPED', 'REQUIRED')).toBe('PROJECT_SCOPED');
+    // No silent fallback to the LEGACY default.
+    expect(() => readApiMode(undefined, 'REQUIRED')).toThrow(
+      /must be set to PROJECT_SCOPED/
+    );
+    expect(() => readApiMode('LEGACY', 'REQUIRED')).toThrow(
+      /needs CHILDBEX_API_MODE=PROJECT_SCOPED/
+    );
+    for (const invalid of ['', 'project_scoped', 'BOTH']) {
+      expect(() => readApiMode(invalid, 'REQUIRED')).toThrow(
+        'CHILDBEX_API_MODE'
+      );
+    }
+    expect(assertClinicalMode('PROJECT_SCOPED', 'REQUIRED')).toBe(
+      'PROJECT_SCOPED'
+    );
+    expect(() => assertClinicalMode('LEGACY', 'REQUIRED')).toThrow(
+      BLIND_REVIEW_ENV
+    );
+    expect(assertClinicalMode('LEGACY', 'NOT_REQUIRED')).toBe('LEGACY');
+  });
+
+  it('reads the process environment by default', () => {
+    process.env[BLIND_REVIEW_ENV] = 'REQUIRED';
+    expect(() => readApiMode('LEGACY')).toThrow(BLIND_REVIEW_ENV);
+    expect(() => assertClinicalMode('LEGACY')).toThrow(BLIND_REVIEW_ENV);
+    expect(readApiMode('PROJECT_SCOPED')).toBe('PROJECT_SCOPED');
+    delete process.env[BLIND_REVIEW_ENV];
+    expect(readApiMode('LEGACY')).toBe('LEGACY');
+  });
+
+  it('registers no route when LEGACY is passed in directly while Blind Review is required', () => {
+    process.env[BLIND_REVIEW_ENV] = 'REQUIRED';
+    const app = express();
+    const spies = (
+      ['use', 'all', 'get', 'head', 'post', 'put', 'patch', 'delete'] as const
+    ).map((method) => jest.spyOn(app, method));
+    expect(() => setupAPIRoutes(app, { protect } as never, 'LEGACY')).toThrow(
+      BLIND_REVIEW_ENV
+    );
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('still retires every legacy clinical route with 410 in PROJECT_SCOPED when Blind Review is required', async () => {
+    process.env[BLIND_REVIEW_ENV] = 'REQUIRED';
+    const { server, origin } = await start('PROJECT_SCOPED');
+    try {
+      const paths = Object.entries(router.openAPIDocument.paths ?? {}).filter(
+        ([path]) => apiRouteScope(path) === 'legacy'
+      );
+      expect(paths.length).toBeGreaterThan(20);
+      let checked = 0;
+      for (const [path, methods] of paths) {
+        for (const method of Object.keys(methods ?? {})) {
+          if (!['get', 'post', 'put', 'patch', 'delete'].includes(method))
+            continue;
+          const url = path.replace(
+            /\{[^/{}]+\}/g,
+            '00000000-0000-4000-8000-000000000001'
+          );
+          const response = await fetch(`${origin}/api/v1${url}`, {
+            method: method.toUpperCase(),
+            headers: authenticated,
+          });
+          expect({ path, method, status: response.status }).toEqual({
+            path,
+            method,
+            status: 410,
+          });
+          expect(response.headers.get('cache-control')).toBe(
+            'private, no-store'
+          );
+          expect(await response.json()).toEqual(
+            expect.objectContaining({ code: 'API_MODE_RETIRED' })
+          );
+          checked += 1;
+        }
+      }
+      expect(checked).toBeGreaterThan(30);
+    } finally {
+      await stop(server);
+    }
+  });
 });

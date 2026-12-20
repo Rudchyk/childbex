@@ -225,3 +225,54 @@ evidence. Any future peer-evidence read needs the same transactionally
 enforced guard. Its durable key is authenticated reviewer ID plus physical
 Series ID; switching Research Projects must not reset exposure. This phase
 adds no peer-evidence or privileged review endpoint.
+
+## Issue #85 Phase 85.2: Blind Review contract lock-in
+
+Ordinary Review is blind in `PROJECT_SCOPED` mode only (owner decision OD-1).
+This phase locks in the existing own-data-only contract; it adds no exposure
+record, OPEN/CLOSED state, privileged read or conflict-resolution route
+(Phases 85.3 and 85.4).
+
+**Response boundary.** The patient, patient list, study, Series list, Series
+detail, vote create/patch, bulk and Complete Review responses are built by
+explicit allow-list projections and checked at runtime against closed schemas
+(`additionalProperties: false` on every nested object;
+`ProjectRead.schema.ts`, `ProjectWrite.schema.ts`). fets does not validate
+responses, so `apps/be/src/api/v1/lib/own-response.ts` performs the check
+before sending. A body that does not match is never sent: the request fails
+with 500 `{message:"Internal Server Error",code:"RESPONSE_CONTRACT_VIOLATION"}`,
+`Cache-Control: private, no-store`, and the log names only the offending
+paths. Responses never contain other reviewers' votes, identities, comments,
+implicit Normals, completion or progress, peer-derived aggregates or counters,
+conflict indicators or resolution evidence, also after the caller's own
+Complete Review. Readers without a clinical capability (`user`, technical
+admin, mixed admin+clinical tokens, clinical roles from untrusted clients)
+receive the physical archive with no own-review fields set.
+
+**Clinical-mode configuration guard.** Read at startup, before any database
+work, and again when the API routes are registered:
+
+| `CHILDBEX_BLIND_REVIEW` | `CHILDBEX_API_MODE`         | Result                                                                 |
+| ----------------------- | --------------------------- | ---------------------------------------------------------------------- |
+| unset or `NOT_REQUIRED` | unset                       | `LEGACY` (unchanged default for non-clinical development)              |
+| unset or `NOT_REQUIRED` | `LEGACY` / `PROJECT_SCOPED` | that mode (unchanged)                                                  |
+| `REQUIRED`              | `PROJECT_SCOPED`            | `PROJECT_SCOPED`; legacy clinical routes return 410 `API_MODE_RETIRED` |
+| `REQUIRED`              | unset                       | startup fails: no silent fallback to `LEGACY`                          |
+| `REQUIRED`              | `LEGACY`                    | startup fails: LEGACY discloses peer review evidence                   |
+| any other value         | any                         | startup fails                                                          |
+
+A deployment that is meant to provide Blind Review sets
+`CHILDBEX_BLIND_REVIEW=REQUIRED` together with
+`CHILDBEX_API_MODE=PROJECT_SCOPED`. This phase changes no deployment or
+production configuration. The guard is a configuration safeguard only: it does
+not by itself make a clinical activation irreversible. Durable activation
+records, rollback enforcement (exposure records preserved, no restored
+independent write access, no re-enabled legacy disclosure) and exposure
+belong to Phases 85.3 and 85.6.
+
+**Regression gate.** `api/v1/routes/project-blind-review.api.spec.ts` (HTTP,
+no database) runs in every `be:test`. The PostgreSQL noninterference suite
+`services/blind-review.integration.spec.ts` is a REQUIRED suite of
+`scripts/postgres-integration-gate.js` and also runs under
+`scripts/issue81-postgres-runner.js`. GUI: `ProjectClinicalPages.blindReview`,
+`ProjectReviewViewer.blindReview` and `projectBlindReview.imports` specs.

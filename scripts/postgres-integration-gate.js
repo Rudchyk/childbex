@@ -45,6 +45,8 @@ const REQUIRED_SUITES = [
   'apps/be/src/db/cluster-removal.integration.spec.ts',
   'apps/be/src/db/migrations.integration.spec.ts',
   'apps/be/src/db/sop-unique.integration.spec.ts',
+  // Issue #85: Blind Review noninterference; a security suite, never optional.
+  'apps/be/src/services/blind-review.integration.spec.ts',
   'apps/be/src/services/dataset-snapshot/dataset-snapshot.integration.spec.ts',
   'apps/be/src/services/hierarchy.integration.spec.ts',
   'apps/be/src/services/instance-dedup.integration.spec.ts',

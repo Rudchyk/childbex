@@ -1,10 +1,9 @@
-import { Response } from 'fets';
 import { apiRoutes } from '@libs/constants';
 import {
-  BulkReviewVoteResponseSchema,
-  CompleteSeriesReviewResponseSchema,
   ProjectBulkVoteBodySchema,
+  ProjectBulkVoteResponseSchema,
   ProjectCompleteBodySchema,
+  ProjectCompleteResponseSchema,
   ProjectImageWriteParamsSchema,
   ProjectSeriesWriteParamsSchema,
   ProjectVoteCreateBodySchema,
@@ -22,6 +21,7 @@ import {
   runReviewAction,
 } from '../lib/review.helpers';
 import type { Ctx } from '../lib/types';
+import { ownResponse } from '../lib/own-response';
 import { Tags } from '../lib/tags.service';
 import { requireProjectClinicalReviewer } from '../../../services/project-access.service';
 import {
@@ -34,16 +34,6 @@ import {
 const tags = [Tags.PATIENTS];
 const security = getKeycloakSecurity();
 const responses = { ...unauthorizedResponse, ...defaultResponses };
-const ownJson = <T>(value: T) =>
-  Response.json(value, {
-    status: 200,
-    headers: { 'Cache-Control': 'private, no-store', Vary: 'Authorization' },
-  });
-const createdJson = <T>(value: T) =>
-  Response.json(value, {
-    status: 201,
-    headers: { 'Cache-Control': 'private, no-store', Vary: 'Authorization' },
-  });
 
 router
   .route({
@@ -65,10 +55,12 @@ router
       if (!Value.Check(ProjectVoteCreateBodySchema, body))
         throw getInvalidRequestError();
       const { imageId, ...context } = request.params;
-      return createdJson(
+      return ownResponse(
+        ProjectVoteResponseSchema,
         await runReviewAction(() =>
           createProjectVote(ctx as Ctx, context, imageId, body)
-        )
+        ),
+        201
       );
     },
   })
@@ -91,7 +83,8 @@ router
       if (!Value.Check(ProjectVotePatchBodySchema, body))
         throw getInvalidRequestError();
       const { imageId, voteId, ...context } = request.params;
-      return ownJson(
+      return ownResponse(
+        ProjectVoteResponseSchema,
         await runReviewAction(() =>
           patchProjectVote(ctx as Ctx, context, imageId, voteId, body)
         )
@@ -108,7 +101,7 @@ router
         params: ProjectSeriesWriteParamsSchema,
         json: ProjectBulkVoteBodySchema,
       },
-      responses: { 200: BulkReviewVoteResponseSchema, ...responses },
+      responses: { 200: ProjectBulkVoteResponseSchema, ...responses },
     },
     async handler(request, ctx) {
       requireProjectClinicalReviewer(ctx as Ctx);
@@ -116,7 +109,8 @@ router
       requireVotePrecondition(body);
       if (!Value.Check(ProjectBulkVoteBodySchema, body))
         throw getInvalidRequestError();
-      return ownJson(
+      return ownResponse(
+        ProjectBulkVoteResponseSchema,
         await runReviewAction(() =>
           bulkProjectVotes(ctx as Ctx, request.params, body)
         )
@@ -133,14 +127,15 @@ router
         params: ProjectSeriesWriteParamsSchema,
         json: ProjectCompleteBodySchema,
       },
-      responses: { 200: CompleteSeriesReviewResponseSchema, ...responses },
+      responses: { 200: ProjectCompleteResponseSchema, ...responses },
     },
     async handler(request, ctx) {
       requireProjectClinicalReviewer(ctx as Ctx);
       const body = await readJsonBody(request);
       if (!Value.Check(ProjectCompleteBodySchema, body))
         throw getInvalidRequestError();
-      return ownJson(
+      return ownResponse(
+        ProjectCompleteResponseSchema,
         await runReviewAction(() =>
           completeProjectSeries(ctx as Ctx, request.params, body)
         )

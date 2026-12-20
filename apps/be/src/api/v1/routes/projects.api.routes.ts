@@ -25,6 +25,7 @@ import {
   readJsonBody,
 } from '../lib/helpers';
 import type { Ctx } from '../lib/types';
+import { ownResponse } from '../lib/own-response';
 import { Tags } from '../lib/tags.service';
 import {
   createProject,
@@ -202,7 +203,8 @@ router
     },
     async handler(request, ctx) {
       projectActor(ctx as Ctx);
-      return privateJson(
+      return ownResponse(
+        ProjectPatientsSchema,
         await withProjectRead((transaction) =>
           projectPatients(request.params.projectId, transaction)
         )
@@ -228,7 +230,7 @@ router
         )
       );
       if (!patient) throw getNotFoundError('patient');
-      return privateJson(patient);
+      return ownResponse(ProjectPatientsSchema.items, patient);
     },
   })
   .route({
@@ -250,7 +252,7 @@ router
         )
       );
       if (!studies) throw getNotFoundError('patient');
-      return privateJson(studies);
+      return ownResponse(ProjectStudiesSchema, studies);
     },
   })
   .route({
@@ -274,7 +276,7 @@ router
         )
       );
       if (!series) throw getNotFoundError('study');
-      return privateJson(series);
+      return ownResponse(ProjectSeriesListSchema, series);
     },
   })
   .route({
@@ -288,7 +290,8 @@ router
     },
     async handler(request, ctx) {
       const reviewerId = viewer(ctx as Ctx);
-      return privateJson(
+      return ownResponse(
+        ProjectSeriesDetailSchema,
         await withProjectRead((transaction) =>
           projectSeriesDetail(
             request.params.projectId,

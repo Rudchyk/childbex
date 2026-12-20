@@ -7,6 +7,7 @@ import { SecuritiesKeysEnum } from './lib/SecuritiesKeysEnum';
 import {
   apiModeGate,
   apiRouteScope,
+  assertClinicalMode,
   readApiMode,
   type ApiMode,
 } from './api-mode';
@@ -34,6 +35,9 @@ export const setupAPIRoutes = (
   keycloak: KeycloakType,
   mode: ApiMode = readApiMode()
 ) => {
+  // Issue #85: also refuses a LEGACY mode passed in directly while Blind
+  // Review is required (CHILDBEX_BLIND_REVIEW=REQUIRED); no route is added.
+  assertClinicalMode(mode);
   Object.entries(router.openAPIDocument.paths || {}).forEach(
     ([path, methods]) => {
       if (path && methods) {

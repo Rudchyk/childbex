@@ -5,7 +5,11 @@ import {
   VotePreconditionSchema,
   VoteRevisionSchema,
 } from './PatientImageReviewVote.schema.js';
-import { MAX_BULK_REVIEW_VOTE_IMAGES } from './PatientImage.schema.js';
+import {
+  BulkReviewVoteResponseSchema,
+  CompleteSeriesReviewResponseSchema,
+  MAX_BULK_REVIEW_VOTE_IMAGES,
+} from './PatientImage.schema.js';
 
 export const ProjectSeriesWriteParamsSchema = Type.Object({
   projectId: IDSchema,
@@ -38,12 +42,29 @@ export const ProjectVotePatchBodySchema = Type.Object(
   },
   { additionalProperties: false, minProperties: 2 }
 );
-export const ProjectVoteResponseSchema = Type.Object({
-  id: IDSchema,
-  vote: Type.Enum(PatientImageReviewVoteTypes),
-  comment: Type.Union([Type.String(), Type.Null()]),
-  revision: VoteRevisionSchema,
-});
+/** Issue #85: closed; only the caller's own vote (see ProjectRead.schema). */
+export const ProjectVoteResponseSchema = Type.Object(
+  {
+    id: IDSchema,
+    vote: Type.Enum(PatientImageReviewVoteTypes),
+    comment: Type.Union([Type.String(), Type.Null()]),
+    revision: VoteRevisionSchema,
+  },
+  { additionalProperties: false }
+);
+/**
+ * Issue #85: closed project copies of the shared bulk and completion response
+ * shapes. Every count is about the caller's own votes; the legacy schemas are
+ * left unchanged.
+ */
+export const ProjectBulkVoteResponseSchema = Type.Object(
+  BulkReviewVoteResponseSchema.properties,
+  { additionalProperties: false }
+);
+export const ProjectCompleteResponseSchema = Type.Object(
+  CompleteSeriesReviewResponseSchema.properties,
+  { additionalProperties: false }
+);
 
 export const ProjectBulkVoteBodySchema = Type.Object(
   {

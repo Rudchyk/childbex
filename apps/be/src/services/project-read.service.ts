@@ -26,20 +26,52 @@ const patientScope = `FROM patients p
   JOIN project_series ps ON ps."seriesId" = se.id AND ps."projectId" = :projectId
   JOIN research_projects rp ON rp.id = ps."projectId" AND rp.status = 'ACTIVE'`;
 
+/*
+ * Issue #85 (Blind Review, Phase 85.2): every response object below is built
+ * by an explicit allow-list projection, never by spreading a database row.
+ * A column added to a query therefore cannot reach a response by accident;
+ * the route also checks each body against its closed schema (own-response.ts).
+ * Physical fields are the same for every caller; review fields are the
+ * caller's own only (reviewerId null: none at all).
+ */
+type PatientRow = {
+  id: string;
+  slug: string;
+  name: string;
+  studyCount: number;
+  seriesCount: number;
+  imageCount: number;
+};
+const toPatient = (row: PatientRow): PatientRow => ({
+  id: row.id,
+  slug: row.slug,
+  name: row.name,
+  studyCount: row.studyCount,
+  seriesCount: row.seriesCount,
+  imageCount: row.imageCount,
+});
+type StudyRow = {
+  id: string;
+  studyDate: string | null;
+  studyTime: string | null;
+  seriesCount: number;
+  imageCount: number;
+};
+const toStudy = (row: StudyRow): StudyRow => ({
+  id: row.id,
+  studyDate: row.studyDate,
+  studyTime: row.studyTime,
+  seriesCount: row.seriesCount,
+  imageCount: row.imageCount,
+});
+
 const findProjectPatients = async (
   projectId: string,
   transaction: Transaction,
   patientId?: string
 ) => {
   await requireActiveProject(projectId, transaction);
-  return sequelize.query<{
-    id: string;
-    slug: string;
-    name: string;
-    studyCount: number;
-    seriesCount: number;
-    imageCount: number;
-  }>(
+  const rows = await sequelize.query<PatientRow>(
     `SELECT p.id, p.slug, p.name, count(DISTINCT s.id)::int AS "studyCount",
        count(DISTINCT se.id)::int AS "seriesCount", count(i.id)::int AS "imageCount"
      ${patientScope}
@@ -52,6 +84,7 @@ const findProjectPatients = async (
       transaction,
     }
   );
+  return rows.map(toPatient);
 };
 
 export const projectPatients = (projectId: string, transaction: Transaction) =>
@@ -77,13 +110,7 @@ export const projectStudies = async (
   transaction: Transaction
 ) => {
   if (!(await projectPatient(projectId, patientId, transaction))) return null;
-  return sequelize.query<{
-    id: string;
-    studyDate: string | null;
-    studyTime: string | null;
-    seriesCount: number;
-    imageCount: number;
-  }>(
+  const rows = await sequelize.query<StudyRow>(
     `SELECT s.id, s."studyDate"::text AS "studyDate", s."studyTime",
        count(DISTINCT se.id)::int AS "seriesCount", count(i.id)::int AS "imageCount"
      ${patientScope}
@@ -96,6 +123,7 @@ export const projectStudies = async (
       transaction,
     }
   );
+  return rows.map(toStudy);
 };
 
 type SeriesRow = {
@@ -176,13 +204,25 @@ const summaries = async (
         .map(({ image }) => image.id)
     );
     return {
-      ...row,
+      id: row.id,
+      studyId: row.studyId,
+      seriesNumber: row.seriesNumber,
+      seriesDescription: row.seriesDescription,
+      modality: row.modality,
+      imageType: row.imageType,
+      convolutionKernel: row.convolutionKernel,
+      sliceThickness: row.sliceThickness,
+      imageCount: row.imageCount,
+      brokenCount: row.brokenCount,
       orientationCount: stack.orientationCount,
       multiFrameImageCount: stack.multiFrameImageCount,
       geometryCount: stack.geometryCount,
       geometryIncompleteCount: stack.geometryIncompleteCount,
       reviewable: isSimpleStack(stack),
       currentImageSetRevision: current,
+      // Own review progress only: the vote join and completions above are
+      // filtered by the caller's reviewerId.
+      ownVotedCount: row.ownVotedCount,
       ownCompletionCurrent: latest.get(row.id)?.imageSetHash === current,
     };
   });
