@@ -4,7 +4,6 @@ import { stat } from 'node:fs/promises';
 import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
 import {
   ProjectImport,
-  ProjectImportSeries,
   type ProjectImportAttributes,
   type ProjectImportCreationAttributes,
   type ProjectImportState,
@@ -14,13 +13,17 @@ import { sequelize } from '../db/sequelize';
 export type ImportIntentInput = ProjectImportCreationAttributes;
 export interface ImportIntentScanCursor {
   uploadId: string;
-  /** PostgreSQL text preserves microseconds for stable keyset pagination. */
-  createdAt: string;
+  /** Canonical UTC text preserves PostgreSQL microseconds across time zones. */
+  expiresAt: string;
+  storageId: string;
 }
 export interface ImportIntentStore {
   create(input: ImportIntentInput, transaction: Transaction): Promise<void>;
   get(uploadId: string): Promise<ProjectImportAttributes | null>;
   close(uploadId: string, state: 'CANCELLED' | 'EXPIRED'): Promise<boolean>;
+  expireIfDue(uploadId: string, now: Date): Promise<boolean>;
+  renew(uploadId: string, now: Date, expiresAt: Date): Promise<boolean>;
+  storageIds(): Promise<string[]>;
   listOpenBefore(
     cutoff: Date,
     after: ImportIntentScanCursor | undefined,
@@ -35,22 +38,89 @@ export const listOpenProjectImportsBefore = (
   db: Sequelize,
   cutoff: Date,
   after: ImportIntentScanCursor | undefined,
-  limit: number
+  limit: number,
+  transaction?: Transaction
 ) => {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
     throw new Error('Invalid project import scan limit');
+  const condition = after
+    ? `AND ("expiresAt", "uploadId") > ($2::timestamptz, $3::uuid)`
+    : '';
+  const bind = after
+    ? [cutoff, after.expiresAt, after.uploadId, limit]
+    : [cutoff, limit];
   return db.query<ImportIntentScanCursor>(
-    `SELECT "uploadId", "createdAt"::text AS "createdAt" FROM project_imports
-     WHERE state IN ('PENDING', 'HASH_BOUND') AND "createdAt" <= $1
-       AND ($2::timestamptz IS NULL OR
-            ("createdAt", "uploadId") > ($2::timestamptz, $3::uuid))
-     ORDER BY "createdAt", "uploadId" LIMIT $4`,
+    `SELECT "uploadId", "storageId",
+       to_char(project_imports."expiresAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "expiresAt"
+     FROM project_imports
+     WHERE state IN ('PENDING', 'HASH_BOUND') AND project_imports."expiresAt" <= $1
+       ${condition}
+     ORDER BY project_imports."expiresAt", project_imports."uploadId" LIMIT $${
+       after ? 4 : 2
+     }`,
     {
-      bind: [cutoff, after?.createdAt ?? null, after?.uploadId ?? null, limit],
+      bind,
       type: QueryTypes.SELECT,
+      transaction,
     }
   );
 };
+
+export const expireProjectImportIfDue = (
+  db: Sequelize,
+  uploadId: string,
+  now: Date
+) =>
+  db.transaction(async (transaction) => {
+    const [row] = await db.query<{
+      state: ProjectImportState;
+      due: boolean;
+    }>(
+      `SELECT state, "expiresAt" <= $2::timestamptz AS due
+       FROM project_imports WHERE "uploadId" = $1 FOR UPDATE`,
+      { bind: [uploadId, now], type: QueryTypes.SELECT, transaction }
+    );
+    if (!row) return false;
+    if (['COMMITTED', 'CANCELLED', 'EXPIRED', 'REJECTED'].includes(row.state))
+      return true;
+    if (!row.due) return false;
+    await db.query(
+      `UPDATE project_imports SET state = 'EXPIRED' WHERE "uploadId" = $1`,
+      { bind: [uploadId], transaction }
+    );
+    return true;
+  });
+
+export const renewProjectImport = (
+  db: Sequelize,
+  uploadId: string,
+  now: Date,
+  expiresAt: Date
+) =>
+  db.transaction(async (transaction) => {
+    const [row] = await db.query<{
+      state: ProjectImportState;
+      expired: boolean;
+      backward: boolean;
+    }>(
+      `SELECT state, "expiresAt" <= $2::timestamptz AS expired,
+         "expiresAt" > $3::timestamptz AS backward
+       FROM project_imports WHERE "uploadId" = $1 FOR UPDATE`,
+      { bind: [uploadId, now, expiresAt], type: QueryTypes.SELECT, transaction }
+    );
+    if (
+      !row ||
+      !['PENDING', 'HASH_BOUND'].includes(row.state) ||
+      row.expired ||
+      row.backward
+    )
+      return false;
+    await db.query(
+      `UPDATE project_imports SET "expiresAt" = $2 WHERE "uploadId" = $1`,
+      { bind: [uploadId, expiresAt], transaction }
+    );
+    return true;
+  });
 
 export const closeProjectImportIntent = (
   db: Sequelize,
@@ -80,6 +150,19 @@ export const projectImportIntentStore: ImportIntentStore = {
   async get(uploadId) {
     const row = await ProjectImport.findByPk(uploadId);
     return row ? plain(row) : null;
+  },
+  async storageIds() {
+    const rows = await sequelize.query<{ storageId: string }>(
+      `SELECT DISTINCT "storageId" FROM project_imports LIMIT 2`,
+      { type: QueryTypes.SELECT }
+    );
+    return rows.map((row) => row.storageId);
+  },
+  async renew(uploadId, now, expiresAt) {
+    return renewProjectImport(sequelize, uploadId, now, expiresAt);
+  },
+  async expireIfDue(uploadId, now) {
+    return expireProjectImportIfDue(sequelize, uploadId, now);
   },
   async listOpenBefore(cutoff, after, limit) {
     return listOpenProjectImportsBefore(sequelize, cutoff, after, limit);
@@ -185,35 +268,64 @@ export const commitImportReceipt = async (
     skippedFiles: number;
     series: CommittedImportSeries[];
   },
-  transaction: Transaction
+  transaction: Transaction,
+  db: Sequelize = sequelize,
+  schema = 'public'
 ) => {
-  const row = await ProjectImport.findByPk(input.uploadId, {
-    lock: transaction.LOCK.UPDATE,
-    transaction,
-  });
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(schema))
+    throw new Error('Invalid project import schema');
+  const schemaName = db.getQueryInterface().quoteIdentifier(schema);
+  const intentsTable = `${schemaName}.project_imports`;
+  const receiptsTable = `${schemaName}.project_import_series`;
+  if (!validImportSeriesReceipt(input.series))
+    throw new Error('Invalid project import Series receipt');
+  const [row] = await db.query<{
+    state: ProjectImportState;
+    archiveSha256: string | null;
+  }>(
+    `SELECT state, "archiveSha256" FROM ${intentsTable}
+     WHERE "uploadId" = $1 FOR UPDATE`,
+    { bind: [input.uploadId], type: QueryTypes.SELECT, transaction }
+  );
   if (
     !row ||
     row.state !== 'HASH_BOUND' ||
     row.archiveSha256 !== input.archiveSha256
   )
     throw new Error('Project import binding or state mismatch');
-  if (!validImportSeriesReceipt(input.series))
-    throw new Error('Invalid project import Series receipt');
-  await ProjectImportSeries.bulkCreate(
-    input.series.map((entry) => ({ ...entry, uploadId: input.uploadId })),
-    { transaction }
-  );
-  await row.update(
+  for (const entry of input.series) {
+    await db.query(
+      `INSERT INTO ${receiptsTable}
+       ("uploadId", "seriesId", disposition, provenance)
+       VALUES ($1, $2, $3, $4)`,
+      {
+        bind: [
+          input.uploadId,
+          entry.seriesId,
+          entry.disposition,
+          entry.provenance,
+        ],
+        transaction,
+      }
+    );
+  }
+  await db.query(
+    `UPDATE ${intentsTable} SET state = 'COMMITTED',
+      "receiptImportedImages" = $2, "receiptReusedImages" = $3,
+      "receiptSeriesCount" = $4, "receiptBrokenImages" = $5,
+      "receiptSkippedFiles" = $6, "archiveStorageKey" = $7,
+      "committedAt" = now() WHERE "uploadId" = $1`,
     {
-      state: 'COMMITTED',
-      receiptImportedImages: input.importedImages,
-      receiptReusedImages: input.alreadyImported,
-      receiptSeriesCount: input.series.length,
-      receiptBrokenImages: input.brokenImages,
-      receiptSkippedFiles: input.skippedFiles,
-      archiveStorageKey: input.archiveStorageKey,
-      committedAt: new Date(),
-    },
-    { transaction }
+      bind: [
+        input.uploadId,
+        input.importedImages,
+        input.alreadyImported,
+        input.series.length,
+        input.brokenImages,
+        input.skippedFiles,
+        input.archiveStorageKey,
+      ],
+      transaction,
+    }
   );
 };

@@ -149,8 +149,16 @@ export const readRecord = async (
     )
       return null;
     return record;
-  } catch {
-    return null;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (
+      error instanceof SyntaxError ||
+      error instanceof TypeError ||
+      code === 'ENOENT' ||
+      code === 'ENOTDIR'
+    )
+      return null;
+    throw error;
   }
 };
 

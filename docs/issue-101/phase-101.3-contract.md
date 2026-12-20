@@ -27,6 +27,8 @@ The lock order is: shared global review freeze guard; project `FOR SHARE` with A
 
 ## Cross-resource recovery
 
+Project v3 transport expiry is database-authoritative and slides only after an authorized chunk commit or restart recovery of interrupted work. The `expiresAt` timestamp is monotonic; renewal and expiry lock the same intent row and cannot resurrect terminal or already expired intents. A filesystem timestamp is a cache and cannot shorten the database lifetime. Cleanup verifies the persisted storage marker, physical root and namespace identity, and a write/read health probe before orphan reconciliation. It closes a missing session only after a second health check. Ambiguous storage identity, root I/O failure, or an unreadable individual entry fails closed for the affected intent. Unknown files are retained. The single-process in-memory operation markers protect active work during a scan; durable row locks protect renewal and expiry across transactions.
+
 | Interruption                                 | Required action                                                                                                      |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Session file created, DB transaction aborted | No successful response; orphan cannot publish. Reconcile/delete it after confirming no DB intent.                    |

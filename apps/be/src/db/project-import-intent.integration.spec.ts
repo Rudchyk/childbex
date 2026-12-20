@@ -1,7 +1,9 @@
 /** #101.3C: disposable scratch schema only; no shared public schema writes. */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
+import path from 'node:path';
 import { QueryTypes, Sequelize } from 'sequelize';
 import { migrateUp } from './migrator';
 import {
@@ -11,9 +13,15 @@ import {
 import { listOpenProjectImportsBefore } from '../services/project-import-intent.service';
 import {
   closeProjectImportIntent,
+  commitImportReceipt,
+  expireProjectImportIfDue,
+  renewProjectImport,
   validImportSeriesReceipt,
   type CommittedImportSeries,
+  type ImportIntentScanCursor,
+  type ImportIntentStore,
 } from '../services/project-import-intent.service';
+import { UploadSessionService } from '../services/upload-sessions/upload-session.service';
 
 const url = process.env.TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
@@ -71,6 +79,7 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
   const patientId = randomUUID();
   const studyId = randomUUID();
   const seriesId = randomUUID();
+  const storageId = randomUUID();
   const hash = 'a'.repeat(64);
 
   const run = (query: string, bind: unknown[] = []) =>
@@ -78,19 +87,22 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
   const insert = async (
     uploadId = randomUUID(),
     target: 'NEW' | 'EXISTING' = 'NEW',
-    targetProjectId = projectId
+    targetProjectId = projectId,
+    expiresAt = new Date(Date.now() + 3_600_000)
   ) => {
     await run(
       `INSERT INTO project_imports
-      ("uploadId", "projectId", "actorId", "actorName", "targetKind", "patientId",
-       "newPatientName", "declaredSize", "archiveExtension", state)
-      VALUES ($1, $2, 'synthetic-actor', 'Synthetic Actor', $3, $4, $5, 17, '.zip', 'PENDING')`,
+      ("uploadId", "storageId", "projectId", "actorId", "actorName", "targetKind", "patientId",
+       "newPatientName", "declaredSize", "archiveExtension", state, "expiresAt")
+      VALUES ($1, $2, $3, 'synthetic-actor', 'Synthetic Actor', $4, $5, $6, 17, '.zip', 'PENDING', $7)`,
       [
         uploadId,
+        storageId,
         targetProjectId,
         target,
         target === 'NEW' ? randomUUID() : patientId,
         target === 'NEW' ? 'Reserved synthetic' : null,
+        expiresAt,
       ]
     );
     return uploadId;
@@ -189,6 +201,108 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
     if (admin) await admin.close();
   });
 
+  it('expires a database-only upload through real cleanup and retains its durable intent', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'childbex-import-pg-'));
+    let clock = Date.now();
+    const store: ImportIntentStore = {
+      create: async (input, transaction) => {
+        await db.query(
+          `INSERT INTO project_imports
+           ("uploadId", "storageId", "projectId", "actorId", "actorName",
+            "targetKind", "patientId", "newPatientName", "declaredSize",
+            "archiveExtension", state, "expiresAt")
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'PENDING',$11)`,
+          {
+            bind: [
+              input.uploadId,
+              input.storageId,
+              input.projectId,
+              input.actorId,
+              input.actorName,
+              input.targetKind,
+              input.patientId,
+              input.newPatientName,
+              input.declaredSize,
+              input.archiveExtension,
+              input.expiresAt,
+            ],
+            transaction,
+          }
+        );
+      },
+      get: async (uploadId) => {
+        const [row] = await db.query<ProjectImport['dataValues']>(
+          `SELECT * FROM project_imports WHERE "uploadId" = $1`,
+          { bind: [uploadId], type: QueryTypes.SELECT }
+        );
+        return row ?? null;
+      },
+      storageIds: async () =>
+        (
+          await db.query<{ storageId: string }>(
+            `SELECT DISTINCT "storageId" FROM project_imports`,
+            { type: QueryTypes.SELECT }
+          )
+        ).map((row) => row.storageId),
+      listOpenBefore: (cutoff, after, limit) =>
+        listOpenProjectImportsBefore(db, cutoff, after, limit),
+      expireIfDue: (id, at) => expireProjectImportIfDue(db, id, at),
+      renew: (id, at, expiry) => renewProjectImport(db, id, at, expiry),
+      close: (id, state) => closeProjectImportIntent(db, id, state),
+    };
+    const service = new UploadSessionService(
+      {
+        rootDir: root,
+        chunkSizeBytes: 10,
+        maxFileBytes: 1000,
+        maxActiveSessionsPerUser: 3,
+        maxActiveBytesTotal: 3000,
+        sessionTtlMs: 60_000,
+        finishedRetentionMs: 10_000,
+        incomingMaxAgeMs: 5000,
+        cleanupIntervalMs: 60_000,
+        maxConcurrentChunkWrites: 4,
+        minFreeDiskBytes: 0,
+      },
+      {
+        importArchive: async () => {
+          throw new Error('Unexpected archive import');
+        },
+        patientExists: async () => true,
+        importIntents: store,
+        now: () => clock,
+      }
+    );
+    try {
+      await service.init();
+      const session = await db.transaction((transaction) =>
+        service.createProject({
+          transaction,
+          ownerSub: 'synthetic-actor',
+          fileName: 'synthetic.zip',
+          fileSize: 17,
+          intent: {
+            projectId,
+            ownerName: 'Synthetic Actor',
+            target: { kind: 'NEW', name: 'Reserved synthetic' },
+          },
+        })
+      );
+      await rm(path.join(root, 'project-v3', session.uploadId), {
+        recursive: true,
+      });
+      clock += 60_001;
+      await service.cleanup();
+      const [row] = await db.query<{ state: string }>(
+        `SELECT state FROM project_imports WHERE "uploadId" = $1`,
+        { bind: [session.uploadId], type: QueryTypes.SELECT }
+      );
+      expect(row.state).toBe('EXPIRED');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('matches the Sequelize model and uniquely reserves NEW patient UUID without a Patient row', async () => {
     const parent = await db
       .getQueryInterface()
@@ -240,9 +354,10 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
   });
 
   it('pages only old open intents with a stable database cursor', async () => {
-    const first = await insert();
-    const second = await insert();
-    const closed = await insert();
+    const due = new Date(Date.now() - 1000);
+    const first = await insert(randomUUID(), 'NEW', projectId, due);
+    const second = await insert(randomUUID(), 'NEW', projectId, due);
+    const closed = await insert(randomUUID(), 'NEW', projectId, due);
     await run(
       `UPDATE project_imports SET state = 'EXPIRED' WHERE "uploadId" = $1`,
       [closed]
@@ -255,9 +370,9 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
         100
       )
     ).toEqual([]);
-    const cutoff = new Date(Date.now() + 60_000);
+    const cutoff = new Date();
     const found: string[] = [];
-    let cursor: { uploadId: string; createdAt: string } | undefined;
+    let cursor: ImportIntentScanCursor | undefined;
     for (let pageNumber = 0; pageNumber < 100; pageNumber += 1) {
       const page = await listOpenProjectImportsBefore(db, cutoff, cursor, 1);
       if (page.length === 0) break;
@@ -269,6 +384,200 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
     expect(found).toContain(second);
     expect(found).not.toContain(closed);
     expect(new Set(found).size).toBe(found.length);
+  });
+
+  it('uses a typed UTC cursor across DST and identical microsecond timestamps', async () => {
+    const due = new Date('2026-11-01T05:30:00.000Z');
+    const ids = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        insert(randomUUID(), 'NEW', projectId, due)
+      )
+    );
+    await db.transaction(async (transaction) => {
+      await db.query(`SET LOCAL TIME ZONE 'America/New_York'`, { transaction });
+      const found: string[] = [];
+      let cursor: ImportIntentScanCursor | undefined;
+      for (let pageNumber = 0; pageNumber < 5; pageNumber += 1) {
+        const page = await listOpenProjectImportsBefore(
+          db,
+          new Date('2026-11-01T07:00:00.000Z'),
+          cursor,
+          1,
+          transaction
+        );
+        expect(page).toHaveLength(1);
+        found.push(page[0].uploadId);
+        expect(page[0].expiresAt).toBe('2026-11-01T05:30:00.000000Z');
+        cursor = page[0];
+      }
+      expect(found.sort()).toEqual(ids.sort());
+    });
+  });
+
+  it('uses the partial expiry index for a bounded 5000 row synthetic scan', async () => {
+    await run(
+      `INSERT INTO project_imports
+       ("uploadId", "storageId", "projectId", "actorId", "actorName",
+        "targetKind", "patientId", "newPatientName", "declaredSize",
+        "archiveExtension", state, "expiresAt")
+       SELECT gen_random_uuid(), $1, $2, 'synthetic-actor', 'Synthetic Actor',
+         'NEW', gen_random_uuid(), 'Reserved synthetic', 17, '.zip',
+         'PENDING', $3::timestamptz + (n * interval '1 microsecond')
+       FROM generate_series(1, 5000) AS n`,
+      [storageId, projectId, new Date('2026-01-01T00:00:00Z')]
+    );
+    await run('ANALYZE project_imports');
+    const [result] = await db.query<{
+      'QUERY PLAN': [{ Plan: unknown; 'Execution Time': number }];
+    }>(
+      `EXPLAIN (ANALYZE, FORMAT JSON)
+       SELECT "uploadId", "storageId",
+         to_char(project_imports."expiresAt" AT TIME ZONE 'UTC',
+           'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "expiresAt"
+       FROM project_imports
+       WHERE state IN ('PENDING', 'HASH_BOUND') AND project_imports."expiresAt" <= $1
+       ORDER BY project_imports."expiresAt", project_imports."uploadId" LIMIT 100`,
+      { bind: [new Date()], type: QueryTypes.SELECT }
+    );
+    const plan = result['QUERY PLAN'][0];
+    const planText = JSON.stringify(plan.Plan);
+    expect(planText).toContain('project_imports_orphan_scan');
+    console.info(
+      `project import expiry scan: ${plan['Execution Time']} ms; partial index used`
+    );
+  });
+
+  it('serializes legitimate renewal and due expiry without resurrection', async () => {
+    const start = new Date(Date.now() + 1000);
+    const id = await insert(randomUUID(), 'NEW', projectId, start);
+    const later = new Date(start.getTime() + 60_000);
+    expect(await renewProjectImport(db, id, new Date(), later)).toBe(true);
+    expect(await expireProjectImportIfDue(db, id, start)).toBe(false);
+    expect(await expireProjectImportIfDue(db, id, later)).toBe(true);
+    expect(
+      await renewProjectImport(db, id, later, new Date(later.getTime() + 1000))
+    ).toBe(false);
+    const [row] = await db.query<{ state: string }>(
+      `SELECT state FROM project_imports WHERE "uploadId" = $1`,
+      { bind: [id], type: QueryTypes.SELECT }
+    );
+    expect(row.state).toBe('EXPIRED');
+  });
+
+  it('makes expiry and renewal wait for the same intent row lock', async () => {
+    const initial = new Date(Date.now() + 1000);
+    const later = new Date(initial.getTime() + 60_000);
+    const renewed = await insert(randomUUID(), 'NEW', projectId, initial);
+    const first = await db.transaction();
+    let firstCommitted = false;
+    try {
+      await db.query(
+        `UPDATE project_imports SET "expiresAt" = $2 WHERE "uploadId" = $1`,
+        { bind: [renewed, later], transaction: first }
+      );
+      let settled = false;
+      const pending = expireProjectImportIfDue(db, renewed, initial).finally(
+        () => {
+          settled = true;
+        }
+      );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(settled).toBe(false);
+      await first.commit();
+      firstCommitted = true;
+      expect(await pending).toBe(false);
+      const [row] = await db.query<{ state: string; expiresAt: Date }>(
+        `SELECT state, "expiresAt" FROM project_imports WHERE "uploadId" = $1`,
+        { bind: [renewed], type: QueryTypes.SELECT }
+      );
+      expect(row).toMatchObject({ state: 'PENDING' });
+      expect(row.expiresAt.getTime()).toBe(later.getTime());
+    } finally {
+      if (!firstCommitted) await first.rollback();
+    }
+
+    const closed = await insert(randomUUID(), 'NEW', projectId, initial);
+    const second = await db.transaction();
+    let secondCommitted = false;
+    try {
+      await db.query(
+        `UPDATE project_imports SET state = 'EXPIRED' WHERE "uploadId" = $1`,
+        { bind: [closed], transaction: second }
+      );
+      let settled = false;
+      const pending = renewProjectImport(
+        db,
+        closed,
+        new Date(initial.getTime() - 100),
+        later
+      ).finally(() => {
+        settled = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(settled).toBe(false);
+      await second.commit();
+      secondCommitted = true;
+      expect(await pending).toBe(false);
+    } finally {
+      if (!secondCommitted) await second.rollback();
+    }
+  });
+
+  it('validates the actual receipt entry point before any write', async () => {
+    const id = await insert(randomUUID(), 'EXISTING');
+    await bindHash(id);
+    const input = {
+      uploadId: id,
+      archiveSha256: hash,
+      archiveStorageKey: 'private/synthetic.zip',
+      importedImages: 0,
+      alreadyImported: 1,
+      brokenImages: 0,
+      skippedFiles: 0,
+      series: [
+        {
+          seriesId,
+          disposition: 'REUSED_ALREADY_MEMBER',
+          provenance: 'initial',
+        },
+      ],
+    } as unknown as Parameters<typeof commitImportReceipt>[0];
+    await expect(
+      db.transaction((transaction) =>
+        commitImportReceipt(input, transaction, db, scratch)
+      )
+    ).rejects.toThrow('Invalid project import Series receipt');
+    const [row] = await db.query<{ state: string; count: number }>(
+      `SELECT state,
+         (SELECT count(*)::int FROM project_import_series WHERE "uploadId" = $1) AS count
+       FROM project_imports WHERE "uploadId" = $1`,
+      { bind: [id], type: QueryTypes.SELECT }
+    );
+    expect(row).toEqual({ state: 'HASH_BOUND', count: 0 });
+    await db.transaction((transaction) =>
+      commitImportReceipt(
+        {
+          ...input,
+          series: [
+            {
+              seriesId,
+              disposition: 'REUSED_ALREADY_MEMBER',
+              provenance: null,
+            },
+          ],
+        },
+        transaction,
+        db,
+        scratch
+      )
+    );
+    const [committed] = await db.query<{ state: string; count: number }>(
+      `SELECT state,
+         (SELECT count(*)::int FROM project_import_series WHERE "uploadId" = $1) AS count
+       FROM project_imports WHERE "uploadId" = $1`,
+      { bind: [id], type: QueryTypes.SELECT }
+    );
+    expect(committed).toEqual({ state: 'COMMITTED', count: 1 });
   });
 
   it('blocks rebinding, invalid transitions and hash replacement', async () => {

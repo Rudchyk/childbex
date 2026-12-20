@@ -17,6 +17,7 @@ export type ProjectImportDisposition =
 export interface ProjectImportAttributes {
   uploadId: string;
   sessionVersion: 3;
+  storageId: string;
   projectId: string;
   actorId: string;
   actorName: string;
@@ -36,6 +37,7 @@ export interface ProjectImportAttributes {
   receiptSkippedFiles: number | null;
   archiveStorageKey: string | null;
   createdAt: Date;
+  expiresAt: Date;
   hashBoundAt: Date | null;
   committedAt: Date | null;
   closedAt: Date | null;
@@ -45,6 +47,7 @@ export type ProjectImportCreationAttributes = Pick<
   ProjectImportAttributes,
   | 'uploadId'
   | 'sessionVersion'
+  | 'storageId'
   | 'projectId'
   | 'actorId'
   | 'actorName'
@@ -56,6 +59,7 @@ export type ProjectImportCreationAttributes = Pick<
   | 'declaredSize'
   | 'archiveExtension'
   | 'state'
+  | 'expiresAt'
 >;
 
 export class ProjectImport
@@ -64,6 +68,7 @@ export class ProjectImport
 {
   declare uploadId: string;
   declare sessionVersion: 3;
+  declare storageId: string;
   declare projectId: string;
   declare actorId: string;
   declare actorName: string;
@@ -83,6 +88,7 @@ export class ProjectImport
   declare receiptSkippedFiles: number | null;
   declare archiveStorageKey: string | null;
   declare createdAt: Date;
+  declare expiresAt: Date;
   declare hashBoundAt: Date | null;
   declare committedAt: Date | null;
   declare closedAt: Date | null;
@@ -92,6 +98,7 @@ ProjectImport.init(
   {
     uploadId: { type: DataTypes.UUID, primaryKey: true, allowNull: false },
     sessionVersion: { type: DataTypes.SMALLINT, allowNull: false },
+    storageId: { type: DataTypes.UUID, allowNull: false },
     projectId: { type: DataTypes.UUID, allowNull: false },
     actorId: { type: DataTypes.STRING, allowNull: false },
     actorName: { type: DataTypes.STRING, allowNull: false },
@@ -115,6 +122,7 @@ ProjectImport.init(
       allowNull: false,
       defaultValue: DataTypes.NOW,
     },
+    expiresAt: { type: DataTypes.DATE, allowNull: false },
     hashBoundAt: { type: DataTypes.DATE, allowNull: true },
     committedAt: { type: DataTypes.DATE, allowNull: true },
     closedAt: { type: DataTypes.DATE, allowNull: true },

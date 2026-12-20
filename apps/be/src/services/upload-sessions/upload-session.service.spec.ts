@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  copyFile,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -51,6 +53,7 @@ let patientCheckError: Error | undefined;
 let intents: Map<string, ProjectImportAttributes>;
 let intentScanError: Error | undefined;
 let intentGetError: Error | undefined;
+let projectEntryErrors: Map<string, string>;
 
 const fakeIntents = {
   create: async (
@@ -75,6 +78,31 @@ const fakeIntents = {
     if (intentGetError) throw intentGetError;
     return intents.get(uploadId) ?? null;
   },
+  storageIds: async () => [
+    ...new Set([...intents.values()].map((intent) => intent.storageId)),
+  ],
+  renew: async (uploadId: string, at: Date, expiresAt: Date) => {
+    const intent = intents.get(uploadId);
+    if (
+      !intent ||
+      !['PENDING', 'HASH_BOUND'].includes(intent.state) ||
+      intent.expiresAt.getTime() <= at.getTime() ||
+      expiresAt.getTime() < intent.expiresAt.getTime()
+    )
+      return false;
+    intents.set(uploadId, { ...intent, expiresAt });
+    return true;
+  },
+  expireIfDue: async (uploadId: string, at: Date) => {
+    const intent = intents.get(uploadId);
+    if (!intent) return false;
+    if (
+      ['COMMITTED', 'CANCELLED', 'EXPIRED', 'REJECTED'].includes(intent.state)
+    )
+      return true;
+    if (intent.expiresAt.getTime() > at.getTime()) return false;
+    return fakeIntents.close(uploadId, 'EXPIRED');
+  },
   listOpenBefore: async (
     cutoff: Date,
     after:
@@ -87,21 +115,22 @@ const fakeIntents = {
       .filter(
         (intent) =>
           ['PENDING', 'HASH_BOUND'].includes(intent.state) &&
-          intent.createdAt.getTime() <= cutoff.getTime() &&
+          intent.expiresAt.getTime() <= cutoff.getTime() &&
           (!after ||
-            intent.createdAt.getTime() > Date.parse(after.createdAt) ||
-            (intent.createdAt.getTime() === Date.parse(after.createdAt) &&
+            intent.expiresAt.getTime() > Date.parse(after.expiresAt) ||
+            (intent.expiresAt.getTime() === Date.parse(after.expiresAt) &&
               intent.uploadId > after.uploadId))
       )
       .sort(
         (a, b) =>
-          a.createdAt.getTime() - b.createdAt.getTime() ||
+          a.expiresAt.getTime() - b.expiresAt.getTime() ||
           a.uploadId.localeCompare(b.uploadId)
       )
       .slice(0, limit)
-      .map(({ uploadId, createdAt }) => ({
+      .map(({ uploadId, expiresAt, storageId }) => ({
         uploadId,
-        createdAt: createdAt.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+        storageId,
       }));
   },
   close: async (uploadId: string, state: 'CANCELLED' | 'EXPIRED') => {
@@ -143,10 +172,20 @@ const createService = (overrides: Partial<UploadSessionConfig> = {}) =>
     },
     importIntents: fakeIntents,
     now: () => now,
+    lstatProjectEntry: async (entry) => {
+      const code = projectEntryErrors.get(path.basename(entry.toString()));
+      if (code)
+        throw Object.assign(new Error('Synthetic storage fault'), { code });
+      return lstat(entry);
+    },
   });
 
 const linkDirectory = (target: string, link: string) =>
   symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+const legacySessionIds = async () =>
+  (await readdir(root)).filter((name) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(name)
+  );
 
 beforeEach(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), 'childbex-sessions-'));
@@ -158,6 +197,7 @@ beforeEach(async () => {
   intents = new Map();
   intentScanError = undefined;
   intentGetError = undefined;
+  projectEntryErrors = new Map();
   importImpl = async (request) => {
     imported.push({ request, bytes: await readFile(request.archivePath) });
     return RESULT;
@@ -695,7 +735,7 @@ describe('sessions of deleted patients', () => {
     const alive = await createSession();
     deletedPatients.add(GONE);
     await service.cleanup();
-    expect(await readdir(root)).toEqual([alive.uploadId]);
+    expect(await legacySessionIds()).toEqual([alive.uploadId]);
     expect(orphan.uploadId).toBeDefined();
   });
 
@@ -703,22 +743,26 @@ describe('sessions of deleted patients', () => {
     const session = await sessionFor(GONE);
     patientCheckError = new Error('database unavailable');
     await service.cleanup();
-    expect(await readdir(root)).toEqual([session.uploadId]);
+    expect(await legacySessionIds()).toEqual([session.uploadId]);
   });
 
   it('are not removed while being imported', async () => {
     let release: () => void = () => undefined;
+    let entered: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
+    const started = new Promise<void>((resolve) => (entered = resolve));
     importImpl = async () => {
+      entered();
       await gate;
       return RESULT;
     };
     const { uploadId } = await createSession();
     await uploadAll(uploadId);
     await service.complete(uploadId, OWNER);
+    await started;
     deletedPatients.add(PATIENT);
     await service.cleanup();
-    expect(await readdir(root)).toEqual([uploadId]);
+    expect(await legacySessionIds()).toEqual([uploadId]);
     release();
   });
 });
@@ -741,7 +785,7 @@ describe('cancelForPatient', () => {
 
     await expect(service.cancelForPatient(PATIENT)).resolves.toBe(2);
 
-    expect(await readdir(root)).toEqual([other.uploadId]);
+    expect(await legacySessionIds()).toEqual([other.uploadId]);
     await expectCode(service.get(first.uploadId, OWNER), 'SESSION_NOT_FOUND');
     await expectCode(service.get(second.uploadId, OWNER), 'SESSION_NOT_FOUND');
     await expect(createSession()).resolves.toBeDefined();
@@ -756,7 +800,7 @@ describe('cancelForPatient', () => {
     await service.complete(uploadId, OWNER);
     await service.whenIdle();
     await expect(service.cancelForPatient(PATIENT)).resolves.toBe(1);
-    expect(await readdir(root)).toEqual([]);
+    expect(await legacySessionIds()).toEqual([]);
   });
 
   it('leaves a session that is being imported alone', async () => {
@@ -771,7 +815,7 @@ describe('cancelForPatient', () => {
     await service.complete(uploadId, OWNER);
 
     await expect(service.cancelForPatient(PATIENT)).resolves.toBe(0);
-    expect(await readdir(root)).toEqual([uploadId]);
+    expect(await legacySessionIds()).toEqual([uploadId]);
     release();
   });
 });
@@ -783,7 +827,7 @@ describe('cleanup', () => {
     now += 60_001;
     await expectCode(service.get(uploadId, OWNER), 'SESSION_NOT_FOUND');
     await service.cleanup();
-    expect(await readdir(root)).toEqual([]);
+    expect(await legacySessionIds()).toEqual([]);
   });
 
   it('keeps finished session status only for the retention period', async () => {
@@ -798,7 +842,7 @@ describe('cleanup', () => {
     });
     now += 2_000;
     await service.cleanup();
-    expect(await readdir(root)).toEqual([]);
+    expect(await legacySessionIds()).toEqual([]);
   });
 
   it('removes stale partial chunk files but keeps stored chunks', async () => {
@@ -1108,6 +1152,7 @@ describe('project-scoped upload intent (#101.2)', () => {
 
   it('does not reserve transport quota after a durable commit', async () => {
     service = createService({ maxActiveSessionsPerUser: 1 });
+    await service.init();
     const session = await createProject();
     const intent = intents.get(session.uploadId);
     if (!intent) throw new Error('Missing synthetic intent');
@@ -1196,7 +1241,7 @@ describe('project-scoped upload intent (#101.2)', () => {
     if (!recentIntent) throw new Error('Missing synthetic intent');
     intents.set(recent.uploadId, {
       ...recentIntent,
-      createdAt: new Date(now + config().sessionTtlMs / 2),
+      expiresAt: new Date(now + config().sessionTtlMs * 1.5),
     });
     now += config().sessionTtlMs + 1;
     service = createService();
@@ -1310,7 +1355,7 @@ describe('project-scoped upload intent (#101.2)', () => {
     expect(intents.get(session.uploadId)?.state).toBe('EXPIRED');
   });
 
-  it('closes an old v3 intent with missing session metadata before deleting its directory', async () => {
+  it('expires a due v3 intent with missing metadata and retains unknown files', async () => {
     const session = await createProject();
     const dir = path.join(root, 'project-v3', session.uploadId);
     await rm(path.join(dir, 'session.json'));
@@ -1319,9 +1364,10 @@ describe('project-scoped upload intent (#101.2)', () => {
       new Date(now - config().sessionTtlMs - 1),
       new Date(now - config().sessionTtlMs - 1)
     );
+    now += config().sessionTtlMs + 1;
     await service.cleanup();
     expect(intents.get(session.uploadId)?.state).toBe('EXPIRED');
-    expect(await readdir(dir).catch(() => [])).toEqual([]);
+    expect(await readdir(dir)).toContain('chunks');
   });
 
   it('keeps uncertain creation files while the authoritative DB row exists or cannot be read', async () => {
@@ -1418,7 +1464,7 @@ describe('project-scoped upload intent (#101.2)', () => {
     );
   });
 
-  it('expires a malformed v3 transport cache before removing its files', async () => {
+  it('expires a due malformed v3 transport cache and retains unknown files', async () => {
     const session = await createProject();
     const dir = path.join(root, 'project-v3', session.uploadId);
     await writeFile(path.join(dir, 'session.json'), '{broken');
@@ -1427,9 +1473,10 @@ describe('project-scoped upload intent (#101.2)', () => {
       new Date(now - config().sessionTtlMs - 1),
       new Date(now - config().sessionTtlMs - 1)
     );
+    now += config().sessionTtlMs + 1;
     await service.cleanup();
     expect(intents.get(session.uploadId)?.state).toBe('EXPIRED');
-    expect(await readdir(dir).catch(() => [])).toEqual([]);
+    expect(await readdir(dir)).toContain('session.json');
   });
 
   it('expires both namespaces on restart and releases shared reservations', async () => {
@@ -1641,6 +1688,7 @@ describe('project-scoped upload intent (#101.2)', () => {
 
   it('shares the global byte reservation across both namespaces', async () => {
     service = createService({ maxActiveBytesTotal: FILE.length * 2 });
+    await service.init();
     await service.createProject({
       transaction: {} as Transaction,
       ownerSub: OWNER,
@@ -1749,6 +1797,144 @@ describe('project-scoped upload intent (#101.2)', () => {
       }),
       'INVALID_REQUEST'
     );
-    expect(await readdir(root)).toEqual([]);
+    expect(await legacySessionIds()).toEqual([]);
+  });
+
+  it('uses authorized chunk activity to slide authoritative v3 expiry', async () => {
+    const session = await createProject();
+    const originalExpiry = intents.get(session.uploadId)?.expiresAt.getTime();
+    expect(originalExpiry).toBe(now + config().sessionTtlMs);
+    now += 50_000;
+    await put(session.uploadId, 0, { projectId: A });
+    expect(intents.get(session.uploadId)?.expiresAt.getTime()).toBe(
+      now + config().sessionTtlMs
+    );
+    now = (originalExpiry as number) + 1;
+    await service.cleanup();
+    expect(intents.get(session.uploadId)?.state).toBe('PENDING');
+    expect(await service.get(session.uploadId, OWNER, A)).toMatchObject({
+      receivedChunks: [0],
+    });
+    now += 50_000;
+    await service.cleanup();
+    expect(intents.get(session.uploadId)?.state).toBe('EXPIRED');
+  });
+
+  it('keeps an in-flight create while expiring an independent orphan', async () => {
+    const inflight = await service.createProject({
+      transaction: { afterCommit: jest.fn() } as unknown as Transaction,
+      ownerSub: OWNER,
+      fileName: 'synthetic.zip',
+      fileSize: FILE.length,
+      intent: {
+        projectId: A,
+        ownerName: 'Synthetic admin',
+        target: { kind: 'NEW', name: 'Synthetic draft' },
+      },
+    });
+    const orphan = await createProject();
+    for (const id of [inflight.uploadId, orphan.uploadId])
+      await rm(path.join(root, 'project-v3', id), { recursive: true });
+    now += config().sessionTtlMs + 1;
+    await service.cleanup();
+    expect(intents.get(inflight.uploadId)?.state).toBe('PENDING');
+    expect(intents.get(orphan.uploadId)?.state).toBe('EXPIRED');
+  });
+
+  it('resets the orphan cursor so an older eligible intent is revisited', async () => {
+    const seedSession = await createProject();
+    const seed = intents.get(seedSession.uploadId);
+    if (!seed) throw new Error('Missing synthetic intent');
+    await rm(path.join(root, 'project-v3', seedSession.uploadId), {
+      recursive: true,
+    });
+    for (let index = 0; index < 100; index += 1) {
+      const uploadId = randomUUID();
+      intents.set(uploadId, { ...seed, uploadId });
+    }
+    now += config().sessionTtlMs + 1;
+    await service.cleanup();
+    await service.cleanup();
+    const older = randomUUID();
+    intents.set(older, {
+      ...seed,
+      uploadId: older,
+      expiresAt: new Date(seed.expiresAt.getTime() - 1000),
+    });
+    await service.cleanup();
+    expect(intents.get(older)?.state).toBe('EXPIRED');
+  });
+
+  it('isolates a UUID-named regular file and symlink without deleting them', async () => {
+    const regular = await createProject();
+    const linked = await createProject();
+    const orphan = await createProject();
+    const regularPath = path.join(root, 'project-v3', regular.uploadId);
+    const linkedPath = path.join(root, 'project-v3', linked.uploadId);
+    await rm(regularPath, { recursive: true });
+    await rm(linkedPath, { recursive: true });
+    await rm(path.join(root, 'project-v3', orphan.uploadId), {
+      recursive: true,
+    });
+    await writeFile(regularPath, 'unknown synthetic file');
+    await symlink(root, linkedPath);
+    now += config().sessionTtlMs + 1;
+    await service.cleanup();
+    expect(intents.get(regular.uploadId)?.state).toBe('PENDING');
+    expect(intents.get(linked.uploadId)?.state).toBe('PENDING');
+    expect(intents.get(orphan.uploadId)?.state).toBe('EXPIRED');
+    expect(await readFile(regularPath, 'utf8')).toBe('unknown synthetic file');
+    expect((await lstat(linkedPath)).isSymbolicLink()).toBe(true);
+  });
+
+  it.each(['EACCES', 'EIO'])(
+    'does not infer an orphan from %s on an entry',
+    async (code) => {
+      const blocked = await createProject();
+      const orphan = await createProject();
+      await rm(path.join(root, 'project-v3', blocked.uploadId), {
+        recursive: true,
+      });
+      await rm(path.join(root, 'project-v3', orphan.uploadId), {
+        recursive: true,
+      });
+      projectEntryErrors.set(blocked.uploadId, code);
+      now += config().sessionTtlMs + 1;
+      await service.cleanup();
+      expect(intents.get(blocked.uploadId)?.state).toBe('PENDING');
+      expect(intents.get(orphan.uploadId)?.state).toBe('EXPIRED');
+    }
+  );
+
+  it('rejects a replaced root even when its marker is copied', async () => {
+    const session = await createProject();
+    await rm(path.join(root, 'project-v3', session.uploadId), {
+      recursive: true,
+    });
+    const original = `${root}-original`;
+    await rename(root, original);
+    try {
+      await mkdir(path.join(root, 'project-v3'), { recursive: true });
+      await copyFile(
+        path.join(original, '.project-import-storage.json'),
+        path.join(root, '.project-import-storage.json')
+      );
+      now += config().sessionTtlMs + 1;
+      await expect(service.cleanup()).rejects.toThrow(
+        /identity does not match/
+      );
+      expect(intents.get(session.uploadId)?.state).toBe('PENDING');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rename(original, root);
+    }
+  });
+
+  it('does not expire an intent when its storage namespace is unavailable', async () => {
+    const session = await createProject();
+    await rm(path.join(root, 'project-v3'), { recursive: true });
+    now += config().sessionTtlMs + 1;
+    await expect(service.cleanup()).rejects.toThrow(/namespace is unavailable/);
+    expect(intents.get(session.uploadId)?.state).toBe('PENDING');
   });
 });

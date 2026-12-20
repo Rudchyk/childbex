@@ -6,6 +6,7 @@ const upSql = `
 CREATE TABLE project_imports (
   "uploadId" uuid PRIMARY KEY,
   "sessionVersion" smallint NOT NULL DEFAULT 3 CHECK ("sessionVersion" = 3),
+  "storageId" uuid NOT NULL,
   "projectId" uuid NOT NULL REFERENCES research_projects(id) ON DELETE RESTRICT,
   "actorId" varchar(255) NOT NULL CHECK (length(btrim("actorId")) > 0),
   "actorName" varchar(255) NOT NULL CHECK (length(btrim("actorName")) > 0),
@@ -27,6 +28,7 @@ CREATE TABLE project_imports (
   "receiptSkippedFiles" integer CHECK ("receiptSkippedFiles" >= 0),
   "archiveStorageKey" text,
   "createdAt" timestamptz NOT NULL DEFAULT now(),
+  "expiresAt" timestamptz NOT NULL,
   "hashBoundAt" timestamptz,
   "committedAt" timestamptz,
   "closedAt" timestamptz,
@@ -35,7 +37,7 @@ CREATE TABLE project_imports (
       ("newPatientName" IS NULL AND "newPatientSlug" IS NULL AND "newPatientNotes" IS NULL))
 );
 CREATE INDEX project_imports_owner_scope ON project_imports ("projectId", "actorId", state);
-CREATE INDEX project_imports_orphan_scan ON project_imports ("createdAt", "uploadId")
+CREATE INDEX project_imports_orphan_scan ON project_imports ("expiresAt", "uploadId")
   WHERE state IN ('PENDING', 'HASH_BOUND');
 
 CREATE TABLE project_import_series (
@@ -72,13 +74,16 @@ BEGIN
     END IF;
     RETURN NEW;
   END IF;
-  IF ROW(NEW."uploadId", NEW."sessionVersion", NEW."projectId", NEW."actorId",
+  IF ROW(NEW."uploadId", NEW."sessionVersion", NEW."storageId", NEW."projectId", NEW."actorId",
       NEW."actorName", NEW."targetKind", NEW."patientId", NEW."declaredSize",
       NEW."archiveExtension", NEW."createdAt") IS DISTINCT FROM
-     ROW(OLD."uploadId", OLD."sessionVersion", OLD."projectId", OLD."actorId",
+     ROW(OLD."uploadId", OLD."sessionVersion", OLD."storageId", OLD."projectId", OLD."actorId",
       OLD."actorName", OLD."targetKind", OLD."patientId", OLD."declaredSize",
       OLD."archiveExtension", OLD."createdAt") THEN
     RAISE EXCEPTION 'Project import binding is immutable';
+  END IF;
+  IF NEW."expiresAt" < OLD."expiresAt" THEN
+    RAISE EXCEPTION 'Project import expiry cannot move backwards';
   END IF;
   IF OLD."archiveSha256" IS NOT NULL AND
      NEW."archiveSha256" IS DISTINCT FROM OLD."archiveSha256" THEN

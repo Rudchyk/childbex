@@ -178,6 +178,29 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
             },
             get: async (uploadId: string) =>
               importIntents.get(uploadId) ?? null,
+            storageIds: async () => [
+              ...new Set(
+                [...importIntents.values()].map((intent) => intent.storageId)
+              ),
+            ],
+            renew: async (uploadId: string, at: Date, expiresAt: Date) => {
+              const intent = importIntents.get(uploadId);
+              if (
+                !intent ||
+                intent.state !== 'PENDING' ||
+                intent.expiresAt.getTime() <= at.getTime()
+              )
+                return false;
+              importIntents.set(uploadId, { ...intent, expiresAt });
+              return true;
+            },
+            expireIfDue: async (uploadId: string, at: Date) => {
+              const intent = importIntents.get(uploadId);
+              if (!intent || intent.expiresAt.getTime() > at.getTime())
+                return false;
+              importIntents.set(uploadId, { ...intent, state: 'EXPIRED' });
+              return true;
+            },
             listOpenBefore: async () => [],
             close: async (uploadId: string, state: 'CANCELLED' | 'EXPIRED') => {
               const intent = importIntents.get(uploadId);

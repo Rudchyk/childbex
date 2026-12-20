@@ -24,6 +24,27 @@ jest.mock('../../../services/project-import-intent.service', () => ({
       mockIntents.set(input.uploadId, { ...input, archiveSha256: null });
     },
     get: async (uploadId: string) => mockIntents.get(uploadId) ?? null,
+    storageIds: async () => [
+      ...new Set([...mockIntents.values()].map((intent) => intent.storageId)),
+    ],
+    renew: async (uploadId: string, at: Date, expiresAt: Date) => {
+      const current = mockIntents.get(uploadId);
+      if (
+        !current ||
+        current.state !== 'PENDING' ||
+        (current.expiresAt as Date).getTime() <= at.getTime()
+      )
+        return false;
+      mockIntents.set(uploadId, { ...current, expiresAt });
+      return true;
+    },
+    expireIfDue: async (uploadId: string, at: Date) => {
+      const current = mockIntents.get(uploadId);
+      if (!current) return false;
+      if ((current.expiresAt as Date).getTime() > at.getTime()) return false;
+      mockIntents.set(uploadId, { ...current, state: 'EXPIRED' });
+      return true;
+    },
     listOpenBefore: async () => [],
     close: async (uploadId: string, state: string) => {
       const current = mockIntents.get(uploadId);

@@ -14,6 +14,28 @@ import type * as UploadSessionsModule from '../../../services/upload-sessions';
 
 const mockImported: Buffer[] = [];
 
+jest.mock('../../../services/project-import-intent.service', () => ({
+  projectImportIntentStore: {
+    storageIds: async () => [],
+    listOpenBefore: async () => [],
+    get: async () => {
+      throw new Error('Unexpected project intent read');
+    },
+    create: async () => {
+      throw new Error('Unexpected project intent write');
+    },
+    renew: async () => {
+      throw new Error('Unexpected project intent renewal');
+    },
+    expireIfDue: async () => {
+      throw new Error('Unexpected project intent expiry');
+    },
+    close: async () => {
+      throw new Error('Unexpected project intent closure');
+    },
+  },
+}));
+
 jest.mock('../../../services/logger.service', () => ({
   logger: {
     info: jest.fn(),
@@ -48,6 +70,10 @@ let sessionsDir: string;
 let server: Server;
 let baseUrl: string;
 let sessions: typeof UploadSessionsModule;
+let dbQuery: jest.SpyInstance;
+let dbConnect: jest.SpyInstance;
+let dbQueryCalls = 0;
+let dbConnectCalls = 0;
 
 const fakeKeycloak = {
   protect:
@@ -74,6 +100,18 @@ beforeAll(async () => {
   process.env.UPLOAD_SESSIONS_DIR = sessionsDir;
   process.env.UPLOAD_CHUNK_SIZE_BYTES = String(8 * MiB);
 
+  const { sequelize } = require('../../../db/sequelize');
+  dbQuery = jest.spyOn(sequelize, 'query').mockImplementation(async () => {
+    dbQueryCalls += 1;
+    throw new Error('DB-free upload test attempted a database query');
+  });
+  dbConnect = jest
+    .spyOn(sequelize.connectionManager, 'getConnection')
+    .mockImplementation(async () => {
+      dbConnectCalls += 1;
+      throw new Error('DB-free upload test attempted a database connection');
+    });
+
   const { setupAPIRoutes } = require('../api') as typeof ApiModule;
   sessions = require('../../../services/upload-sessions');
   const { Patient } = require('../../../db/models/Patient.model');
@@ -94,11 +132,15 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  dbQuery.mockRestore();
+  dbConnect.mockRestore();
   await sessions.uploadSessionService.whenIdle();
   await new Promise((resolve) => server.close(resolve));
   await rm(sessionsDir, { recursive: true, force: true });
   delete process.env.UPLOAD_SESSIONS_DIR;
   delete process.env.UPLOAD_CHUNK_SIZE_BYTES;
+  expect(dbQueryCalls).toBe(0);
+  expect(dbConnectCalls).toBe(0);
 });
 
 const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');

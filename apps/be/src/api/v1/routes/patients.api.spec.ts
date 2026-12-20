@@ -19,6 +19,27 @@ const mockLogger = {
   debug: jest.fn(),
   fatal: jest.fn(),
 };
+jest.mock('../../../services/project-import-intent.service', () => ({
+  projectImportIntentStore: {
+    storageIds: async () => [],
+    listOpenBefore: async () => [],
+    get: async () => {
+      throw new Error('Unexpected project intent read');
+    },
+    create: async () => {
+      throw new Error('Unexpected project intent write');
+    },
+    renew: async () => {
+      throw new Error('Unexpected project intent renewal');
+    },
+    expireIfDue: async () => {
+      throw new Error('Unexpected project intent expiry');
+    },
+    close: async () => {
+      throw new Error('Unexpected project intent closure');
+    },
+  },
+}));
 jest.mock('../../../services/logger.service', () => ({ logger: mockLogger }));
 // No database here: run the guarded change directly (the review-freeze
 // protocol itself is covered by services/review.integration.spec.ts).
@@ -41,6 +62,10 @@ let baseUrl: string;
 let Patient: typeof PatientModel.Patient;
 let sessions: typeof UploadSessionsModule.uploadSessionService;
 let destroyImpl: (options: { force?: boolean }) => Promise<void>;
+let dbQuery: jest.SpyInstance;
+let dbConnect: jest.SpyInstance;
+let dbQueryCalls = 0;
+let dbConnectCalls = 0;
 
 const fakeKeycloak = {
   protect:
@@ -61,13 +86,25 @@ beforeAll(async () => {
   tmp = await mkdtemp(path.join(os.tmpdir(), 'childbex-patient-delete-'));
   process.env.UPLOAD_ROOT = path.join(tmp, 'uploads');
   process.env.UPLOAD_SESSIONS_DIR = path.join(tmp, 'sessions');
-   
+
+  const { sequelize } = require('../../../db/sequelize');
+  dbQuery = jest.spyOn(sequelize, 'query').mockImplementation(async () => {
+    dbQueryCalls += 1;
+    throw new Error('DB-free patient test attempted a database query');
+  });
+  dbConnect = jest
+    .spyOn(sequelize.connectionManager, 'getConnection')
+    .mockImplementation(async () => {
+      dbConnectCalls += 1;
+      throw new Error('DB-free patient test attempted a database connection');
+    });
+
   const { setupAPIRoutes } = require('../api') as typeof ApiModule;
   ({ Patient } = require('../../../db/models/Patient.model'));
   ({
     uploadSessionService: sessions,
   } = require('../../../services/upload-sessions'));
-   
+
   await sessions.init();
 
   jest.spyOn(Patient, 'findByPk').mockImplementation((async (id: unknown) => ({
@@ -86,10 +123,14 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  dbQuery.mockRestore();
+  dbConnect.mockRestore();
   await new Promise((resolve) => server.close(resolve));
   await rm(tmp, { recursive: true, force: true });
   delete process.env.UPLOAD_ROOT;
   delete process.env.UPLOAD_SESSIONS_DIR;
+  expect(dbQueryCalls).toBe(0);
+  expect(dbConnectCalls).toBe(0);
 });
 
 beforeEach(() => {
@@ -176,14 +217,20 @@ describe('removed cluster API', () => {
     ['GET', '/patients/slug/synthetic/clusters/cluster/0'],
     ['PATCH', '/patients/clusters/33333333-3333-4333-8333-333333333333'],
     ['DELETE', '/patients/clusters/33333333-3333-4333-8333-333333333333'],
-    ['POST', '/patients/clusters/33333333-3333-4333-8333-333333333333/review/finish'],
-  ])('%s %s is 410 Gone with guidance (no guessed Series)', async (method, url) => {
-    const response = await fetch(`${baseUrl}${url}`, { method });
+    [
+      'POST',
+      '/patients/clusters/33333333-3333-4333-8333-333333333333/review/finish',
+    ],
+  ])(
+    '%s %s is 410 Gone with guidance (no guessed Series)',
+    async (method, url) => {
+      const response = await fetch(`${baseUrl}${url}`, { method });
 
-    expect(response.status).toBe(410);
-    const body = await response.json();
-    expect(body).toMatchObject({ code: 'CLUSTERS_REMOVED' });
-    expect(body.message).toContain('/patients/{patientId}/studies');
-    expect(JSON.stringify(body)).not.toMatch(/seriesId":|"location"/i);
-  });
+      expect(response.status).toBe(410);
+      const body = await response.json();
+      expect(body).toMatchObject({ code: 'CLUSTERS_REMOVED' });
+      expect(body.message).toContain('/patients/{patientId}/studies');
+      expect(JSON.stringify(body)).not.toMatch(/seriesId":|"location"/i);
+    }
+  );
 });
