@@ -46,23 +46,34 @@ export class StrictImportError extends Error {
 
 const SHA256 = /^[0-9a-f]{64}$/;
 const UID = /^(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))*$/;
-export const validUid = (value: string) =>
-  value.length > 0 && value.length <= 64 && UID.test(value);
+export const validUid = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.length > 0 &&
+  value.length <= 64 &&
+  UID.test(value);
 const ascii = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export const canonicalManifestBytes = (manifest: SeriesManifest): Buffer => {
   if (
+    !manifest ||
+    typeof manifest !== 'object' ||
+    Array.isArray(manifest) ||
     manifest.schemaVersion !== 1 ||
     !validUid(manifest.studyInstanceUid) ||
     !validUid(manifest.seriesInstanceUid) ||
+    !Array.isArray(manifest.instances) ||
     manifest.instances.length === 0
   )
     throw new StrictImportError('INVALID_MANIFEST');
   let previous = '';
   for (const entry of manifest.instances) {
     if (
+      !entry ||
+      typeof entry !== 'object' ||
+      Array.isArray(entry) ||
       !validUid(entry.sopInstanceUid) ||
       (previous && ascii(previous, entry.sopInstanceUid) >= 0) ||
+      typeof entry.fileSha256 !== 'string' ||
       !SHA256.test(entry.fileSha256) ||
       !Number.isSafeInteger(entry.byteLength) ||
       entry.byteLength < 1
@@ -93,17 +104,26 @@ export const manifestDigest = (manifest: SeriesManifest) =>
 export const buildSeriesManifests = (
   incoming: readonly StrictInstance[]
 ): readonly BuiltSeries[] => {
+  if (!Array.isArray(incoming))
+    throw new StrictImportError('INVALID_INSTANCE_IDENTITY');
   const bySop = new Map<string, StrictInstance>();
   const studyBySeries = new Map<string, string>();
   const duplicates = new Map<string, number>();
   for (const item of incoming) {
     if (
+      !item ||
+      typeof item !== 'object' ||
+      Array.isArray(item) ||
       !validUid(item.studyInstanceUid) ||
       !validUid(item.seriesInstanceUid) ||
       !validUid(item.sopInstanceUid) ||
+      typeof item.fileSha256 !== 'string' ||
       !SHA256.test(item.fileSha256) ||
       !Number.isSafeInteger(item.byteLength) ||
-      item.byteLength < 1
+      item.byteLength < 1 ||
+      !['USABLE', 'TRACKABLE_BROKEN'].includes(item.classification) ||
+      typeof item.filePath !== 'string' ||
+      typeof item.fileId !== 'string'
     )
       throw new StrictImportError('INVALID_INSTANCE_IDENTITY');
     const earlierStudy = studyBySeries.get(item.seriesInstanceUid);
@@ -131,12 +151,14 @@ export const buildSeriesManifests = (
         throw new StrictImportError('AMBIGUOUS_DUPLICATE');
       continue;
     }
-    bySop.set(item.sopInstanceUid, item);
+    bySop.set(item.sopInstanceUid, Object.freeze({ ...item }));
   }
   const groups = new Map<string, StrictInstance[]>();
   for (const item of bySop.values()) {
     const key = `${item.studyInstanceUid}|${item.seriesInstanceUid}`;
-    groups.set(key, [...(groups.get(key) ?? []), item]);
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
   }
   if (!groups.size) throw new StrictImportError('NO_USABLE_DICOM');
   const result: BuiltSeries[] = [];
@@ -145,27 +167,31 @@ export const buildSeriesManifests = (
       throw new StrictImportError('BROKEN_ONLY_SERIES');
     group.sort((a, b) => ascii(a.sopInstanceUid, b.sopInstanceUid));
     const first = group[0];
-    const manifest: SeriesManifest = {
+    const manifest: SeriesManifest = Object.freeze({
       schemaVersion: 1,
       studyInstanceUid: first.studyInstanceUid,
       seriesInstanceUid: first.seriesInstanceUid,
-      instances: group.map(({ sopInstanceUid, fileSha256, byteLength }) => ({
-        sopInstanceUid,
-        fileSha256,
-        byteLength,
-      })),
-    };
-    result.push({
-      manifest,
-      manifestSha256: manifestDigest(manifest),
-      instances: group,
-      duplicateCount: duplicates.get(first.seriesInstanceUid) ?? 0,
+      instances: Object.freeze(
+        group.map(({ sopInstanceUid, fileSha256, byteLength }) =>
+          Object.freeze({ sopInstanceUid, fileSha256, byteLength })
+        )
+      ),
     });
+    result.push(
+      Object.freeze({
+        manifest,
+        manifestSha256: manifestDigest(manifest),
+        instances: Object.freeze(group),
+        duplicateCount: duplicates.get(first.seriesInstanceUid) ?? 0,
+      })
+    );
   }
-  return result.sort(
-    (a, b) =>
-      ascii(a.manifest.studyInstanceUid, b.manifest.studyInstanceUid) ||
-      ascii(a.manifest.seriesInstanceUid, b.manifest.seriesInstanceUid)
+  return Object.freeze(
+    result.sort(
+      (a, b) =>
+        ascii(a.manifest.studyInstanceUid, b.manifest.studyInstanceUid) ||
+        ascii(a.manifest.seriesInstanceUid, b.manifest.seriesInstanceUid)
+    )
   );
 };
 

@@ -143,6 +143,7 @@ export class ExtractionSink {
   };
   readonly files: string[] = [];
   private readonly usedNames = new Set<string>();
+  private readonly strictPaths = new Set<string>();
 
   constructor(
     private readonly destDir: string,
@@ -152,6 +153,10 @@ export class ExtractionSink {
     private readonly inspectAllFiles = false
   ) {}
 
+  get strict(): boolean {
+    return this.inspectAllFiles;
+  }
+
   private countEntry(rawName: string): string[] {
     this.stats.entries += 1;
     if (this.stats.entries > this.limits.maxEntries) {
@@ -160,7 +165,23 @@ export class ExtractionSink {
         `The archive contains more than ${this.limits.maxEntries} entries.`
       );
     }
-    return normalizeEntryPath(rawName, this.limits);
+    const segments = normalizeEntryPath(rawName, this.limits);
+    if (this.inspectAllFiles) {
+      if (
+        !segments.length ||
+        segments.some(
+          (segment) =>
+            /^(?:__proto__|prototype|constructor|con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(
+              segment
+            ) || /[ :]|[. ]$/.test(segment)
+        )
+      )
+        throw unsafe('ambiguous entry name');
+      const canonical = segments.join('/').toLowerCase();
+      if (this.strictPaths.has(canonical)) throw unsafe('duplicate entry path');
+      this.strictPaths.add(canonical);
+    }
+    return segments;
   }
 
   checkDeclaredTotals(entryCount: number, declaredBytes: number) {
@@ -175,13 +196,16 @@ export class ExtractionSink {
     }
   }
 
-  addDirectory(rawName: string) {
+  addDirectory(rawName: string, payloadSize = 0) {
     this.countEntry(rawName);
+    if (this.inspectAllFiles && payloadSize !== 0)
+      throw unsafe('directory contains payload');
     this.stats.directories += 1;
   }
 
   addLink(rawName: string, target: string, kind: 'symlink' | 'hardlink') {
     const segments = this.countEntry(rawName);
+    if (this.inspectAllFiles) throw unsafe(`${kind} entry`);
     if (
       target.length > MAX_LINK_TARGET_LENGTH ||
       !linkStaysInside(segments, target, kind)
@@ -235,9 +259,27 @@ export class ExtractionSink {
     } finally {
       await handle.close();
     }
+    if (
+      this.inspectAllFiles &&
+      declaredSize !== undefined &&
+      entryBytes !== declaredSize
+    )
+      throw new ArchiveError(
+        'CORRUPT_ARCHIVE',
+        'Archive entry size does not match its inventory.'
+      );
     this.stats.filesWritten += 1;
     this.files.push(target);
     return target;
+  }
+
+  verifyProcessedCount(expected: number) {
+    if (
+      this.inspectAllFiles &&
+      (this.stats.entries !== expected ||
+        this.stats.filesWritten + this.stats.directories !== expected)
+    )
+      throw unsafe('archive inventory mismatch');
   }
 
   private uniqueName(segments: string[]): string {

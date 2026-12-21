@@ -5,11 +5,24 @@ import path from 'node:path';
 import dicomParser from 'dicom-parser';
 import { archiveLimits } from '../archive/archive.service';
 import { StrictImportError, type StrictInstance, validUid } from './manifest';
+import {
+  elementComplete,
+  inspectPart10Meta,
+  scanTopLevel,
+} from './strict-elements';
 
 const DICOMDIR_CLASS = '1.2.840.10008.1.3.10';
 const CT_CLASS = '1.2.840.10008.5.1.4.1.1.2';
 const IMPLICIT_LE = '1.2.840.10008.1.2';
 const EXPLICIT_LE = '1.2.840.10008.1.2.1';
+const DEFLATED_LE = '1.2.840.10008.1.2.1.99';
+const KNOWN_IMAGE_CLASSES = new Set([
+  CT_CLASS,
+  '1.2.840.10008.5.1.4.1.1.2.1', // Enhanced CT
+  '1.2.840.10008.5.1.4.1.1.4', // MR
+  '1.2.840.10008.5.1.4.1.1.1', // CR
+  '1.2.840.10008.5.1.4.1.1.7', // Secondary Capture
+]);
 
 type DataSet = dicomParser.DataSet;
 export type StrictCandidate =
@@ -29,6 +42,7 @@ export interface PatientEvidence {
   readonly issuer: string | null;
   readonly birthDate: string | null;
   readonly patientName: string | null;
+  readonly patientNameUnverifiable: boolean;
 }
 
 /** UI values are inspected as bytes; legacy metadata normalization is untouched. */
@@ -42,6 +56,8 @@ export const strictUid = (
     if (required) throw new StrictImportError('INVALID_UID');
     return null;
   }
+  if (!elementComplete(element, data.byteArray.length))
+    throw new StrictImportError('INVALID_UID');
   const raw = data.byteArray.subarray(
     element.dataOffset,
     element.dataOffset + element.length
@@ -73,6 +89,8 @@ const textValue = (
 ): string | null => {
   const element = data.elements[tag];
   if (!element) return null;
+  if (!elementComplete(element, data.byteArray.length))
+    throw new StrictImportError('MALFORMED_PATIENT_METADATA');
   const raw = data.byteArray.subarray(
     element.dataOffset,
     element.dataOffset + element.length
@@ -89,12 +107,14 @@ const textValue = (
   try {
     value =
       encoding === 'utf-8'
-        ? new TextDecoder('utf-8', { fatal: true }).decode(raw)
+        ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw)
         : Buffer.from(raw).toString(encoding);
   } catch {
     throw new StrictImportError('MALFORMED_PATIENT_METADATA');
   }
   if (encoding === 'ascii' && [...raw].some((byte) => byte > 127))
+    throw new StrictImportError('MALFORMED_PATIENT_METADATA');
+  if (value.includes('\ufeff'))
     throw new StrictImportError('MALFORMED_PATIENT_METADATA');
   // DICOM text VRs use one trailing space for even-length padding. Preserve
   // significant whitespace: never trim arbitrary leading/internal characters.
@@ -106,12 +126,30 @@ const textValue = (
 };
 
 const patientEvidence = (data: DataSet): PatientEvidence => {
-  const charset = textValue(data, 'x00080005', 'ISO_IR 6') || 'ISO_IR 6';
-  if (!['ISO_IR 6', 'ISO_IR 100', 'ISO_IR 192'].includes(charset))
+  let charset: string;
+  try {
+    charset = textValue(data, 'x00080005', 'ISO_IR 6') || 'ISO_IR 6';
+  } catch {
+    if (data.elements.x00100020 || data.elements.x00100021)
+      throw new StrictImportError('MALFORMED_PATIENT_METADATA');
+    charset = 'UNVERIFIABLE';
+  }
+  const supported = ['ISO_IR 6', 'ISO_IR 100', 'ISO_IR 192'].includes(charset);
+  if (!supported && (data.elements.x00100020 || data.elements.x00100021))
     throw new StrictImportError('MALFORMED_PATIENT_METADATA');
-  const patientId = textValue(data, 'x00100020', charset);
-  const issuer = textValue(data, 'x00100021', charset);
-  const patientName = textValue(data, 'x00100010', charset);
+  const patientId = supported ? textValue(data, 'x00100020', charset) : null;
+  const issuer = supported ? textValue(data, 'x00100021', charset) : null;
+  let patientName: string | null = null;
+  let patientNameUnverifiable = false;
+  if (data.elements.x00100010) {
+    if (supported) {
+      try {
+        patientName = textValue(data, 'x00100010', charset);
+      } catch {
+        patientNameUnverifiable = true;
+      }
+    } else patientNameUnverifiable = true;
+  }
   const birthDate = textValue(data, 'x00100030', 'ISO_IR 6');
   if (birthDate && !/^\d{8}$/.test(birthDate))
     throw new StrictImportError('MALFORMED_PATIENT_METADATA');
@@ -127,7 +165,7 @@ const patientEvidence = (data: DataSet): PatientEvidence => {
     )
       throw new StrictImportError('MALFORMED_PATIENT_METADATA');
   }
-  return { patientId, issuer, patientName, birthDate };
+  return { patientId, issuer, patientName, birthDate, patientNameUnverifiable };
 };
 
 /** No demographic value is returned in the diagnostic counts. */
@@ -153,12 +191,20 @@ export const checkPatientConsistency = (items: readonly PatientEvidence[]) => {
     ).length,
     differingNames:
       new Set(items.map((item) => item.patientName).filter(Boolean)).size > 1,
+    undecodablePatientNames: items.filter(
+      (item) => item.patientNameUnverifiable
+    ).length,
   };
 };
 
 const hasPart10 = (bytes: Uint8Array) =>
   bytes.length >= 132 &&
   Buffer.from(bytes.subarray(128, 132)).toString('ascii') === 'DICM';
+
+const suspectDamagedPart10 = (bytes: Buffer) =>
+  bytes.length >= 136 &&
+  (bytes.subarray(0, 128).every((byte) => byte === 0) ||
+    (bytes.readUInt16LE(132) === 2 && bytes.readUInt16LE(134) === 0));
 
 const definiteAuxiliary = (bytes: Uint8Array) => {
   const head = Buffer.from(bytes.subarray(0, 8));
@@ -218,15 +264,23 @@ const parsedDataSet = (
   damagedPayload: boolean;
 } => {
   if (hasPart10(bytes)) {
+    const meta = inspectPart10Meta(bytes);
+    const transferSyntax = strictUid(meta, 'x00020010') as string;
+    if (transferSyntax === DEFLATED_LE)
+      throw new StrictImportError('DEFLATED_TRANSFER_SYNTAX_UNSUPPORTED');
+    const scan = scanTopLevel(bytes, meta.position, transferSyntax);
     const parsed = parseWithFallback(bytes);
     if (!parsed) throw new StrictImportError('UNIDENTIFIABLE_DICOM');
-    const transferSyntax = strictUid(parsed.data, 'x00020010');
     return {
       ...parsed,
-      transferSyntax: transferSyntax as string,
+      transferSyntax,
       part10: true,
+      damagedPayload:
+        parsed.damagedPayload || (!!scan.pixel && !scan.pixelComplete),
     };
   }
+  if (suspectDamagedPart10(bytes))
+    throw new StrictImportError('UNIDENTIFIABLE_DICOM');
   if (definiteAuxiliary(bytes))
     throw new StrictImportError('CONFIRMED_NON_DICOM');
   const parsed: {
@@ -243,7 +297,13 @@ const parsedDataSet = (
       strictUid(data, 'x0020000d');
       strictUid(data, 'x0020000e');
       strictUid(data, 'x00080018');
-      parsed.push({ ...result, transferSyntax });
+      const scan = scanTopLevel(bytes, 0, transferSyntax);
+      parsed.push({
+        ...result,
+        transferSyntax,
+        damagedPayload:
+          result.damagedPayload || (!!scan.pixel && !scan.pixelComplete),
+      });
     } catch {
       // Another interpretation may still be valid.
     }
@@ -272,8 +332,26 @@ const nativeUsability = (
   const highBit = data.uint16('x00280102');
   const signed = data.uint16('x00280103');
   const photo = data.string('x00280004')?.replace(/ $/, '');
-  const orientation = data.string('x00200037')?.split('\\').map(Number);
-  const position = data.string('x00200032')?.split('\\').map(Number);
+  const numbers = (tag: string, count: number) => {
+    const value = data.string(tag);
+    if (!value) return null;
+    const parts = value.split('\\');
+    if (parts.length !== count || parts.some((part) => !part.trim()))
+      return null;
+    const values = parts.map(Number);
+    return values.every(Number.isFinite) ? values : null;
+  };
+  const orientation = numbers('x00200037', 6);
+  const position = numbers('x00200032', 3);
+  const spacing = numbers('x00280030', 2);
+  const dot = (a: number[], b: number[]) =>
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const validPlane =
+    !!orientation &&
+    Math.abs(dot(orientation.slice(0, 3), orientation.slice(0, 3)) - 1) <
+      1e-3 &&
+    Math.abs(dot(orientation.slice(3), orientation.slice(3)) - 1) < 1e-3 &&
+    Math.abs(dot(orientation.slice(0, 3), orientation.slice(3))) < 1e-3;
   if (
     !rows ||
     !columns ||
@@ -284,10 +362,10 @@ const nativeUsability = (
     highBit !== stored - 1 ||
     ![0, 1].includes(signed ?? -1) ||
     photo !== 'MONOCHROME2' ||
-    orientation?.length !== 6 ||
-    !orientation.every(Number.isFinite) ||
-    position?.length !== 3 ||
-    !position.every(Number.isFinite)
+    !validPlane ||
+    !position ||
+    !spacing ||
+    spacing.some((value) => value <= 0)
   )
     return 'UNSUPPORTED_REPRESENTATION';
   const expected = rows * columns * 2;
@@ -295,6 +373,10 @@ const nativeUsability = (
   const pixel = data.elements.x7fe00010;
   if (!pixel) return 'PIXEL_DATA_MISSING';
   if (pixel.encapsulatedPixelData) return 'UNSUPPORTED_REPRESENTATION';
+  if (transferSyntax === EXPLICIT_LE && pixel.vr !== 'OW')
+    return 'UNSUPPORTED_REPRESENTATION';
+  if (!elementComplete(pixel, data.byteArray.length))
+    return 'PIXEL_DATA_INCOMPLETE';
   if (pixel.length !== expected) return 'PIXEL_DATA_INCOMPLETE';
   return null;
 };
@@ -319,7 +401,16 @@ export const classifyStrictBytes = (
   const metaClass = part10 ? strictUid(data, 'x00020002') : null;
   const metaSop = part10 ? strictUid(data, 'x00020003') : null;
   if (metaClass === DICOMDIR_CLASS) {
-    if (!data.elements.x00041130 || !data.elements.x00041220)
+    if (
+      !data.elements.x00041130 ||
+      !data.elements.x00041220 ||
+      data.elements.x00041220.vr !== 'SQ' ||
+      data.elements.x7fe00010 ||
+      data.elements.x0020000d ||
+      data.elements.x0020000e ||
+      data.elements.x00080018 ||
+      data.elements.x00080016
+    )
       throw new StrictImportError('UNIDENTIFIABLE_DICOM');
     return { kind: 'EXCLUDED_DICOMDIR', reason: 'VERIFIED_DICOMDIR' };
   }
@@ -330,11 +421,13 @@ export const classifyStrictBytes = (
   if (part10 && (metaClass !== sopClassUid || metaSop !== sopInstanceUid))
     throw new StrictImportError('FILE_META_IDENTITY_CONFLICT');
   // A valid UID alone does not make an unsupported clinical object an image.
-  if (!['1.2.840.10008.5.1.4.1.1.2'].includes(sopClassUid))
+  if (!KNOWN_IMAGE_CLASSES.has(sopClassUid))
     throw new StrictImportError('UNSUPPORTED_DICOM_OBJECT');
   const patient = patientEvidence(data);
   const reason = damagedPayload
     ? 'PIXEL_DATA_INCOMPLETE'
+    : !part10
+    ? 'UNSUPPORTED_RAW_DATASET'
     : nativeUsability(data, transferSyntax, sopClassUid);
   return {
     kind: 'IMAGE',
@@ -357,7 +450,8 @@ export const classifyStrictBytes = (
 export const readStableFile = async (
   filePath: string,
   expectedFileId?: string,
-  maxBytes = archiveLimits.maxEntryBytes
+  maxBytes = archiveLimits.maxEntryBytes,
+  origin: 'STAGED' | 'EXISTING' = 'EXISTING'
 ) => {
   const beforePath = await realpath(filePath);
   const handle = await open(beforePath, constants.O_RDONLY);
@@ -371,8 +465,10 @@ export const readStableFile = async (
       (expectedFileId && expectedFileId !== fileId)
     )
       throw new StrictImportError(
-        'UNSAFE_OR_OVERSIZED_FILE',
-        'READINESS_REQUIRED'
+        origin === 'STAGED'
+          ? 'INVALID_STAGED_FILE'
+          : 'EXISTING_FILE_UNVERIFIABLE',
+        origin === 'STAGED' ? 'REJECTED' : 'READINESS_REQUIRED'
       );
     const bytes = await handle.readFile();
     const after = await handle.stat({ bigint: true });
@@ -405,6 +501,7 @@ export const hashStableFile = async (
   maxBytes = archiveLimits.maxUploadBytes
 ) => {
   const beforePath = await realpath(filePath);
+  const parentBefore = await stat(path.dirname(beforePath), { bigint: true });
   const handle = await open(beforePath, constants.O_RDONLY);
   try {
     const before = await handle.stat({ bigint: true });
@@ -419,6 +516,7 @@ export const hashStableFile = async (
     const after = await handle.stat({ bigint: true });
     const afterPath = await realpath(filePath);
     const pathStat = await stat(afterPath, { bigint: true });
+    const parentAfter = await stat(path.dirname(afterPath), { bigint: true });
     if (
       beforePath !== afterPath ||
       before.dev !== after.dev ||
@@ -428,7 +526,11 @@ export const hashStableFile = async (
       before.mtimeNs !== after.mtimeNs ||
       before.ctimeNs !== after.ctimeNs ||
       pathStat.dev !== after.dev ||
-      pathStat.ino !== after.ino
+      pathStat.ino !== after.ino ||
+      parentBefore.dev !== parentAfter.dev ||
+      parentBefore.ino !== parentAfter.ino ||
+      parentBefore.ctimeNs !== parentAfter.ctimeNs ||
+      parentBefore.mtimeNs !== parentAfter.mtimeNs
     )
       throw new StrictImportError(
         'FILE_CHANGED_DURING_VERIFICATION',
@@ -438,6 +540,10 @@ export const hashStableFile = async (
       sha256: hash.digest('hex'),
       byteLength: length,
       fileId: `${before.dev}:${before.ino}`,
+      mtimeNs: String(after.mtimeNs),
+      ctimeNs: String(after.ctimeNs),
+      parentCtimeNs: String(parentAfter.ctimeNs),
+      parentMtimeNs: String(parentAfter.mtimeNs),
     };
   } finally {
     await handle.close();
@@ -455,7 +561,12 @@ export const classifyStrictFile = async (
     ]);
     if (!insideRoot(root, target))
       throw new StrictImportError('UNSAFE_STAGED_FILE', 'RETRYABLE');
-    const { bytes, fileId } = await readStableFile(filePath);
+    const { bytes, fileId } = await readStableFile(
+      filePath,
+      undefined,
+      archiveLimits.maxEntryBytes,
+      'STAGED'
+    );
     return classifyStrictBytes(bytes, filePath, fileId);
   } catch (error) {
     if (error instanceof StrictImportError) throw error;

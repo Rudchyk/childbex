@@ -67,6 +67,7 @@ export interface SyntheticDicomOptions {
   ushorts?: Partial<Record<SyntheticUShortAttribute, number | null>>;
   /** File meta Transfer Syntax UID (default explicit VR LE); null omits it. */
   transferSyntaxUid?: string | null;
+  pixelDataVr?: 'OW' | 'OB';
   /** Override file-meta identities without changing Dataset identity. */
   mediaStorageSopInstanceUid?: string;
   mediaStorageSopClassUid?: string;
@@ -168,11 +169,12 @@ export const makeSyntheticDicom = ({
   attributes = {},
   ushorts = {},
   transferSyntaxUid = EXPLICIT_VR_LE,
+  pixelDataVr = 'OW',
   mediaStorageSopInstanceUid,
   mediaStorageSopClassUid,
   encapsulatedPixelData,
 }: SyntheticDicomOptions = {}): Buffer => {
-  const explicit = part10;
+  const explicit = part10 && transferSyntaxUid !== '1.2.840.10008.1.2';
   const sopInstanceUid = `2.25.1000000000000000000000000${instance}`;
 
   const texts: Record<SyntheticTextAttribute, string | null> = {
@@ -239,7 +241,7 @@ export const makeSyntheticDicom = ({
       : element(
           0x7fe0,
           0x0010,
-          'OW',
+          pixelDataVr,
           Buffer.alloc(pixelDataBytes ?? rows * cols * 2),
           explicit
         ),

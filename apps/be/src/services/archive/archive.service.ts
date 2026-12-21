@@ -112,6 +112,7 @@ export const extractArchive = async (
     } else {
       await extractTar(archivePath, detected.format, sink, signal);
     }
+    sink.verifyProcessedCount(sink.stats.entries);
   } catch (error) {
     throw toArchiveError(error, signal);
   }

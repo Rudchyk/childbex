@@ -2,6 +2,8 @@
 
 Implementation baseline: `5e50f04944a55e637f031dc330cd79154da68b84` on `feat/101-research-project-import`. This record covers D.2–D.4 implementation QA. Independent audit and production readiness remain unverified. The external completion endpoint remains `409 PROJECT_IMPORT_NOT_READY`; the existing authorized committed-receipt replay remains intact. No publication, membership, receipt, final placement, or clinical evidence write is implemented here.
 
+The subsequent independent audit returned FAIL with two High, seven Medium and eight Low findings. The owner-approved D.5 remediation, findings, test evidence and remaining release blockers are recorded separately in [phase-101.3D.5.md](phase-101.3D.5.md). This D.2–D.4 record remains historical evidence and does not supersede the D.5 revalidation contract.
+
 ## Approved decisions and phase boundary
 
 1. Canonical Manifest v1 contains Study UID, Series UID, and the complete SOP UID, actual file SHA-256, byte-length set. Patient UUID is a separate mandatory binding; Project ID is absent from the physical digest.

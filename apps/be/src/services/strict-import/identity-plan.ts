@@ -93,6 +93,7 @@ export interface ValidatedImportPlan {
     readonly missingPatientId: number;
     readonly missingIssuer: number;
     readonly differingNames: boolean;
+    readonly undecodablePatientNames: number;
   };
   /** The plan is valid only while its private workspace and observed state exist. */
   readonly revalidateAtPublication: true;
@@ -236,109 +237,114 @@ export const resolveStrictIdentity = async (
   const sopUids = incoming.flatMap((item) =>
     item.manifest.instances.map((entry) => entry.sopInstanceUid)
   );
-  const observation = await db.transaction(
-    { isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ },
-    async (transaction) => {
-      await db.query('SET TRANSACTION READ ONLY', { transaction });
-      const [intent] = await read<ProjectImportAttributes>(
-        db,
-        `SELECT "uploadId", "sessionVersion", "storageId", "projectId", "actorId", "targetKind",
+  const observation = await db
+    .transaction(
+      { isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ },
+      async (transaction) => {
+        await db.query('SET TRANSACTION READ ONLY', { transaction });
+        const [intent] = await read<ProjectImportAttributes>(
+          db,
+          `SELECT "uploadId", "sessionVersion", "storageId", "projectId", "actorId", "targetKind",
                 "patientId", "declaredSize", "archiveExtension", "archiveSha256",
                 state, "expiresAt" FROM project_imports WHERE "uploadId" = $1`,
-        [binding.uploadId],
-        transaction
-      );
-      if (
-        !intent ||
-        intent.sessionVersion !== 3 ||
-        intent.storageId !== binding.storageId ||
-        intent.projectId !== binding.projectId ||
-        intent.actorId !== actorId ||
-        intent.targetKind !== binding.targetKind ||
-        intent.patientId !== binding.patientId ||
-        intent.state !== 'HASH_BOUND' ||
-        intent.archiveSha256 !== binding.archiveSha256 ||
-        Number(intent.declaredSize) !== Number(binding.declaredSize) ||
-        intent.archiveExtension !== binding.archiveExtension ||
-        now.getTime() >= new Date(intent.expiresAt).getTime()
-      )
-        throw new StrictImportError('INTENT_BINDING_INVALID');
-      const [project] = await read<{ status: string }>(
-        db,
-        'SELECT status FROM research_projects WHERE id = $1',
-        [binding.projectId],
-        transaction
-      );
-      if (project?.status !== 'ACTIVE')
-        throw new StrictImportError('PROJECT_NOT_ACTIVE');
-      const [patient] = await read<{ id: string; deletedAt: Date | null }>(
-        db,
-        'SELECT id, "deletedAt" FROM patients WHERE id = $1',
-        [binding.patientId],
-        transaction
-      );
-      if (
-        binding.targetKind === 'NEW'
-          ? !!patient
-          : !patient || !!patient.deletedAt
-      )
-        throw new StrictImportError('PATIENT_TARGET_INVALID');
-      if (binding.targetKind === 'EXISTING') {
-        const [member] = await read<{ present: boolean }>(
-          db,
-          `SELECT EXISTS(SELECT 1 FROM project_series ps JOIN series se ON se.id = ps."seriesId"
-             JOIN studies st ON st.id = se."studyId"
-             WHERE ps."projectId" = $1 AND st."patientId" = $2) AS present`,
-          [binding.projectId, binding.patientId],
+          [binding.uploadId],
           transaction
         );
-        if (!member?.present)
+        if (
+          !intent ||
+          intent.sessionVersion !== 3 ||
+          intent.storageId !== binding.storageId ||
+          intent.projectId !== binding.projectId ||
+          intent.actorId !== actorId ||
+          intent.targetKind !== binding.targetKind ||
+          intent.patientId !== binding.patientId ||
+          intent.state !== 'HASH_BOUND' ||
+          intent.archiveSha256 !== binding.archiveSha256 ||
+          Number(intent.declaredSize) !== Number(binding.declaredSize) ||
+          intent.archiveExtension !== binding.archiveExtension ||
+          now.getTime() >= new Date(intent.expiresAt).getTime()
+        )
+          throw new StrictImportError('INTENT_BINDING_INVALID');
+        const [project] = await read<{ status: string }>(
+          db,
+          'SELECT status FROM research_projects WHERE id = $1',
+          [binding.projectId],
+          transaction
+        );
+        if (project?.status !== 'ACTIVE')
+          throw new StrictImportError('PROJECT_NOT_ACTIVE');
+        const [patient] = await read<{ id: string; deletedAt: Date | null }>(
+          db,
+          'SELECT id, "deletedAt" FROM patients WHERE id = $1',
+          [binding.patientId],
+          transaction
+        );
+        if (
+          binding.targetKind === 'NEW'
+            ? !!patient
+            : !patient || !!patient.deletedAt
+        )
           throw new StrictImportError('PATIENT_TARGET_INVALID');
-      }
-      const studies = await read<StudyRow>(
-        db,
-        'SELECT id, "patientId", "studyInstanceUid" FROM studies WHERE "studyInstanceUid" = ANY($1::text[])',
-        [studyUids],
-        transaction
-      );
-      const series = await read<SeriesRow>(
-        db,
-        `SELECT se.id, se."studyId", se."seriesInstanceUid", st."patientId", st."studyInstanceUid"
+        if (binding.targetKind === 'EXISTING') {
+          const [member] = await read<{ present: boolean }>(
+            db,
+            `SELECT EXISTS(SELECT 1 FROM project_series ps JOIN series se ON se.id = ps."seriesId"
+             JOIN studies st ON st.id = se."studyId"
+             WHERE ps."projectId" = $1 AND st."patientId" = $2) AS present`,
+            [binding.projectId, binding.patientId],
+            transaction
+          );
+          if (!member?.present)
+            throw new StrictImportError('PATIENT_TARGET_INVALID');
+        }
+        const studies = await read<StudyRow>(
+          db,
+          'SELECT id, "patientId", "studyInstanceUid" FROM studies WHERE "studyInstanceUid" = ANY($1::text[])',
+          [studyUids],
+          transaction
+        );
+        const series = await read<SeriesRow>(
+          db,
+          `SELECT se.id, se."studyId", se."seriesInstanceUid", st."patientId", st."studyInstanceUid"
          FROM series se JOIN studies st ON st.id = se."studyId"
          WHERE se."seriesInstanceUid" = ANY($1::text[])`,
-        [seriesUids],
-        transaction
-      );
-      const images = await read<ImageRow>(
-        db,
-        `SELECT id, "seriesId", "sopInstanceUid", "studyInstanceUid",
+          [seriesUids],
+          transaction
+        );
+        const images = await read<ImageRow>(
+          db,
+          `SELECT id, "seriesId", "sopInstanceUid", "studyInstanceUid",
                 "seriesInstanceUid", source, "fileSha256", "fileSize"
          FROM patients_images WHERE "seriesId" = ANY($1::uuid[])
            OR "sopInstanceUid" = ANY($2::text[])`,
-        [series.map((row) => row.id), sopUids],
-        transaction
-      );
-      const [count] = await read<{ count: string }>(
-        db,
-        'SELECT count(*)::text AS count FROM patients_images',
-        [],
-        transaction
-      );
-      const membership = await read<{ seriesId: string }>(
-        db,
-        'SELECT "seriesId" FROM project_series WHERE "projectId" = $1 AND "seriesId" = ANY($2::uuid[])',
-        [binding.projectId, series.map((row) => row.id)],
-        transaction
-      );
-      return {
-        studies,
-        series,
-        images,
-        globalCount: BigInt(count.count),
-        memberIds: new Set(membership.map((row) => row.seriesId)),
-      };
-    }
-  );
+          [series.map((row) => row.id), sopUids],
+          transaction
+        );
+        const [count] = await read<{ count: string }>(
+          db,
+          'SELECT count(*)::text AS count FROM patients_images',
+          [],
+          transaction
+        );
+        const membership = await read<{ seriesId: string }>(
+          db,
+          'SELECT "seriesId" FROM project_series WHERE "projectId" = $1 AND "seriesId" = ANY($2::uuid[])',
+          [binding.projectId, series.map((row) => row.id)],
+          transaction
+        );
+        return {
+          studies,
+          series,
+          images,
+          globalCount: BigInt(count.count),
+          memberIds: new Set(membership.map((row) => row.seriesId)),
+        };
+      }
+    )
+    .catch((error: unknown) => {
+      if (error instanceof StrictImportError) throw error;
+      throw new StrictImportError('DATABASE_UNAVAILABLE', 'RETRYABLE');
+    });
   for (const study of observation.studies) {
     if (study.patientId !== binding.patientId)
       throw new StrictImportError('STUDY_PATIENT_CONFLICT');
@@ -499,7 +505,11 @@ export const withValidatedProjectImportPlan = async <T>(
     const finalArchive = await verifyArchiveProvenance(assembledPath, binding);
     if (
       finalArchive.sha256 !== archiveSha256 ||
-      finalArchive.fileId !== archive.fileId
+      finalArchive.fileId !== archive.fileId ||
+      finalArchive.mtimeNs !== archive.mtimeNs ||
+      finalArchive.ctimeNs !== archive.ctimeNs ||
+      finalArchive.parentCtimeNs !== archive.parentCtimeNs ||
+      finalArchive.parentMtimeNs !== archive.parentMtimeNs
     )
       throw new StrictImportError(
         'ARCHIVE_CHANGED_DURING_PLANNING',
@@ -511,8 +521,17 @@ export const withValidatedProjectImportPlan = async <T>(
       projectId
     );
     if (
+      finalBinding.binding.uploadId !== uploadId ||
+      finalBinding.binding.projectId !== projectId ||
+      finalBinding.binding.actorId !== actor.id ||
+      finalBinding.binding.sessionVersion !== 3 ||
+      finalBinding.binding.state !== 'HASH_BOUND' ||
+      new Date(finalBinding.binding.expiresAt).getTime() <= Date.now() ||
+      finalBinding.assembledPath !== assembledPath ||
       finalBinding.binding.archiveSha256 !== archiveSha256 ||
       finalBinding.binding.storageId !== binding.storageId ||
+      finalBinding.binding.declaredSize !== binding.declaredSize ||
+      finalBinding.binding.archiveExtension !== binding.archiveExtension ||
       finalBinding.binding.targetKind !== binding.targetKind ||
       finalBinding.binding.patientId !== binding.patientId
     )

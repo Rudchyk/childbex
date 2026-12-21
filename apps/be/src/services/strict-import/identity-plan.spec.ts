@@ -78,6 +78,7 @@ interface Fixture {
   fileSource?: string;
   projectStatus?: string;
   intentState?: string;
+  patientDeleted?: boolean;
   extraImage?: boolean;
 }
 
@@ -132,7 +133,12 @@ const fakeDatabase = (
       if (sql.includes('FROM patients WHERE'))
         return intent.targetKind === 'NEW'
           ? []
-          : [{ id: patientId, deletedAt: null }];
+          : [
+              {
+                id: patientId,
+                deletedAt: fixture.patientDeleted ? new Date() : null,
+              },
+            ];
       if (sql.includes('SELECT EXISTS(SELECT 1 FROM project_series'))
         return [{ present: true }];
       if (sql.includes('FROM studies WHERE'))
@@ -186,6 +192,35 @@ describe('strict identity resolver without a database connection', () => {
   });
   afterAll(async () => {
     if (root) await rm(root, { recursive: true, force: true });
+  });
+
+  it('classifies a database outage as retryable, never as physical absence', async () => {
+    const offline = {
+      transaction: async () => {
+        throw new Error('synthetic connection failure');
+      },
+    } as unknown as Sequelize;
+    await expect(
+      resolveStrictIdentity(
+        offline,
+        binding(),
+        actorId,
+        incoming,
+        new Date(),
+        root
+      )
+    ).rejects.toMatchObject({
+      code: 'DATABASE_UNAVAILABLE',
+      kind: 'RETRYABLE',
+    });
+  });
+
+  it('rejects a trashed EXISTING patient even if a stale membership appears visible', async () => {
+    const intent = binding('EXISTING');
+    const { db } = fakeDatabase(intent, { patientDeleted: true, member: true });
+    await expect(
+      resolveStrictIdentity(db, intent, actorId, incoming, new Date(), root)
+    ).rejects.toThrow('PATIENT_TARGET_INVALID');
   });
 
   it('returns NEW_SERIES only with a complete global absence observation and no writes', async () => {

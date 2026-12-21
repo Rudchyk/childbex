@@ -1,4 +1,5 @@
 import { createReadStream } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { Readable, pipeline } from 'node:stream';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { createGunzip } from 'node:zlib';
@@ -79,7 +80,7 @@ export const extractTar = async (
           );
           break;
         case 'directory':
-          sink.addDirectory(header.name);
+          sink.addDirectory(header.name, header.size);
           break;
         case 'symlink':
         case 'link':
@@ -100,11 +101,123 @@ export const extractTar = async (
   }
 };
 
+/** The ZIP library indexes names in an object, so strict mode uses its
+ * per-central-directory-entry event instead and verifies each local header. */
+const verifyZipLocalHeader = async (
+  file: Awaited<ReturnType<typeof open>>,
+  entry: StreamZip.ZipEntry,
+  archiveSize: number
+) => {
+  const unsafe = () =>
+    new ArchiveError(
+      'CORRUPT_ARCHIVE',
+      'ZIP inventory does not match its local entry.'
+    );
+  if (
+    !Number.isSafeInteger(entry.offset) ||
+    entry.offset < 0 ||
+    entry.name.includes('\ufffd')
+  )
+    throw unsafe();
+  const header = Buffer.alloc(30);
+  if (
+    (await file.read(header, 0, 30, entry.offset)).bytesRead !== 30 ||
+    header.readUInt32LE(0) !== 0x04034b50
+  )
+    throw unsafe();
+  const nameLength = header.readUInt16LE(26);
+  const extraLength = header.readUInt16LE(28);
+  const name = Buffer.alloc(nameLength);
+  if (
+    (await file.read(name, 0, nameLength, entry.offset + 30)).bytesRead !==
+      nameLength ||
+    name.toString('utf8') !== entry.name ||
+    header.readUInt16LE(6) !== entry.flags ||
+    header.readUInt16LE(8) !== entry.method ||
+    !Number.isSafeInteger(
+      entry.offset + 30 + nameLength + extraLength + entry.compressedSize
+    ) ||
+    entry.offset + 30 + nameLength + extraLength + entry.compressedSize >
+      archiveSize
+  )
+    throw unsafe();
+  const localSize = header.readUInt32LE(22);
+  const localCompressed = header.readUInt32LE(18);
+  if (
+    !(entry.flags & 0x8) &&
+    ((localSize !== 0xffffffff && localSize !== entry.size) ||
+      (localCompressed !== 0xffffffff &&
+        localCompressed !== entry.compressedSize))
+  )
+    throw unsafe();
+};
+
 const S_IFMT = 0o170000;
 const S_IFREG = 0o100000;
 const S_IFDIR = 0o040000;
 const S_IFLNK = 0o120000;
 const ZIP_HOST_UNIX = 3;
+
+/** Reject a central directory whose declared count hides additional records. */
+const verifyZipCentralEnvelope = async (
+  file: Awaited<ReturnType<typeof open>>,
+  entries: readonly StreamZip.ZipEntry[]
+) => {
+  const invalid = () =>
+    new ArchiveError(
+      'CORRUPT_ARCHIVE',
+      'ZIP central-directory inventory is incomplete.'
+    );
+  const size = (await file.stat()).size;
+  const tailSize = Math.min(size, 65557);
+  const tail = Buffer.alloc(tailSize);
+  if (
+    (await file.read(tail, 0, tailSize, size - tailSize)).bytesRead !== tailSize
+  )
+    throw invalid();
+  let end = -1;
+  for (let offset = tailSize - 22; offset >= 0; offset--) {
+    if (
+      tail.readUInt32LE(offset) === 0x06054b50 &&
+      offset + 22 + tail.readUInt16LE(offset + 20) === tailSize
+    ) {
+      end = offset;
+      break;
+    }
+  }
+  if (
+    end < 0 ||
+    tail.readUInt16LE(end + 4) !== 0 ||
+    tail.readUInt16LE(end + 6) !== 0 ||
+    tail.readUInt16LE(end + 8) !== tail.readUInt16LE(end + 10) ||
+    tail.readUInt16LE(end + 10) === 0xffff
+  )
+    throw invalid();
+  const count = tail.readUInt16LE(end + 10);
+  const centralSize = tail.readUInt32LE(end + 12);
+  const centralStart = tail.readUInt32LE(end + 16);
+  const endAbsolute = size - tailSize + end;
+  if (
+    centralSize === 0xffffffff ||
+    centralStart === 0xffffffff ||
+    count !== entries.length ||
+    centralStart + centralSize !== endAbsolute
+  )
+    throw invalid();
+  let cursor = centralStart;
+  for (const entry of entries) {
+    const fields = entry as StreamZip.ZipEntry & {
+      headerOffset: number;
+      fnameLen: number;
+      extraLen: number;
+      comLen: number;
+    };
+    if (fields.headerOffset !== cursor) throw invalid();
+    cursor += 46 + fields.fnameLen + fields.extraLen + fields.comLen;
+  }
+  if (cursor !== endAbsolute) throw invalid();
+  return centralStart;
+};
 
 export const extractZip = async (
   archivePath: string,
@@ -116,14 +229,34 @@ export const extractZip = async (
     file: archivePath,
     skipEntryNameValidation: true,
   });
+  const inventory: StreamZip.ZipEntry[] = [];
+  if (sink.strict) zip.on('entry', (entry) => inventory.push(entry));
+  let file: Awaited<ReturnType<typeof open>> | null = null;
   try {
-    const entries = Object.values(await zip.entries());
+    file = sink.strict ? await open(archivePath, 'r') : null;
+    let centralStart = file ? (await file.stat()).size : 0;
+    const entries = sink.strict
+      ? inventory
+      : Object.values(await zip.entries());
+    if (sink.strict) {
+      const declaredCount = await zip.entriesCount;
+      if (inventory.length !== declaredCount)
+        throw new ArchiveError(
+          'CORRUPT_ARCHIVE',
+          'ZIP central-directory inventory is incomplete.'
+        );
+      centralStart = await verifyZipCentralEnvelope(
+        file as Awaited<ReturnType<typeof open>>,
+        inventory
+      );
+    }
     sink.checkDeclaredTotals(
       entries.length,
       entries.reduce((sum, e) => sum + (e.isDirectory ? 0 : e.size), 0)
     );
     for (const entry of entries) {
       signal.throwIfAborted();
+      if (file) await verifyZipLocalHeader(file, entry, centralStart);
       if (entry.encrypted) {
         throw new ArchiveError(
           'UNSUPPORTED_FORMAT',
@@ -138,7 +271,7 @@ export const extractZip = async (
         verMade >> 8 === ZIP_HOST_UNIX ? (attr >>> 16) & S_IFMT : 0;
 
       if (entry.isDirectory || unixMode === S_IFDIR) {
-        sink.addDirectory(entry.name);
+        sink.addDirectory(entry.name, entry.size + entry.compressedSize);
       } else if (unixMode === S_IFLNK) {
         const target =
           entry.size <= 4096
@@ -155,7 +288,9 @@ export const extractZip = async (
         sink.rejectEntryType(entry.name, `mode ${unixMode.toString(8)}`);
       }
     }
+    sink.verifyProcessedCount(entries.length);
   } finally {
+    await file?.close();
     await zip.close().catch(noop);
   }
 };
