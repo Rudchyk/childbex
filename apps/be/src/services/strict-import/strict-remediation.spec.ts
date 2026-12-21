@@ -17,6 +17,7 @@ import {
   buildZip,
   makeSyntheticDicom,
   makeSyntheticDicomDir,
+  syntheticExplicitElement,
 } from '../archive/__fixtures__/synthetic';
 import { extractArchive } from '../archive/archive.service';
 import {
@@ -32,6 +33,17 @@ import {
 
 const IMPLICIT = '1.2.840.10008.1.2';
 const DEFLATED = '1.2.840.10008.1.2.1.99';
+const JPEG = '1.2.840.10008.1.2.4.50';
+const compressed = (
+  attributes: NonNullable<
+    Parameters<typeof makeSyntheticDicom>[0]
+  >['attributes'] = {}
+) =>
+  makeSyntheticDicom({
+    transferSyntaxUid: JPEG,
+    encapsulatedPixelData: Buffer.from([1, 2]),
+    attributes,
+  });
 const parse = (bytes: Buffer) =>
   classifyStrictBytes(bytes, '/private/synthetic', '1:2');
 const image = (bytes: Buffer) => {
@@ -54,6 +66,107 @@ const insertDuplicate = (bytes: Buffer, tag: string) => {
 };
 
 describe('D.5 strict DICOM byte and identity regressions', () => {
+  it('scans past encapsulated Pixel Data and accepts only valid trailing padding', () => {
+    expect(image(compressed()).instance.classification).toBe(
+      'TRACKABLE_BROKEN'
+    );
+    const padding = syntheticExplicitElement(
+      0xfffc,
+      0xfffc,
+      'OB',
+      Buffer.alloc(2)
+    );
+    expect(
+      image(Buffer.concat([compressed(), padding])).instance.classification
+    ).toBe('TRACKABLE_BROKEN');
+    expect(
+      image(Buffer.concat([makeSyntheticDicom(), padding])).instance
+        .classification
+    ).toBe('USABLE');
+    const populatedBot = Buffer.from(compressed());
+    const botOffset = populatedBot.indexOf(
+      Buffer.from([0xfe, 0xff, 0x00, 0xe0])
+    );
+    const populated = Buffer.concat([
+      populatedBot.subarray(0, botOffset + 8),
+      Buffer.alloc(4),
+      populatedBot.subarray(botOffset + 8),
+    ]);
+    populated.writeUInt32LE(4, botOffset + 4);
+    expect(image(populated).instance.classification).toBe('TRACKABLE_BROKEN');
+    for (const [group, tag, vr, value] of [
+      [0x0010, 0x0020, 'LO', 'A'],
+      [0x0008, 0x0018, 'UI', '2.25.123'],
+      [0x0020, 0x000e, 'UI', '2.25.456'],
+      [0x0020, 0x000d, 'UI', '2.25.789'],
+    ] as const) {
+      expect(() =>
+        parse(
+          Buffer.concat([
+            compressed(),
+            syntheticExplicitElement(group, tag, vr, value),
+          ])
+        )
+      ).toThrow('AMBIGUOUS_DICOM_ELEMENTS');
+    }
+    const malformed = Buffer.from(compressed());
+    // The first fragment's declared length exceeds the remaining Dataset.
+    const itemOffset = malformed.indexOf(Buffer.from([0xfe, 0xff, 0x00, 0xe0]));
+    malformed.writeUInt32LE(0xffffffff, itemOffset + 4);
+    expect(() => parse(malformed)).toThrow('UNIDENTIFIABLE_DICOM');
+    expect(() =>
+      parse(Buffer.concat([compressed(), padding, padding]))
+    ).toThrow();
+  });
+
+  it('accepts ASCII identifiers under recognized single-byte charsets', () => {
+    const evidence = image(
+      makeSyntheticDicom({
+        attributes: {
+          SpecificCharacterSet: 'ISO_IR 144',
+          PatientID: '12345',
+          IssuerOfPatientID: 'HOSP',
+          PatientName: 'SYNT^NAME',
+        },
+      })
+    ).patient;
+    expect(evidence).toMatchObject({ patientId: '12345', issuer: 'HOSP' });
+    expect(
+      image(
+        makeSyntheticDicom({
+          attributes: { SpecificCharacterSet: 'ISO_IR 144', PatientID: '' },
+        })
+      ).patient.patientId
+    ).toBeNull();
+    expect(() =>
+      parse(
+        makeSyntheticDicom({
+          attributes: {
+            SpecificCharacterSet: 'ISO_IR 144',
+            PatientID: '\u00c0',
+          },
+        })
+      )
+    ).toThrow('MALFORMED_PATIENT_METADATA');
+    expect(() =>
+      parse(
+        makeSyntheticDicom({
+          attributes: { SpecificCharacterSet: 'ISO_IR 13', PatientID: '12345' },
+        })
+      )
+    ).toThrow('MALFORMED_PATIENT_METADATA');
+    const pn = image(
+      makeSyntheticDicom({
+        attributes: {
+          SpecificCharacterSet: 'ISO_IR 144',
+          PatientID: '12345',
+          PatientName: '\u00c0^NAME',
+        },
+      })
+    ).patient;
+    expect(pn.patientNameUnverifiable).toBe(true);
+    expect(pn.patientId).toBe('12345');
+  });
   it('requires actual complete Pixel Data in explicit and implicit Part 10 CT', () => {
     expect(image(makeSyntheticDicom()).instance.classification).toBe('USABLE');
     const implicit = makeSyntheticDicom({
@@ -284,7 +397,7 @@ describe('D.5 strict DICOM byte and identity regressions', () => {
         },
       })
     );
-    expect(unsupportedName.patient.patientNameUnverifiable).toBe(true);
+    expect(unsupportedName.patient.patientNameUnverifiable).toBe(false);
     expect(unsupportedName.instance.classification).toBe('USABLE');
     const cyrillicName = makeSyntheticDicom({
       attributes: {
@@ -318,8 +431,8 @@ describe('D.5 strict DICOM byte and identity regressions', () => {
       })
     );
     expect(invalidUtf8Name.patient.patientNameUnverifiable).toBe(true);
-    expect(() =>
-      parse(
+    expect(
+      image(
         makeSyntheticDicom({
           attributes: {
             SpecificCharacterSet: 'ISO_IR 144',
@@ -327,8 +440,8 @@ describe('D.5 strict DICOM byte and identity regressions', () => {
             PatientName: 'CYRILLIC',
           },
         })
-      )
-    ).toThrow('MALFORMED_PATIENT_METADATA');
+      ).patient.patientId
+    ).toBe('SYNTHETIC');
     const bom = makeSyntheticDicom({
       attributes: {
         SpecificCharacterSet: 'ISO_IR 192',
@@ -482,6 +595,104 @@ describe('D.5 strict archive inventory', () => {
     ).rejects.toMatchObject({ code: 'UNSAFE_ENTRY' });
   });
 
+  it.each([0, 3, 7, 19])(
+    'rejects ZIP link mode with host byte %i',
+    async (hostByte) => {
+      await expect(
+        extract(
+          root,
+          buildZip([
+            { name: 'link', data: 'target', unixMode: 0o120777, hostByte },
+          ]),
+          'synthetic.zip'
+        )
+      ).rejects.toMatchObject({ code: 'UNSAFE_ENTRY' });
+    }
+  );
+
+  it('does not disguise a ZIP link or special mode as an empty directory', async () => {
+    for (const unixMode of [0o120777, 0o010777]) {
+      await expect(
+        extract(
+          root,
+          buildZip([{ name: 'link/', unixMode, hostByte: 0 }]),
+          `mode-${unixMode}.zip`
+        )
+      ).rejects.toMatchObject({ code: 'UNSAFE_ENTRY' });
+    }
+  });
+
+  it.each(['Series 1/IM1', 'CT Thorax/IM-0001.dcm'])(
+    'accepts ordinary interior spaces in %s',
+    async (name) => {
+      const data = makeSyntheticDicom();
+      expect(
+        (await extract(root, buildZip([{ name, data }]), 'synthetic.zip')).files
+      ).toHaveLength(1);
+      expect(
+        (await extract(root, await buildTar([{ name, data }]), 'synthetic.tar'))
+          .files
+      ).toHaveLength(1);
+    }
+  );
+
+  it.each(['Series /IM1', 'IM1 ', 'IM1.', 'Series:1/IM1', 'IM1:evil'])(
+    'rejects unsafe path %s in ZIP and TAR',
+    async (name) => {
+      const data = makeSyntheticDicom();
+      await expect(
+        extract(root, buildZip([{ name, data }]), 'synthetic.zip')
+      ).rejects.toMatchObject({ code: 'UNSAFE_ENTRY' });
+      await expect(
+        extract(root, await buildTar([{ name, data }]), 'synthetic.tar')
+      ).rejects.toMatchObject({ code: 'UNSAFE_ENTRY' });
+    }
+  );
+
+  it('checks streamed ZIP CRC against central directory, including data descriptors', async () => {
+    const data = makeSyntheticDicom();
+    for (const dataDescriptor of [false, true]) {
+      expect(
+        (
+          await extract(
+            root,
+            buildZip([{ name: 'IM1', data, dataDescriptor }]),
+            `valid-${dataDescriptor}.zip`
+          )
+        ).files
+      ).toHaveLength(1);
+      const bad = buildZip([
+        { name: 'IM1', data, dataDescriptor, centralCrc: 0 },
+      ]);
+      await expect(
+        extract(root, bad, `bad-${dataDescriptor}.zip`)
+      ).rejects.toMatchObject({ code: 'CORRUPT_ARCHIVE' });
+    }
+    expect(
+      (
+        await extract(
+          root,
+          buildZip([
+            { name: 'IM1', data, deflate: true, dataDescriptor: true },
+          ]),
+          'deflated-descriptor.zip'
+        )
+      ).files
+    ).toHaveLength(1);
+    const altered = buildZip([{ name: 'IM1', data, dataDescriptor: true }]);
+    altered[33] ^= 1;
+    await expect(extract(root, altered, 'altered.zip')).rejects.toMatchObject({
+      code: 'CORRUPT_ARCHIVE',
+    });
+  });
+
+  it('rejects a ZIP truncated through its central directory', async () => {
+    const valid = buildZip([{ name: 'IM1', data: makeSyntheticDicom() }]);
+    await expect(
+      extract(root, valid.subarray(0, valid.length - 40), 'truncated.zip')
+    ).rejects.toMatchObject({ code: 'CORRUPT_ARCHIVE' });
+  });
+
   it('rejects central-directory count and local-name mismatches', async () => {
     const concealed = buildZip([
       { name: 'IM1', data: makeSyntheticDicom() },
@@ -565,25 +776,20 @@ describe('D.5 strict archive inventory', () => {
       path.join(os.tmpdir(), 'childbex-d5-containment-')
     );
     const inside = path.join(root, 'extracted');
-    const outside = path.join(root, 'outside.dcm');
+    const outside = path.join(root, 'outside');
     try {
       await mkdir(inside);
-      await writeFile(outside, makeSyntheticDicom());
-      const link = path.join(inside, 'image.dcm');
-      try {
-        await symlink(outside, link);
-      } catch (error) {
-        if (
-          ['EPERM', 'EACCES', 'ENOSYS'].includes(
-            (error as NodeJS.ErrnoException).code ?? ''
-          )
-        )
-          return;
-        throw error;
-      }
-      await expect(classifyStrictFile(link, inside)).rejects.toThrow(
-        'UNSAFE_STAGED_FILE'
+      await mkdir(outside);
+      await writeFile(path.join(outside, 'image.dcm'), makeSyntheticDicom());
+      const link = path.join(inside, 'outside');
+      await symlink(
+        outside,
+        link,
+        process.platform === 'win32' ? 'junction' : 'dir'
       );
+      await expect(
+        classifyStrictFile(path.join(link, 'image.dcm'), inside)
+      ).rejects.toThrow('UNSAFE_STAGED_FILE');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

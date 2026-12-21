@@ -12,6 +12,28 @@ import type { ArchiveFormat } from './archive.detect';
 import type { ExtractionSink } from './archive.entries';
 
 const noop = () => undefined;
+const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, index) => {
+  let value = index;
+  for (let bit = 0; bit < 8; bit++)
+    value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  return value >>> 0;
+});
+
+/** Verify the central-directory CRC over the actual uncompressed bytes.
+ * node-stream-zip skips its own CRC check for data-descriptor entries. */
+async function* verifyZipCrc(
+  source: AsyncIterable<Buffer | Uint8Array>,
+  expected: number
+): AsyncGenerator<Buffer | Uint8Array> {
+  let crc = 0xffffffff;
+  for await (const chunk of source) {
+    for (const byte of chunk)
+      crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+    yield chunk;
+  }
+  if ((crc ^ 0xffffffff) >>> 0 !== expected)
+    throw new ArchiveError('CORRUPT_ARCHIVE', 'ZIP entry CRC does not match.');
+}
 
 type TarFormat = Exclude<ArchiveFormat, 'zip'>;
 
@@ -229,6 +251,10 @@ export const extractZip = async (
     file: archivePath,
     skipEntryNameValidation: true,
   });
+  // Attach a rejection observer before the second file open can suspend us.
+  // Keep the original promise to propagate the failure at the normal point.
+  const readerReady = zip.entriesCount;
+  void readerReady.catch(noop);
   const inventory: StreamZip.ZipEntry[] = [];
   if (sink.strict) zip.on('entry', (entry) => inventory.push(entry));
   let file: Awaited<ReturnType<typeof open>> | null = null;
@@ -239,7 +265,7 @@ export const extractZip = async (
       ? inventory
       : Object.values(await zip.entries());
     if (sink.strict) {
-      const declaredCount = await zip.entriesCount;
+      const declaredCount = await readerReady;
       if (inventory.length !== declaredCount)
         throw new ArchiveError(
           'CORRUPT_ARCHIVE',
@@ -268,29 +294,45 @@ export const extractZip = async (
         verMade?: number;
       };
       const unixMode =
-        verMade >> 8 === ZIP_HOST_UNIX ? (attr >>> 16) & S_IFMT : 0;
+        sink.strict || verMade >> 8 === ZIP_HOST_UNIX
+          ? (attr >>> 16) & S_IFMT
+          : 0;
 
-      if (entry.isDirectory || unixMode === S_IFDIR) {
+      if (
+        sink.strict &&
+        unixMode !== 0 &&
+        unixMode !== S_IFREG &&
+        unixMode !== S_IFDIR &&
+        unixMode !== S_IFLNK
+      )
+        sink.rejectEntryType(entry.name, `mode ${unixMode.toString(8)}`);
+
+      if (
+        (entry.isDirectory || unixMode === S_IFDIR) &&
+        !(sink.strict && unixMode === S_IFLNK)
+      ) {
         sink.addDirectory(entry.name, entry.size + entry.compressedSize);
       } else if (unixMode === S_IFLNK) {
-        const target =
-          entry.size <= 4096
-            ? (await zip.entryData(entry)).toString('utf8')
-            : '';
+        const target = sink.strict
+          ? ''
+          : entry.size <= 4096
+          ? (await zip.entryData(entry)).toString('utf8')
+          : '';
         sink.addLink(entry.name, target, 'symlink');
       } else if (unixMode === 0 || unixMode === S_IFREG) {
-        await sink.addFile(
-          entry.name,
-          entry.size,
-          async () => (await zip.stream(entry)) as Readable
-        );
-      } else {
-        sink.rejectEntryType(entry.name, `mode ${unixMode.toString(8)}`);
+        const centralCrc = entry.crc;
+        await sink.addFile(entry.name, entry.size, async () => {
+          const stream = (await zip.stream(entry)) as Readable;
+          return sink.strict ? verifyZipCrc(stream, centralCrc) : stream;
+        });
       }
     }
     sink.verifyProcessedCount(entries.length);
   } finally {
-    await file?.close();
-    await zip.close().catch(noop);
+    try {
+      await file?.close();
+    } finally {
+      await zip.close().catch(noop);
+    }
   }
 };

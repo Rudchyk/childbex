@@ -1,0 +1,17 @@
+D-M14i baseline=PASS mutant=EQUIVALENT setup=OK
+D-M14i proof=undefined-length encapsulated Pixel Data fails elementComplete, so removing this guard cannot make it USABLE
+D6-N1 baseline=PASS mutant=DETECTED setup=OK
+D6-M2 baseline=PASS mutant=DETECTED setup=OK
+D6-N3 baseline=PASS mutant=DETECTED setup=OK
+D6-M7a baseline=PASS mutant=DETECTED setup=OK
+D6-M7b baseline=PASS mutant=DETECTED setup=OK
+D6-M1 baseline=PASS mutant=DETECTED setup=OK
+D6-N2a baseline=PASS mutant=DETECTED setup=OK
+D6-N2b baseline=PASS mutant=DETECTED setup=OK
+D6-N2c baseline=PASS mutant=DETECTED setup=OK
+D6-N4 baseline=PASS mutant=DETECTED setup=OK
+D6-PADDING baseline=PASS mutant=DETECTED setup=OK
+D5-M04 baseline=PASS mutant=DETECTED setup=OK
+D5-M20 baseline=PASS mutant=DETECTED setup=OK
+D5-F03 baseline=PASS mutant=DETECTED setup=OK
+D5-F04 baseline=PASS mutant=DETECTED setup=OK

@@ -173,7 +173,7 @@ export class ExtractionSink {
           (segment) =>
             /^(?:__proto__|prototype|constructor|con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(
               segment
-            ) || /[ :]|[. ]$/.test(segment)
+            ) || /:|[. ]$/.test(segment)
         )
       )
         throw unsafe('ambiguous entry name');

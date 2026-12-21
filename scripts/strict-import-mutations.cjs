@@ -54,6 +54,7 @@ const tests = {
     src,
     'services/strict-import/identity-plan.integration.spec.ts'
   ),
+  lifecycle: path.join(src, 'services/archive/archive.formats.spec.ts'),
 };
 const databaseEnvironment = () => {
   const loaded = require(path.join(repo, 'node_modules/dotenv')).config({
@@ -283,7 +284,7 @@ const mutations = [
         "if (pixel.encapsulatedPixelData) return 'UNSUPPORTED_REPRESENTATION';",
         ''
       ),
-    'scanTopLevel marks undefined Pixel Data incomplete; damagedPayload bypasses nativeUsability',
+    'undefined-length encapsulated Pixel Data fails elementComplete, so removing this guard cannot make it USABLE',
   ],
   [
     'D-M15',
@@ -347,6 +348,113 @@ const mutations = [
         s,
         'if (!this.inspectAllFiles && isJunkPath(segments))',
         'if (isJunkPath(segments))'
+      ),
+  ],
+  [
+    'D6-N1',
+    'formats',
+    'lifecycle',
+    'observes an early reader rejection',
+    (s) => replace(s, 'void readerReady.catch(noop);', ''),
+  ],
+  [
+    'D6-M2',
+    'elements',
+    'remediation',
+    'scans past encapsulated Pixel Data',
+    (s) =>
+      replace(
+        s,
+        'stream.seek(end - stream.position);\n        pixelComplete = true;',
+        'return { pixel, pixelComplete: false };'
+      ),
+  ],
+  [
+    'D6-N3',
+    'elements',
+    'integration',
+    'rejects patient and SOP substitution after encapsulated Pixel Data',
+    (s) =>
+      replace(
+        s,
+        'stream.seek(end - stream.position);\n        pixelComplete = true;',
+        'return { pixel, pixelComplete: false };'
+      ),
+  ],
+  [
+    'D6-M7a',
+    'dicom',
+    'remediation',
+    'accepts ASCII identifiers under recognized single-byte charsets',
+    (s) => replace(s, "'ISO_IR 144',", ''),
+  ],
+  [
+    'D6-M7b',
+    'dicom',
+    'remediation',
+    'accepts ASCII identifiers under recognized single-byte charsets',
+    (s) =>
+      replace(
+        s,
+        "if (encoding === 'ascii' && [...raw].some((byte) => byte > 127))",
+        'if (false)'
+      ),
+  ],
+  [
+    'D6-M1',
+    'formats',
+    'remediation',
+    'rejects ZIP link mode with host byte 0',
+    (s) =>
+      replace(
+        s,
+        'sink.strict || verMade >> 8 === ZIP_HOST_UNIX',
+        'verMade >> 8 === ZIP_HOST_UNIX'
+      ),
+  ],
+  [
+    'D6-N2a',
+    'entries',
+    'remediation',
+    'accepts ordinary interior spaces in Series 1/IM1',
+    (s) => replace(s, '/:|[. ]$/.test(segment)', '/[ :]|[. ]$/.test(segment)'),
+  ],
+  [
+    'D6-N2b',
+    'entries',
+    'remediation',
+    'rejects unsafe path IM1:evil',
+    (s) => replace(s, '/:|[. ]$/.test(segment)', '/[. ]$/.test(segment)'),
+  ],
+  [
+    'D6-N2c',
+    'entries',
+    'remediation',
+    'rejects unsafe path IM1 ',
+    (s) => replace(s, '/:|[. ]$/.test(segment)', '/:|[.]$/.test(segment)'),
+  ],
+  [
+    'D6-N4',
+    'formats',
+    'remediation',
+    'checks streamed ZIP CRC against central directory',
+    (s) =>
+      replace(
+        s,
+        'return sink.strict ? verifyZipCrc(stream, centralCrc) : stream;',
+        'return stream;'
+      ),
+  ],
+  [
+    'D6-PADDING',
+    'elements',
+    'remediation',
+    'scans past encapsulated Pixel Data',
+    (s) =>
+      replace(
+        s,
+        'if (pixel && element.tag !== TRAILING_PADDING)',
+        'if (pixel)'
       ),
   ],
   [

@@ -23,6 +23,22 @@ const KNOWN_IMAGE_CLASSES = new Set([
   '1.2.840.10008.5.1.4.1.1.1', // CR
   '1.2.840.10008.5.1.4.1.1.7', // Secondary Capture
 ]);
+// These DICOM single-byte repertoires retain ASCII in the GL range. For
+// identity fields we accept that common subset only unless decoding is
+// explicitly supported below; PN remains diagnostic when its bytes differ.
+const ASCII_COMPATIBLE_SINGLE_BYTE = new Set([
+  'ISO_IR 6',
+  'ISO_IR 100',
+  'ISO_IR 101',
+  'ISO_IR 109',
+  'ISO_IR 110',
+  'ISO_IR 126',
+  'ISO_IR 127',
+  'ISO_IR 138',
+  'ISO_IR 144',
+  'ISO_IR 148',
+  'ISO_IR 166',
+]);
 
 type DataSet = dicomParser.DataSet;
 export type StrictCandidate =
@@ -134,7 +150,8 @@ const patientEvidence = (data: DataSet): PatientEvidence => {
       throw new StrictImportError('MALFORMED_PATIENT_METADATA');
     charset = 'UNVERIFIABLE';
   }
-  const supported = ['ISO_IR 6', 'ISO_IR 100', 'ISO_IR 192'].includes(charset);
+  const supported =
+    ASCII_COMPATIBLE_SINGLE_BYTE.has(charset) || charset === 'ISO_IR 192';
   if (!supported && (data.elements.x00100020 || data.elements.x00100021))
     throw new StrictImportError('MALFORMED_PATIENT_METADATA');
   const patientId = supported ? textValue(data, 'x00100020', charset) : null;

@@ -12,6 +12,7 @@ import type { ProjectImportAttributes } from '../../db/models/ProjectImport.mode
 import {
   buildZip,
   makeSyntheticDicom,
+  syntheticExplicitElement,
 } from '../archive/__fixtures__/synthetic';
 import { uploadWorkRoot } from '../archive/archive.service';
 import { buildSeriesManifests } from './manifest';
@@ -592,6 +593,74 @@ suite('strict identity planning (isolated PostgreSQL)', () => {
       members: 0,
       images: 0,
     });
+  });
+
+  it('rejects patient and SOP substitution after encapsulated Pixel Data through the real planner', async () => {
+    const patientA = makeSyntheticDicom({ attributes: { PatientID: 'A' } });
+    const patientBCompressed = makeSyntheticDicom({
+      instance: 2,
+      transferSyntaxUid: '1.2.840.10008.1.2.4.50',
+      encapsulatedPixelData: Buffer.from([1, 2]),
+      attributes: { PatientID: 'B' },
+    });
+    const substitutedSop = '2.25.199999999999999999999999999';
+    const originalSopCompressed = makeSyntheticDicom({
+      instance: 2,
+      transferSyntaxUid: '1.2.840.10008.1.2.4.50',
+      encapsulatedPixelData: Buffer.from([1, 2]),
+      mediaStorageSopInstanceUid: substitutedSop,
+      attributes: { PatientID: 'A' },
+    });
+    for (const candidate of [
+      Buffer.concat([
+        patientBCompressed,
+        syntheticExplicitElement(0x0010, 0x0020, 'LO', 'A'),
+      ]),
+      Buffer.concat([
+        originalSopCompressed,
+        syntheticExplicitElement(0x0008, 0x0018, 'UI', substitutedSop),
+      ]),
+    ]) {
+      const archive = await assembled([
+        { name: 'CT', data: patientA },
+        { name: 'COMPRESSED', data: candidate },
+      ]);
+      const binding = await intent(
+        'NEW',
+        randomUUID(),
+        archive.sha256,
+        archive.size
+      );
+      await expect(
+        withValidatedProjectImportPlan(
+          session(binding, archive.archivePath),
+          adminCtx(),
+          binding.uploadId,
+          projectId,
+          async (plan) => plan
+        )
+      ).rejects.toThrow('AMBIGUOUS_DICOM_ELEMENTS');
+    }
+  });
+
+  it('accepts ordinary spaced archive paths through the real planner', async () => {
+    const archive = await assembled([
+      { name: 'CT Thorax/IM-0001.dcm', data: makeSyntheticDicom() },
+    ]);
+    const binding = await intent(
+      'NEW',
+      randomUUID(),
+      archive.sha256,
+      archive.size
+    );
+    const plan = await withValidatedProjectImportPlan(
+      session(binding, archive.archivePath),
+      adminCtx(),
+      binding.uploadId,
+      projectId,
+      async (value) => value
+    );
+    expect(plan.series).toHaveLength(1);
   });
 
   it('rejects concealed ZIP entries and unauthorized actors through the real entry point', async () => {

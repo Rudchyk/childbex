@@ -51,6 +51,14 @@ const element = (
   return Buffer.concat([tag, str(vr), us(value.length), value]);
 };
 
+/** Append intentionally out-of-order top-level test elements. */
+export const syntheticExplicitElement = (
+  group: number,
+  tag: number,
+  vr: string,
+  value: Buffer | string
+): Buffer => element(group, tag, vr, Buffer.from(value), true);
+
 export interface SyntheticDicomOptions {
   /** Write the 128-byte preamble + "DICM" + file meta group (default true). */
   part10?: boolean;
@@ -365,7 +373,10 @@ export interface ZipFixtureEntry {
   data?: Buffer | string;
   /** Unix mode stored in external attributes (e.g. 0o120777 for a symlink). */
   unixMode?: number;
+  hostByte?: number;
   deflate?: boolean;
+  dataDescriptor?: boolean;
+  centralCrc?: number;
 }
 
 /** Minimal ZIP writer so tests can craft malicious entry names/attributes. */
@@ -379,25 +390,38 @@ export const buildZip = (entries: ZipFixtureEntry[]): Buffer => {
     const payload = entry.deflate ? deflateRawSync(data) : data;
     const method = entry.deflate ? 8 : 0;
     const crc = crc32(data);
+    const flags = 0x0800 | (entry.dataDescriptor ? 0x8 : 0);
 
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0x0800, 6); // UTF-8 names
+    local.writeUInt16LE(flags, 6); // UTF-8 names
     local.writeUInt16LE(method, 8);
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(payload.length, 18);
-    local.writeUInt32LE(data.length, 22);
+    local.writeUInt32LE(entry.dataDescriptor ? 0 : crc, 14);
+    local.writeUInt32LE(entry.dataDescriptor ? 0 : payload.length, 18);
+    local.writeUInt32LE(entry.dataDescriptor ? 0 : data.length, 22);
     local.writeUInt16LE(name.length, 26);
-    locals.push(local, name, payload);
+    const descriptor = entry.dataDescriptor
+      ? Buffer.alloc(16)
+      : Buffer.alloc(0);
+    if (entry.dataDescriptor) {
+      descriptor.writeUInt32LE(0x08074b50, 0);
+      descriptor.writeUInt32LE(crc, 4);
+      descriptor.writeUInt32LE(payload.length, 8);
+      descriptor.writeUInt32LE(data.length, 12);
+    }
+    locals.push(local, name, payload, descriptor);
 
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(entry.unixMode ? (3 << 8) | 20 : 20, 4);
+    central.writeUInt16LE(
+      ((entry.hostByte ?? (entry.unixMode ? 3 : 0)) << 8) | 20,
+      4
+    );
     central.writeUInt16LE(20, 6);
-    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(flags, 8);
     central.writeUInt16LE(method, 10);
-    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(entry.centralCrc ?? crc, 16);
     central.writeUInt32LE(payload.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(name.length, 28);
@@ -405,7 +429,7 @@ export const buildZip = (entries: ZipFixtureEntry[]): Buffer => {
     central.writeUInt32LE(offset, 42);
     centrals.push(central, name);
 
-    offset += local.length + name.length + payload.length;
+    offset += local.length + name.length + payload.length + descriptor.length;
   }
   const centralDir = Buffer.concat(centrals);
   const end = Buffer.alloc(22);
