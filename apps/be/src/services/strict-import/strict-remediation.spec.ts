@@ -349,6 +349,26 @@ describe('D.5 strict DICOM byte and identity regressions', () => {
     ).toBe('TRACKABLE_BROKEN');
   });
 
+  it('keeps an exact-length encapsulated OW native CT outside USABLE', () => {
+    const bytes = makeSyntheticDicom({
+      transferSyntaxUid: '1.2.840.10008.1.2.1',
+      rows: 4,
+      cols: 4,
+      pixelDataVr: 'OW',
+      encapsulatedPixelData: Buffer.alloc(8),
+    });
+    const offset = dicomParser.parseDicom(bytes).elements.x7fe00010.dataOffset;
+    bytes.write('OW', offset - 8, 'ascii');
+    expect(bytes.readUInt32LE(offset - 4)).toBe(0xffffffff);
+    const pixel = dicomParser.parseDicom(bytes).elements.x7fe00010;
+    expect(pixel.vr).toBe('OW');
+    expect(pixel.encapsulatedPixelData).toBe(true);
+    expect(pixel.length).toBe(4 * 4 * 2);
+    const candidate = image(bytes);
+    expect(candidate.instance.classification).toBe('TRACKABLE_BROKEN');
+    expect(candidate.reason).toBe('UNSUPPORTED_REPRESENTATION');
+  });
+
   it('rejects a raw dataset when both parser interpretations appear valid', () => {
     const part10 = makeSyntheticDicom();
     const header = dicomParser.readPart10Header(

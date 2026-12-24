@@ -277,14 +277,13 @@ const mutations = [
     'D-M14i',
     'dicom',
     'remediation',
-    'keeps raw datasets and encapsulated native payloads outside USABLE',
+    'keeps an exact-length encapsulated OW native CT outside USABLE',
     (s) =>
       replace(
         s,
         "if (pixel.encapsulatedPixelData) return 'UNSUPPORTED_REPRESENTATION';",
         ''
       ),
-    'undefined-length encapsulated Pixel Data fails elementComplete, so removing this guard cannot make it USABLE',
   ],
   [
     'D-M15',
