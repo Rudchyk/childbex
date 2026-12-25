@@ -220,7 +220,8 @@ export const resolveStrictIdentity = async (
   actorId: string,
   incoming: readonly BuiltSeries[],
   now: Date,
-  rootPath = uploadRoot
+  rootPath = uploadRoot,
+  publicationTransaction?: Transaction
 ): Promise<readonly PlannedSeries[]> => {
   if (
     binding.sessionVersion !== 3 ||
@@ -237,114 +238,116 @@ export const resolveStrictIdentity = async (
   const sopUids = incoming.flatMap((item) =>
     item.manifest.instances.map((entry) => entry.sopInstanceUid)
   );
-  const observation = await db
-    .transaction(
-      { isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ },
-      async (transaction) => {
-        await db.query('SET TRANSACTION READ ONLY', { transaction });
-        const [intent] = await read<ProjectImportAttributes>(
-          db,
-          `SELECT "uploadId", "sessionVersion", "storageId", "projectId", "actorId", "targetKind",
+  const observe = async (transaction: Transaction) => {
+    const [intent] = await read<ProjectImportAttributes>(
+      db,
+      `SELECT "uploadId", "sessionVersion", "storageId", "projectId", "actorId", "targetKind",
                 "patientId", "declaredSize", "archiveExtension", "archiveSha256",
                 state, "expiresAt" FROM project_imports WHERE "uploadId" = $1`,
-          [binding.uploadId],
-          transaction
-        );
-        if (
-          !intent ||
-          intent.sessionVersion !== 3 ||
-          intent.storageId !== binding.storageId ||
-          intent.projectId !== binding.projectId ||
-          intent.actorId !== actorId ||
-          intent.targetKind !== binding.targetKind ||
-          intent.patientId !== binding.patientId ||
-          intent.state !== 'HASH_BOUND' ||
-          intent.archiveSha256 !== binding.archiveSha256 ||
-          Number(intent.declaredSize) !== Number(binding.declaredSize) ||
-          intent.archiveExtension !== binding.archiveExtension ||
-          now.getTime() >= new Date(intent.expiresAt).getTime()
-        )
-          throw new StrictImportError('INTENT_BINDING_INVALID');
-        const [project] = await read<{ status: string }>(
-          db,
-          'SELECT status FROM research_projects WHERE id = $1',
-          [binding.projectId],
-          transaction
-        );
-        if (project?.status !== 'ACTIVE')
-          throw new StrictImportError('PROJECT_NOT_ACTIVE');
-        const [patient] = await read<{ id: string; deletedAt: Date | null }>(
-          db,
-          'SELECT id, "deletedAt" FROM patients WHERE id = $1',
-          [binding.patientId],
-          transaction
-        );
-        if (
-          binding.targetKind === 'NEW'
-            ? !!patient
-            : !patient || !!patient.deletedAt
-        )
-          throw new StrictImportError('PATIENT_TARGET_INVALID');
-        if (binding.targetKind === 'EXISTING') {
-          const [member] = await read<{ present: boolean }>(
-            db,
-            `SELECT EXISTS(SELECT 1 FROM project_series ps JOIN series se ON se.id = ps."seriesId"
+      [binding.uploadId],
+      transaction
+    );
+    if (
+      !intent ||
+      intent.sessionVersion !== 3 ||
+      intent.storageId !== binding.storageId ||
+      intent.projectId !== binding.projectId ||
+      intent.actorId !== actorId ||
+      intent.targetKind !== binding.targetKind ||
+      intent.patientId !== binding.patientId ||
+      intent.state !== 'HASH_BOUND' ||
+      intent.archiveSha256 !== binding.archiveSha256 ||
+      Number(intent.declaredSize) !== Number(binding.declaredSize) ||
+      intent.archiveExtension !== binding.archiveExtension ||
+      now.getTime() >= new Date(intent.expiresAt).getTime()
+    )
+      throw new StrictImportError('INTENT_BINDING_INVALID');
+    const [project] = await read<{ status: string }>(
+      db,
+      'SELECT status FROM research_projects WHERE id = $1',
+      [binding.projectId],
+      transaction
+    );
+    if (project?.status !== 'ACTIVE')
+      throw new StrictImportError('PROJECT_NOT_ACTIVE');
+    const [patient] = await read<{ id: string; deletedAt: Date | null }>(
+      db,
+      'SELECT id, "deletedAt" FROM patients WHERE id = $1',
+      [binding.patientId],
+      transaction
+    );
+    if (
+      binding.targetKind === 'NEW' ? !!patient : !patient || !!patient.deletedAt
+    )
+      throw new StrictImportError('PATIENT_TARGET_INVALID');
+    if (binding.targetKind === 'EXISTING') {
+      const [member] = await read<{ present: boolean }>(
+        db,
+        `SELECT EXISTS(SELECT 1 FROM project_series ps JOIN series se ON se.id = ps."seriesId"
              JOIN studies st ON st.id = se."studyId"
              WHERE ps."projectId" = $1 AND st."patientId" = $2) AS present`,
-            [binding.projectId, binding.patientId],
-            transaction
-          );
-          if (!member?.present)
-            throw new StrictImportError('PATIENT_TARGET_INVALID');
-        }
-        const studies = await read<StudyRow>(
-          db,
-          'SELECT id, "patientId", "studyInstanceUid" FROM studies WHERE "studyInstanceUid" = ANY($1::text[])',
-          [studyUids],
-          transaction
-        );
-        const series = await read<SeriesRow>(
-          db,
-          `SELECT se.id, se."studyId", se."seriesInstanceUid", st."patientId", st."studyInstanceUid"
+        [binding.projectId, binding.patientId],
+        transaction
+      );
+      if (!member?.present)
+        throw new StrictImportError('PATIENT_TARGET_INVALID');
+    }
+    const studies = await read<StudyRow>(
+      db,
+      'SELECT id, "patientId", "studyInstanceUid" FROM studies WHERE "studyInstanceUid" = ANY($1::text[])',
+      [studyUids],
+      transaction
+    );
+    const series = await read<SeriesRow>(
+      db,
+      `SELECT se.id, se."studyId", se."seriesInstanceUid", st."patientId", st."studyInstanceUid"
          FROM series se JOIN studies st ON st.id = se."studyId"
          WHERE se."seriesInstanceUid" = ANY($1::text[])`,
-          [seriesUids],
-          transaction
-        );
-        const images = await read<ImageRow>(
-          db,
-          `SELECT id, "seriesId", "sopInstanceUid", "studyInstanceUid",
+      [seriesUids],
+      transaction
+    );
+    const images = await read<ImageRow>(
+      db,
+      `SELECT id, "seriesId", "sopInstanceUid", "studyInstanceUid",
                 "seriesInstanceUid", source, "fileSha256", "fileSize"
          FROM patients_images WHERE "seriesId" = ANY($1::uuid[])
            OR "sopInstanceUid" = ANY($2::text[])`,
-          [series.map((row) => row.id), sopUids],
-          transaction
-        );
-        const [count] = await read<{ count: string }>(
-          db,
-          'SELECT count(*)::text AS count FROM patients_images',
-          [],
-          transaction
-        );
-        const membership = await read<{ seriesId: string }>(
-          db,
-          'SELECT "seriesId" FROM project_series WHERE "projectId" = $1 AND "seriesId" = ANY($2::uuid[])',
-          [binding.projectId, series.map((row) => row.id)],
-          transaction
-        );
-        return {
-          studies,
-          series,
-          images,
-          globalCount: BigInt(count.count),
-          memberIds: new Set(membership.map((row) => row.seriesId)),
-        };
-      }
-    )
-    .catch((error: unknown) => {
-      if (error instanceof StrictImportError) throw error;
-      throw new StrictImportError('DATABASE_UNAVAILABLE', 'RETRYABLE');
-    });
+      [series.map((row) => row.id), sopUids],
+      transaction
+    );
+    const [count] = await read<{ count: string }>(
+      db,
+      'SELECT count(*)::text AS count FROM patients_images',
+      [],
+      transaction
+    );
+    const membership = await read<{ seriesId: string }>(
+      db,
+      'SELECT "seriesId" FROM project_series WHERE "projectId" = $1 AND "seriesId" = ANY($2::uuid[])',
+      [binding.projectId, series.map((row) => row.id)],
+      transaction
+    );
+    return {
+      studies,
+      series,
+      images,
+      globalCount: BigInt(count.count),
+      memberIds: new Set(membership.map((row) => row.seriesId)),
+    };
+  };
+  const observation = await (publicationTransaction
+    ? observe(publicationTransaction)
+    : db.transaction(
+        { isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ },
+        async (transaction) => {
+          await db.query('SET TRANSACTION READ ONLY', { transaction });
+          return observe(transaction);
+        }
+      )
+  ).catch((error: unknown) => {
+    if (error instanceof StrictImportError) throw error;
+    throw new StrictImportError('DATABASE_UNAVAILABLE', 'RETRYABLE');
+  });
   for (const study of observation.studies) {
     if (study.patientId !== binding.patientId)
       throw new StrictImportError('STUDY_PATIENT_CONFLICT');
