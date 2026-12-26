@@ -1,12 +1,15 @@
 /**
  * Migrations against a real PostgreSQL database.
  *
- * Runs only when TEST_DATABASE_URL is set, e.g.
- *   TEST_DATABASE_URL=postgres://user:pass@localhost:5432/childbex_migrations_test
- * Every test drops and recreates the `public` schema of that database, so
- * its name must contain "test" (never point it at a real database).
+ * Runs only through the guarded childbex_test runner in an operation-owned
+ * scratch schema. Resets affect only that verified schema.
  */
 import { QueryTypes, type Sequelize } from 'sequelize';
+import {
+  assertSchemaBoundSyncSql,
+  openLegacyScratch,
+  type LegacyScratch,
+} from './test/legacy-scratch-schema';
 import type * as MigratorModule from './migrator';
 import type { Migration } from './migrations';
 import type * as PatientImageModel from './models/PatientImage.model';
@@ -51,6 +54,7 @@ const probeMigration: Migration = {
 
 describeWithDatabase('database migrations (PostgreSQL)', () => {
   let sequelize: Sequelize;
+  let scratch: LegacyScratch;
   let migrator: typeof MigratorModule;
   let migrations: Migration[];
   let baselineMigration: Migration;
@@ -68,35 +72,54 @@ describeWithDatabase('database migrations (PostgreSQL)', () => {
 
   /** The pre-migrations way: the schema created from the models. */
   const syncModels = async (options?: { alter?: boolean }) => {
-    for (const model of models) await model.sync(options);
+    await scratch.verifyWorker(sequelize);
+    const queryHost = sequelize as unknown as {
+      query: (...args: unknown[]) => Promise<unknown>;
+    };
+    const originalQuery = queryHost.query;
+    queryHost.query = (...args) => {
+      const input = args[0];
+      const sql =
+        typeof input === 'string'
+          ? input
+          : (input as { query?: unknown } | undefined)?.query;
+      if (typeof sql !== 'string') throw Error('Unknown Model.sync SQL form');
+      assertSchemaBoundSyncSql(sql, scratch.schema);
+      return originalQuery.apply(sequelize, args);
+    };
+    try {
+      for (const model of models) {
+        const bound = (
+          model as unknown as {
+            schema(name: string): {
+              getTableName(): { schema?: string };
+              sync(options?: { alter?: boolean }): Promise<unknown>;
+            };
+          }
+        ).schema(scratch.schema);
+        if (bound.getTableName().schema !== scratch.schema)
+          throw Error('Model.sync is not bound to owned scratch schema');
+        await bound.sync(options);
+      }
+    } finally {
+      queryHost.query = originalQuery;
+    }
   };
 
-  const resetDatabase = () =>
-    sequelize.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  const resetDatabase = () => scratch.reset(sequelize);
 
-  beforeAll(() => {
-    const url = new URL(databaseUrl as string);
-    const database = url.pathname.slice(1);
-    if (!/test/i.test(database)) {
-      throw new Error(
-        `TEST_DATABASE_URL must name a test database (got "${database}").`
-      );
-    }
-    if (url.port && url.port !== '5432') {
-      throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
-    }
-    // The application connection (and its models) point at the test database.
-    process.env.DB_USER = decodeURIComponent(url.username);
-    process.env.DB_PASS = decodeURIComponent(url.password);
-    process.env.DB_HOST = url.hostname;
-    process.env.DB_NAME = database;
+  beforeAll(async () => {
+    scratch = await openLegacyScratch(databaseUrl as string, 'migrations');
 
     // patients.service first: it and the models import each other.
     require('../services/patients.service');
     ({ sequelize } = require('./sequelize'));
+    await scratch.verifyWorker(sequelize);
     migrator = require('./migrator');
     ({ migrations } = require('./migrations'));
-    ({ baselineMigration } = require('./migrations/202609280000-baseline-schema'));
+    ({
+      baselineMigration,
+    } = require('./migrations/202609280000-baseline-schema'));
     ({ PatientImage } = require('./models/PatientImage.model'));
     models = [
       require('./models/Patient.model').Patient,
@@ -131,6 +154,7 @@ describeWithDatabase('database migrations (PostgreSQL)', () => {
   afterAll(async () => {
     await resetDatabase();
     await sequelize.close();
+    await scratch.close();
   });
 
   it('creates a migration runner that knows all migrations', async () => {
@@ -168,7 +192,9 @@ describeWithDatabase('database migrations (PostgreSQL)', () => {
     );
     const status = await migrator.getMigrationStatus(sequelize);
     expect(status.pending).toEqual([]);
-    await expect(migrator.assertSchemaUpToDate(sequelize)).resolves.toBeTruthy();
+    await expect(
+      migrator.assertSchemaUpToDate(sequelize)
+    ).resolves.toBeTruthy();
     // The baseline check is for databases created before migrations. After
     // all migrations the only differences it reports as errors are the
     // intentionally removed clusters (202610010000); new columns are warnings.
@@ -190,7 +216,9 @@ describeWithDatabase('database migrations (PostgreSQL)', () => {
     // Compare the pre-existing tables here; the new project constraints have
     // a dedicated isolated-PostgreSQL spec.
     const isProjectTable = (table: string) =>
-      table === 'research_projects' || table.startsWith('project_');
+      table === 'research_projects' ||
+      table === 'legacy_dataset_snapshot_attributions' ||
+      table.startsWith('project_');
     for (const table of Object.keys(migrated.columns)) {
       if (isProjectTable(table)) delete migrated.columns[table];
     }
@@ -250,9 +278,9 @@ describeWithDatabase('database migrations (PostgreSQL)', () => {
        VALUES ('11111111-1111-4111-8111-111111111111', 'Synthetic', 'synthetic', 'u', 'U', now(), now())`
     );
 
-    await expect(
-      migrator.migrateDown(sequelize, baselineOnly)
-    ).rejects.toThrow('cannot be reverted');
+    await expect(migrator.migrateDown(sequelize, baselineOnly)).rejects.toThrow(
+      'cannot be reverted'
+    );
 
     expect(await tableExists('patients')).toBe(true);
     const [count] = await sequelize.query<{ count: string }>(
@@ -280,12 +308,10 @@ describeWithDatabase('database migrations (PostgreSQL)', () => {
     });
 
     it('is not started, and "up" refuses to recreate the schema', async () => {
-      await expect(
-        migrator.assertSchemaUpToDate(sequelize)
-      ).rejects.toThrow(/"migrations_meta" table is missing/);
-      await expect(migrator.migrateUp(sequelize)).rejects.toThrow(
-        /baseline/
+      await expect(migrator.assertSchemaUpToDate(sequelize)).rejects.toThrow(
+        /"migrations_meta" table is missing/
       );
+      await expect(migrator.migrateUp(sequelize)).rejects.toThrow(/baseline/);
       expect(await tableExists(migrator.migrationsTableName)).toBe(false);
     });
 

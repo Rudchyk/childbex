@@ -3,9 +3,8 @@
  * database and real files. Legacy duplicates are inserted directly (the
  * import no longer creates them).
  *
- * Runs only when TEST_DATABASE_URL is set, in its own database
- * "<name of TEST_DATABASE_URL>_cleanup" (created when missing); every test
- * recreates its `public` schema and upload storage.
+ * Runs only through the guarded childbex_test runner in an operation-owned
+ * scratch schema. Resets affect only that verified schema.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -20,6 +19,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { QueryTypes, Sequelize } from 'sequelize';
+import { openLegacyScratch, type LegacyScratch } from '../test/legacy-scratch-schema';
 import type * as MigratorModule from '../migrator';
 import type * as CleanupModule from './duplicate-sop.cleanup';
 import type * as DedupModule from '../../services/instance-dedup.service';
@@ -50,6 +50,7 @@ const content = (label: string) => Buffer.from(`synthetic DICOM bytes ${label}`)
 
 describeWithDatabase('duplicate SOP cleanup (PostgreSQL)', () => {
   let sequelize: Sequelize;
+  let scratch: LegacyScratch;
   let migrator: typeof MigratorModule;
   let cleanup: typeof CleanupModule;
   let dedup: typeof DedupModule;
@@ -57,37 +58,20 @@ describeWithDatabase('duplicate SOP cleanup (PostgreSQL)', () => {
   let uploadRoot: string;
 
   beforeAll(async () => {
-    const url = new URL(databaseUrl as string);
-    const database = `${url.pathname.slice(1)}_cleanup`;
-    if (!/test/i.test(database)) {
-      throw new Error(`TEST_DATABASE_URL must name a test database (got "${database}").`);
-    }
-    if (url.port && url.port !== '5432') {
-      throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
-    }
-    const admin = new Sequelize(databaseUrl as string, { logging: false });
-    const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', {
-      bind: [database],
-      type: QueryTypes.SELECT,
-    });
-    if (!exists.length) await admin.query(`CREATE DATABASE "${database}"`);
-    await admin.close();
+    scratch = await openLegacyScratch(databaseUrl as string, 'cleanup_sop');
 
     tmp = await mkdtemp(path.join(os.tmpdir(), 'childbex-cleanup-'));
     uploadRoot = path.join(tmp, 'uploads');
     process.env.UPLOAD_ROOT = uploadRoot;
-    process.env.DB_USER = decodeURIComponent(url.username);
-    process.env.DB_PASS = decodeURIComponent(url.password);
-    process.env.DB_HOST = url.hostname;
-    process.env.DB_NAME = database;
     ({ sequelize } = require('../sequelize'));
+    await scratch.verifyWorker(sequelize);
     migrator = require('../migrator');
     cleanup = require('./duplicate-sop.cleanup');
     dedup = require('../../services/instance-dedup.service');
   });
 
   beforeEach(async () => {
-    await sequelize.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await scratch.reset(sequelize);
     await rm(uploadRoot, { recursive: true, force: true });
     await mkdir(uploadRoot, { recursive: true });
     // A database before the unique SOP index (legacy duplicates possible).
@@ -115,8 +99,8 @@ describeWithDatabase('duplicate SOP cleanup (PostgreSQL)', () => {
   });
 
   afterAll(async () => {
-    await sequelize?.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
     await sequelize?.close();
+    await scratch?.close();
     await rm(tmp, { recursive: true, force: true });
   });
 

@@ -52,6 +52,7 @@ suite('E.3A lock preflight (isolated PostgreSQL)', () => {
   const patientId = randomUUID();
   const studyId = randomUUID();
   const seriesId = randomUUID();
+  const unlinkedSeriesId = randomUUID();
   const sql = (
     db: Sequelize,
     query: string,
@@ -148,6 +149,12 @@ suite('E.3A lock preflight (isolated PostgreSQL)', () => {
       `INSERT INTO series (id, "studyId", "seriesInstanceUid", "createdAt", "updatedAt")
       VALUES ($1,$2,'2.25.91302',now(),now())`,
       [seriesId, studyId]
+    );
+    await sql(
+      first,
+      `INSERT INTO series (id, "studyId", "seriesInstanceUid", "createdAt", "updatedAt")
+      VALUES ($1,$2,'2.25.91310',now(),now())`,
+      [unlinkedSeriesId, studyId]
     );
   });
   afterAll(async () => {
@@ -250,7 +257,7 @@ suite('E.3A lock preflight (isolated PostgreSQL)', () => {
     }
   });
 
-  it('serializes legacy persistence on the import advisory key but currently allows linked append', async () => {
+  it('serializes legacy persistence and rejects a linked append after membership commits', async () => {
     const publication = await first.transaction();
     const legacy = await second.transaction();
     try {
@@ -272,19 +279,21 @@ suite('E.3A lock preflight (isolated PostgreSQL)', () => {
       await blockedBy(legacyPid, publicationPid);
       await publication.commit();
       await pending;
-      await sql(
-        second,
-        `INSERT INTO patients_images (id, source, "seriesId", "sopInstanceUid", "createdAt", "updatedAt")
+      await expect(
+        sql(
+          second,
+          `INSERT INTO patients_images (id, source, "seriesId", "sopInstanceUid", "createdAt", "updatedAt")
         VALUES ($1,$2,$3,'2.25.91304',now(),now())`,
-        [randomUUID(), '/uploads/synthetic/lock-preflight.dcm', seriesId],
-        legacy
-      );
-      await legacy.commit();
+          [randomUUID(), '/uploads/synthetic/lock-preflight.dcm', seriesId],
+          legacy
+        )
+      ).rejects.toMatchObject({ parent: { code: '23514' } });
+      await legacy.rollback();
       const [count] = await first.query<{ count: number }>(
         'SELECT count(*)::int AS count FROM patients_images WHERE "seriesId" = $1',
         { bind: [seriesId], type: QueryTypes.SELECT }
       );
-      expect(count.count).toBe(1);
+      expect(count.count).toBe(0);
     } finally {
       if (!(publication as Transaction & { finished?: string }).finished)
         await publication.rollback();
@@ -340,7 +349,7 @@ suite('E.3A lock preflight (isolated PostgreSQL)', () => {
       table: 'patients_images',
       column: 'sopInstanceUid',
       parent: '"seriesId"',
-      parentId: seriesId,
+      parentId: unlinkedSeriesId,
       uid: '2.25.91307',
     },
   ])(
@@ -367,10 +376,28 @@ suite('E.3A lock preflight (isolated PostgreSQL)', () => {
             transaction: two,
           }
         );
-        await blockedBy(twoPid, onePid);
-        await one.commit();
-        expect(await pending).toHaveLength(0);
-        await two.commit();
+        if (item.table === 'patients_images') {
+          // E.3C's statement guard refuses the concurrent Image writer before
+          // the unique index wait. The committed retry still proves the index.
+          await expect(pending).rejects.toMatchObject({
+            parent: { code: '55P03' },
+          });
+          await two.rollback();
+          await one.commit();
+          const duplicate = await second.query<{ id: string }>(
+            `${insert} ON CONFLICT ("${item.column}") DO NOTHING RETURNING id`,
+            {
+              bind: [randomUUID(), item.parentId, item.uid],
+              type: QueryTypes.SELECT,
+            }
+          );
+          expect(duplicate).toHaveLength(0);
+        } else {
+          await blockedBy(twoPid, onePid);
+          await one.commit();
+          expect(await pending).toHaveLength(0);
+          await two.commit();
+        }
       } finally {
         if (!(one as Transaction & { finished?: string }).finished)
           await one.rollback();
@@ -421,7 +448,7 @@ suite('E.3A lock preflight (isolated PostgreSQL)', () => {
       first,
       `INSERT INTO patients_images (id, source, "seriesId", "sopInstanceUid", "createdAt", "updatedAt")
       VALUES ($1,'/uploads/synthetic/image-lock.dcm',$2,'2.25.91309',now(),now())`,
-      [imageId, seriesId]
+      [imageId, unlinkedSeriesId]
     );
     const clinical = await first.transaction();
     const publication = await second.transaction();

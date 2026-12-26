@@ -3,15 +3,15 @@
  * the hierarchy created by real archive imports, `backfill study-series`
  * and concurrency.
  *
- * Runs only when TEST_DATABASE_URL is set, in its own database
- * "<name of TEST_DATABASE_URL>_hierarchy" (created when missing); every test
- * recreates its `public` schema.
+ * Runs only through the guarded childbex_test runner in an operation-owned
+ * scratch schema. Resets affect only that verified schema.
  */
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { QueryTypes, Sequelize, type Transaction } from 'sequelize';
+import { openLegacyScratch, type LegacyScratch } from '../test/legacy-scratch-schema';
 import {
   buildTar,
   makeSyntheticDicom,
@@ -47,6 +47,7 @@ const imageId = (n: number) => `a0000000-0000-4000-8000-${String(n).padStart(12,
 
 describeWithDatabase('DICOM Study / Series (PostgreSQL)', () => {
   let sequelize: Sequelize;
+  let scratch: LegacyScratch;
   let migrator: typeof MigratorModule;
   let backfill: typeof StudySeriesModule;
   let hierarchy: typeof HierarchyModule;
@@ -56,35 +57,18 @@ describeWithDatabase('DICOM Study / Series (PostgreSQL)', () => {
   let archiveCount = 0;
 
   beforeAll(async () => {
-    const url = new URL(databaseUrl as string);
-    const database = `${url.pathname.slice(1)}_hierarchy`;
-    if (!/test/i.test(database)) {
-      throw new Error(`TEST_DATABASE_URL must name a test database (got "${database}").`);
-    }
-    if (url.port && url.port !== '5432') {
-      throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
-    }
-    const admin = new Sequelize(databaseUrl as string, { logging: false });
-    const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', {
-      bind: [database],
-      type: QueryTypes.SELECT,
-    });
-    if (!exists.length) await admin.query(`CREATE DATABASE "${database}"`);
-    await admin.close();
+    scratch = await openLegacyScratch(databaseUrl as string, 'backfill_hierarchy');
 
     tmp = await mkdtemp(path.join(os.tmpdir(), 'childbex-hierarchy-'));
     uploadRoot = path.join(tmp, 'uploads');
     process.env.UPLOAD_ROOT = uploadRoot;
     process.env.ARCHIVES_ROOT = path.join(tmp, 'archives');
     process.env.ARCHIVE_WORK_DIR = path.join(tmp, 'work');
-    process.env.DB_USER = decodeURIComponent(url.username);
-    process.env.DB_PASS = decodeURIComponent(url.password);
-    process.env.DB_HOST = url.hostname;
-    process.env.DB_NAME = database;
 
     // patients.service first: it and the models import each other.
     ({ importPatientArchiveFile } = require('../../services/patients.service'));
     ({ sequelize } = require('../sequelize'));
+    await scratch.verifyWorker(sequelize);
     migrator = require('../migrator');
     backfill = require('./study-series.backfill');
     hierarchy = require('../../services/dicom-hierarchy.service');
@@ -96,7 +80,7 @@ describeWithDatabase('DICOM Study / Series (PostgreSQL)', () => {
     migrations.slice(0, migrations.findIndex(({ name }) => name === PRE_CLUSTER_REMOVAL) + 1);
 
   beforeEach(async () => {
-    await sequelize.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await scratch.reset(sequelize);
     await rm(uploadRoot, { recursive: true, force: true });
     await mkdir(uploadRoot, { recursive: true });
     // The command works on the schema before the cluster removal (it refuses
@@ -105,8 +89,8 @@ describeWithDatabase('DICOM Study / Series (PostgreSQL)', () => {
   });
 
   afterAll(async () => {
-    await sequelize?.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
     await sequelize?.close();
+    await scratch?.close();
     await rm(tmp, { recursive: true, force: true });
   });
 

@@ -5,6 +5,7 @@ import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { QueryTypes, Sequelize, type Transaction } from 'sequelize';
+import { PatientImageReviewVoteTypes as Vote } from '@libs/schemas';
 import type { Ctx } from '../api/v1/lib/types';
 import type { ProjectImportAttributes } from '../db/models/ProjectImport.model';
 import { migrateUp } from '../db/migrator';
@@ -280,8 +281,9 @@ suite('project import publication (isolated PostgreSQL)', () => {
       });
       await sql(
         `INSERT INTO patients_images (id, source, "seriesId", "sopInstanceUid", "studyInstanceUid",
-        "seriesInstanceUid", "fileSha256", "fileSize", "createdAt", "updatedAt")
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now())`,
+        "seriesInstanceUid", "fileSha256", "fileSize", rows, columns, "pixelSpacing",
+        "imageOrientationPatient", "imagePositionPatient", "createdAt", "updatedAt")
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,4,4,'{0.5,0.5}','{1,0,0,0,1,0}','{0,0,1}',now(),now())`,
         [
           randomUUID(),
           `/uploads/${path.basename(targetPath)}`,
@@ -676,4 +678,405 @@ suite('project import publication (isolated PostgreSQL)', () => {
     expect(replay.replay).toBe(true);
     expect(await count('patients_images')).toBe(1);
   });
+
+  it.each([
+    'vote-create',
+    'vote-patch',
+    'vote-bulk',
+    'review-complete',
+    'review-complete-publication-first',
+    'project-vote-create',
+    'project-vote-patch',
+    'project-vote-bulk',
+    'project-review-complete',
+  ] as const)(
+    'serializes actual %s service against publication without losing evidence',
+    async (mode) => {
+      const publicationFirst = mode === 'review-complete-publication-first';
+      const fixture = await prepare({
+        target: 'EXISTING',
+        existing: true,
+        member: true,
+      });
+      const seriesPlan = fixture.plan.series[0];
+      if (seriesPlan.disposition === 'NEW_SERIES')
+        throw Error('Expected existing Series');
+      const seriesId = seriesPlan.existingSeriesId;
+      const studyId = seriesPlan.existingStudyId;
+      const [image] = await db.query<{ id: string }>(
+        'SELECT id FROM patients_images WHERE "seriesId"=$1',
+        { bind: [seriesId], type: QueryTypes.SELECT }
+      );
+      const parsed = new URL(url as string);
+      const keys = [
+        'DB_USER',
+        'DB_PASS',
+        'DB_HOST',
+        'DB_NAME',
+        'PGOPTIONS',
+        'KEYCLOAK_CLIENT',
+      ] as const;
+      const previous = Object.fromEntries(
+        keys.map((key) => [key, process.env[key]])
+      );
+      process.env.DB_USER = decodeURIComponent(parsed.username);
+      process.env.DB_PASS = decodeURIComponent(parsed.password);
+      process.env.DB_HOST = parsed.hostname;
+      process.env.DB_NAME = 'childbex_test';
+      process.env.PGOPTIONS = `-c search_path=${schema} -c application_name=${schema}`;
+      process.env.KEYCLOAK_CLIENT = 'dashboard';
+      let clinicalDb: Sequelize | undefined;
+      try {
+        let review!: typeof import('./review.service');
+        let project!: typeof import('./project-review.service');
+        let imageSetRevision!: typeof import('./series-review').imageSetRevision;
+        jest.isolateModules(() => {
+          clinicalDb = (
+            require('../db/sequelize') as typeof import('../db/sequelize')
+          ).sequelize;
+          review =
+            require('./review.service') as typeof import('./review.service');
+          project =
+            require('./project-review.service') as typeof import('./project-review.service');
+          imageSetRevision = (
+            require('./series-review') as typeof import('./series-review')
+          ).imageSetRevision;
+        });
+        if (!clinicalDb) throw Error('Clinical database was not initialized');
+        const [binding] = await clinicalDb.query<{
+          database: string;
+          schema: string;
+        }>(
+          'SELECT current_database() AS database, current_schema() AS schema',
+          { type: QueryTypes.SELECT }
+        );
+        expect(binding).toEqual({ database: 'childbex_test', schema });
+        const reviewer = { id: 'synthetic-doctor', name: 'Synthetic Doctor' };
+        const doctorCtx = {
+          req: {
+            kauth: {
+              grant: {
+                access_token: {
+                  content: {
+                    sub: reviewer.id,
+                    name: reviewer.name,
+                    realm_access: { roles: ['doctor'] },
+                  },
+                },
+              },
+            },
+          },
+        } as unknown as Ctx;
+        const context = {
+          projectId,
+          patientId: existingPatientId,
+          studyId,
+          seriesId,
+        };
+        let voteId: string | undefined;
+        if (mode === 'vote-patch') {
+          voteId = (
+            await review.castVote(image.id, reviewer, {
+              vote: Vote.NORMAL,
+              expected: { voteId: null, revision: null },
+            })
+          ).id;
+        }
+        if (mode === 'project-vote-patch') {
+          voteId = (
+            await project.createProjectVote(doctorCtx, context, image.id, {
+              vote: Vote.NORMAL,
+              expected: { voteId: null, revision: null },
+            })
+          ).id;
+        }
+        const original = (
+          clinicalDb as unknown as {
+            query: (...args: unknown[]) => Promise<unknown>;
+          }
+        ).query;
+        const clinicalSql: string[] = [];
+        let release!: () => void;
+        const pause = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let entered!: (pid: number) => void;
+        const holding = new Promise<number>((resolve) => {
+          entered = resolve;
+        });
+        let paused = false;
+        (
+          clinicalDb as unknown as {
+            query: (...args: unknown[]) => Promise<unknown>;
+          }
+        ).query = async (...args) => {
+          const result = await original.apply(clinicalDb, args);
+          const text =
+            typeof args[0] === 'string'
+              ? args[0]
+              : (args[0] as { query?: string } | undefined)?.query ?? '';
+          clinicalSql.push(text);
+          if (
+            !publicationFirst &&
+            !paused &&
+            /patients_images/i.test(text) &&
+            /FOR NO KEY UPDATE/i.test(text)
+          ) {
+            paused = true;
+            const transaction = (
+              args[1] as { transaction?: Transaction } | undefined
+            )?.transaction;
+            const rows = (await original.call(
+              clinicalDb,
+              'SELECT pg_backend_pid() AS pid',
+              {
+                transaction,
+                type: QueryTypes.SELECT,
+              }
+            )) as { pid: number }[];
+            entered(rows[0].pid);
+            await pause;
+          }
+          return result;
+        };
+        const operation = () => {
+          switch (mode) {
+            case 'vote-create':
+              return review.castVote(image.id, reviewer, {
+                vote: Vote.ABNORMAL,
+                expected: { voteId: null, revision: null },
+              });
+            case 'vote-patch':
+              return review.changeOwnVote(
+                image.id,
+                voteId as string,
+                reviewer,
+                {
+                  vote: Vote.ABNORMAL,
+                  expected: { voteId: voteId as string, revision: 1 },
+                }
+              );
+            case 'vote-bulk':
+              return review.castBulkVote(
+                existingPatientId,
+                seriesId,
+                reviewer,
+                [image.id],
+                Vote.ABNORMAL,
+                [{ imageId: image.id, voteId: null, revision: null }]
+              );
+            case 'review-complete':
+            case 'review-complete-publication-first':
+              return review.completeSeriesReview(
+                existingPatientId,
+                seriesId,
+                reviewer,
+                [image.id]
+              );
+            case 'project-vote-create':
+              return project.createProjectVote(doctorCtx, context, image.id, {
+                vote: Vote.ABNORMAL,
+                expected: { voteId: null, revision: null },
+              });
+            case 'project-vote-patch':
+              return project.patchProjectVote(
+                doctorCtx,
+                context,
+                image.id,
+                voteId as string,
+                {
+                  vote: Vote.ABNORMAL,
+                  expected: { voteId: voteId as string, revision: 1 },
+                }
+              );
+            case 'project-vote-bulk':
+              return project.bulkProjectVotes(doctorCtx, context, {
+                imageIds: [image.id],
+                vote: Vote.ABNORMAL,
+                expected: [{ imageId: image.id, voteId: null, revision: null }],
+              });
+            case 'project-review-complete':
+              return project.completeProjectSeries(doctorCtx, context, {
+                presentedImageIds: [image.id],
+                expectedImageSetRevision: imageSetRevision([image.id]),
+              });
+          }
+        };
+        let clinical!: Promise<unknown>;
+        let publication: ReturnType<typeof fixture.publish> | undefined;
+        if (publicationFirst) {
+          const publicationHost = db as unknown as {
+            query: (...args: unknown[]) => Promise<unknown>;
+          };
+          const publicationQuery = publicationHost.query;
+          let resumePublication!: () => void;
+          const pausePublication = new Promise<void>((resolve) => {
+            resumePublication = resolve;
+          });
+          let enteredPublication!: (pid: number) => void;
+          const holdingPublication = new Promise<number>((resolve) => {
+            enteredPublication = resolve;
+          });
+          let held = false;
+          publicationHost.query = async (...args) => {
+            const result = await publicationQuery.apply(db, args);
+            const text = typeof args[0] === 'string' ? args[0] : '';
+            if (!held && /FROM series WHERE id = \$1 FOR UPDATE/i.test(text)) {
+              held = true;
+              const transaction = (
+                args[1] as { transaction?: Transaction } | undefined
+              )?.transaction;
+              const rows = (await publicationQuery.call(
+                db,
+                'SELECT pg_backend_pid() AS pid',
+                { transaction, type: QueryTypes.SELECT }
+              )) as { pid: number }[];
+              enteredPublication(rows[0].pid);
+              await pausePublication;
+            }
+            return result;
+          };
+          publication = fixture.publish();
+          publication.catch(() => undefined);
+          try {
+            const holderPid = await Promise.race([
+              holdingPublication,
+              publication.then(() => {
+                throw Error('Publication did not acquire a Series lock');
+              }),
+            ]);
+            clinical = operation();
+            clinical.catch(() => undefined);
+            let blocked = false;
+            for (let attempt = 0; attempt < 400; attempt++) {
+              const [state] = await admin.query<{ blocked: boolean }>(
+                `SELECT EXISTS(SELECT 1 FROM pg_stat_activity a
+                 WHERE a.application_name=$1 AND a.query LIKE '%pg_advisory_xact_lock(%'
+                   AND $2=ANY(pg_blocking_pids(a.pid))) AS blocked`,
+                { bind: [schema, holderPid], type: QueryTypes.SELECT }
+              );
+              if (state.blocked) {
+                blocked = true;
+                break;
+              }
+              await new Promise((resolve) => setTimeout(resolve, 25));
+            }
+            expect(blocked).toBe(true);
+            expect(
+              clinicalSql.some(
+                (sql) =>
+                  /patients_images/i.test(sql) && /FOR NO KEY UPDATE/i.test(sql)
+              )
+            ).toBe(false);
+          } finally {
+            resumePublication();
+            publicationHost.query = publicationQuery;
+          }
+        } else {
+          clinical = operation();
+          clinical.catch(() => undefined);
+          try {
+            const holderPid = await Promise.race([
+              holding,
+              clinical.then(() => {
+                throw Error('Clinical service did not acquire an Image lock');
+              }),
+            ]);
+            publication = fixture.publish();
+            publication.catch(() => undefined);
+            let blocked = false;
+            for (let attempt = 0; attempt < 400; attempt++) {
+              const [state] = await admin.query<{ blocked: boolean }>(
+                `SELECT EXISTS(SELECT 1 FROM pg_stat_activity a
+                 WHERE a.application_name=$1 AND a.pid<>$2
+                   AND $2=ANY(pg_blocking_pids(a.pid))) AS blocked`,
+                { bind: [schema, holderPid], type: QueryTypes.SELECT }
+              );
+              if (state.blocked) {
+                blocked = true;
+                break;
+              }
+              await new Promise((resolve) => setTimeout(resolve, 25));
+            }
+            expect(blocked).toBe(true);
+          } finally {
+            release();
+          }
+        }
+        if (!publication) throw Error('Publication did not start');
+        const [clinicalResult, publicationResult] = await Promise.allSettled([
+          clinical,
+          publication,
+        ]);
+        if (clinicalResult.status === 'rejected') throw clinicalResult.reason;
+        if (publicationResult.status === 'rejected') {
+          // A deadlock must never erase the completed clinical operation or
+          // leave any partial publication effect.
+          const [completion] = await db.query<{ total: number }>(
+            'SELECT count(*)::int AS total FROM series_review_completions',
+            { type: QueryTypes.SELECT }
+          );
+          const [intent] = await db.query<{ state: string }>(
+            'SELECT state FROM project_imports WHERE "uploadId"=$1',
+            { bind: [fixture.plan.uploadId], type: QueryTypes.SELECT }
+          );
+          if (mode === 'review-complete') expect(completion.total).toBe(1);
+          expect(intent.state).toBe('HASH_BOUND');
+          expect(await count('project_import_series')).toBe(0);
+          expect(await count('patients_images')).toBe(1);
+          throw publicationResult.reason;
+        }
+        const receipt = publicationResult.value;
+        if (mode === 'review-complete' || publicationFirst) {
+          const importLock = clinicalSql.findIndex((sql) =>
+            /pg_advisory_xact_lock\(/i.test(sql)
+          );
+          const patientLock = clinicalSql.findIndex((sql) =>
+            /FROM patients WHERE id.*FOR SHARE/i.test(sql)
+          );
+          const studyLock = clinicalSql.findIndex((sql) =>
+            /FROM studies WHERE id.*FOR SHARE/i.test(sql)
+          );
+          const seriesLock = clinicalSql.findIndex((sql) =>
+            /FROM series WHERE id.*FOR SHARE/i.test(sql)
+          );
+          const imageLock = clinicalSql.findIndex(
+            (sql) =>
+              /patients_images/i.test(sql) && /FOR NO KEY UPDATE/i.test(sql)
+          );
+          const insert = clinicalSql.findIndex((sql) =>
+            /INSERT INTO "?series_review_completions"?/i.test(sql)
+          );
+          expect(importLock).toBeGreaterThanOrEqual(0);
+          expect(patientLock).toBeGreaterThan(importLock);
+          expect(studyLock).toBeGreaterThan(patientLock);
+          expect(seriesLock).toBeGreaterThan(studyLock);
+          expect(imageLock).toBeGreaterThan(seriesLock);
+          expect(insert).toBeGreaterThan(imageLock);
+        }
+        expect(receipt.series[0].disposition).toBe('REUSED_ALREADY_MEMBER');
+        expect(await count('patients_images')).toBe(1);
+        expect(await count('project_import_series')).toBe(1);
+        const table = mode.startsWith('project-')
+          ? mode.endsWith('complete')
+            ? 'project_series_review_completions'
+            : 'project_image_review_votes'
+          : mode === 'review-complete' || publicationFirst
+          ? 'series_review_completions'
+          : 'patient_image_review_votes';
+        const [evidence] = await db.query<{ total: number }>(
+          `SELECT count(*)::int AS total FROM ${table}`,
+          { type: QueryTypes.SELECT }
+        );
+        expect(evidence.total).toBe(1);
+      } finally {
+        await clinicalDb?.close();
+        for (const key of keys) {
+          const prior = previous[key];
+          if (prior === undefined) delete process.env[key];
+          else process.env[key] = prior;
+        }
+      }
+    }
+  );
 });

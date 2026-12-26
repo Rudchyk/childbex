@@ -9,9 +9,8 @@
  * trash; permanent patient deletion is blocked.
  * Synthetic data and files only.
  *
- * Runs only when TEST_DATABASE_URL is set, in its own database
- * "<name of TEST_DATABASE_URL>_datasets" (created when missing); every
- * test recreates its `public` schema and upload storage.
+ * Runs only through the guarded childbex_test runner in an operation-owned
+ * scratch schema. Resets affect only that verified schema.
  */
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -21,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { QueryTypes, Sequelize } from 'sequelize';
+import { openLegacyScratch, type LegacyScratch } from '../../db/test/legacy-scratch-schema';
 import { PatientImageReviewVoteTypes as Vote, ReviewResolutionLabel } from '@libs/schemas';
 import type * as MigratorModule from '../../db/migrator';
 import type * as ReviewModule from '../review.service';
@@ -100,6 +100,7 @@ const images: ImageSpec[] = [
 
 describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
   let sequelize: Sequelize;
+  let scratch: LegacyScratch;
   let migrator: typeof MigratorModule;
   let review: typeof ReviewModule;
   let snapshots: typeof SnapshotModule;
@@ -107,33 +108,16 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
   let uploadRoot: string;
 
   beforeAll(async () => {
-    const url = new URL(databaseUrl as string);
-    const database = `${url.pathname.slice(1)}_datasets`;
-    if (!/test/i.test(database)) {
-      throw new Error(`TEST_DATABASE_URL must name a test database (got "${database}").`);
-    }
-    if (url.port && url.port !== '5432') {
-      throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
-    }
-    const admin = new Sequelize(databaseUrl as string, { logging: false });
-    const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', {
-      bind: [database],
-      type: QueryTypes.SELECT,
-    });
-    if (!exists.length) await admin.query(`CREATE DATABASE "${database}"`);
-    await admin.close();
+    scratch = await openLegacyScratch(databaseUrl as string, 'dataset_snapshot');
 
     tmp = await mkdtemp(path.join(os.tmpdir(), 'childbex-datasets-'));
     uploadRoot = path.join(tmp, 'uploads');
     process.env.UPLOAD_ROOT = uploadRoot;
     process.env.UPLOAD_SESSIONS_DIR = path.join(tmp, 'sessions');
-    process.env.DB_USER = decodeURIComponent(url.username);
-    process.env.DB_PASS = decodeURIComponent(url.password);
-    process.env.DB_HOST = url.hostname;
-    process.env.DB_NAME = database;
 
     require('../patients.service');
     ({ sequelize } = require('../../db/sequelize'));
+    await scratch.verifyWorker(sequelize);
     migrator = require('../../db/migrator');
     review = require('../review.service');
     snapshots = require('./snapshot.service');
@@ -246,7 +230,7 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
   };
 
   beforeEach(async () => {
-    await sequelize.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await scratch.reset(sequelize);
     await rm(uploadRoot, { recursive: true, force: true });
     await mkdir(uploadRoot, { recursive: true });
     await migrator.migrateUp(sequelize);
@@ -272,8 +256,8 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
   });
 
   afterAll(async () => {
-    await sequelize?.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
     await sequelize?.close();
+    await scratch?.close();
     await rm(tmp, { recursive: true, force: true });
   });
 

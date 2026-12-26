@@ -5,9 +5,8 @@
  * (including races with mutations in flight) and the HTTP API with a fake
  * Keycloak.
  *
- * Runs only when TEST_DATABASE_URL is set, in its own database
- * "<name of TEST_DATABASE_URL>_review" (created when missing); every test
- * recreates its `public` schema.
+ * Runs only with the guarded childbex_test connection and an operation-owned
+ * scratch schema. The suite resets only that verified schema between tests.
  */
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -16,7 +15,8 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
-import { QueryTypes, Sequelize } from 'sequelize';
+import { QueryTypes, Sequelize, Transaction } from 'sequelize';
+import { openLegacyScratch, type LegacyScratch } from '../db/test/legacy-scratch-schema';
 import {
   PatientImageReviewVoteTypes as Vote,
   ReviewResolutionLabel,
@@ -73,46 +73,41 @@ const gate = () => {
 
 describeWithDatabase('review semantics (PostgreSQL)', () => {
   let sequelize: Sequelize;
+  let scratch: LegacyScratch;
   let migrator: typeof MigratorModule;
   let review: typeof ReviewModule;
   let tmp: string;
 
   beforeAll(async () => {
-    const url = new URL(databaseUrl as string);
-    const database = `${url.pathname.slice(1)}_review`;
-    if (!/test/i.test(database)) {
-      throw new Error(`TEST_DATABASE_URL must name a test database (got "${database}").`);
-    }
-    if (url.port && url.port !== '5432') {
-      throw new Error('TEST_DATABASE_URL must use port 5432 (DB_* has no port).');
-    }
-    const admin = new Sequelize(databaseUrl as string, { logging: false });
-    const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', {
-      bind: [database],
-      type: QueryTypes.SELECT,
-    });
-    if (!exists.length) await admin.query(`CREATE DATABASE "${database}"`);
-    await admin.close();
+    scratch = await openLegacyScratch(databaseUrl as string, 'review');
 
     tmp = await mkdtemp(path.join(os.tmpdir(), 'childbex-review-'));
     process.env.UPLOAD_ROOT = path.join(tmp, 'uploads');
     process.env.UPLOAD_SESSIONS_DIR = path.join(tmp, 'sessions');
-    process.env.DB_USER = decodeURIComponent(url.username);
-    process.env.DB_PASS = decodeURIComponent(url.password);
-    process.env.DB_HOST = url.hostname;
-    process.env.DB_NAME = database;
 
     // patients.service first: it and the models import each other.
     require('./patients.service');
     ({ sequelize } = require('../db/sequelize'));
+    await scratch.verifyWorker(sequelize);
     migrator = require('../db/migrator');
     review = require('./review.service');
   });
 
   beforeEach(async () => {
     jest.clearAllMocks();
-    await sequelize.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-    await migrator.migrateUp(sequelize);
+    await scratch.reset(sequelize);
+    // The two historical down/up tests need the vote-revision migration to
+    // be latest. Later irreversible project migrations are irrelevant there.
+    const historicalMigrationTest = /migration 2026(10050000|11300000)-/.test(
+      expect.getState().currentTestName ?? ''
+    );
+    await migrator.migrateUp(
+      sequelize,
+      undefined,
+      historicalMigrationTest
+        ? { to: '202611300000-review-vote-revision' }
+        : undefined
+    );
     for (const [patient, slug] of [[PATIENT, 'synthetic'], [OTHER_PATIENT, 'other']]) {
       await sequelize.query(
         `INSERT INTO patients (id, name, slug, "creatorId", "creatorName", "createdAt", "updatedAt")
@@ -137,8 +132,8 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
   });
 
   afterAll(async () => {
-    await sequelize?.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
     await sequelize?.close();
+    await scratch?.close();
     await rm(tmp, { recursive: true, force: true });
   });
 
@@ -826,6 +821,417 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
   // --- Complete review (per reviewer, implicit NORMAL) ------------------------------
 
   describe('complete review', () => {
+    it.each([
+      [
+        'Series reparent',
+        'UPDATE series SET "studyId"=$2 WHERE id=$1',
+        [SERIES, OTHER_STUDY],
+      ],
+      [
+        'Study reparent',
+        'UPDATE studies SET "patientId"=$2 WHERE id=$1',
+        [STUDY, OTHER_PATIENT],
+      ],
+      [
+        'Patient identity change',
+        'UPDATE patients SET id=$2 WHERE id=$1',
+        [PATIENT, '11111111-1111-4111-8111-111111111113'],
+      ],
+      [
+        'Patient trash',
+        'UPDATE patients SET "deletedAt"=now() WHERE id=$1',
+        [PATIENT],
+      ],
+      ['Patient deletion', 'DELETE FROM patients WHERE id=$1', [PATIENT]],
+    ] as const)(
+      'keeps ownership valid when completion precedes %s',
+      async (_label, mutation, bind) => {
+        const imageId = await addImage(1);
+        const queryHost = sequelize as unknown as {
+          query: (...args: unknown[]) => Promise<unknown>;
+        };
+        const original = queryHost.query;
+        let resume!: () => void;
+        const pause = new Promise<void>((resolve) => {
+          resume = resolve;
+        });
+        let entered!: (pid: number) => void;
+        const seriesLocked = new Promise<number>((resolve) => {
+          entered = resolve;
+        });
+        let paused = false;
+        queryHost.query = async (...args) => {
+          const result = await original.apply(sequelize, args);
+          const sql =
+            typeof args[0] === 'string'
+              ? args[0]
+              : (args[0] as { query?: string } | undefined)?.query ?? '';
+          if (!paused && /FROM series WHERE id.*FOR SHARE/i.test(sql)) {
+            paused = true;
+            const transaction = (
+              args[1] as
+                | { transaction?: import('sequelize').Transaction }
+                | undefined
+            )?.transaction;
+            const pids = (await original.call(
+              sequelize,
+              'SELECT pg_backend_pid() AS pid',
+              {
+                transaction,
+                type: QueryTypes.SELECT,
+              }
+            )) as { pid: number }[];
+            entered(pids[0].pid);
+            await pause;
+          }
+          return result;
+        };
+        const completion = review.completeSeriesReview(
+          PATIENT,
+          SERIES,
+          reviewer('ownership'),
+          [imageId]
+        );
+        completion.catch(() => undefined);
+        let writer: import('sequelize').Transaction | undefined;
+        try {
+          const completionPid = await seriesLocked;
+          writer = await sequelize.transaction();
+          const [identity] = await sequelize.query<{ pid: number }>(
+            'SELECT pg_backend_pid() AS pid',
+            { transaction: writer, type: QueryTypes.SELECT }
+          );
+          expect(identity.pid).not.toBe(completionPid);
+          let outcome: 'updated' | string | undefined;
+          const reparent = sequelize
+            .query(mutation, {
+              bind: [...bind],
+              transaction: writer,
+            })
+            .then(
+              () => {
+                outcome = 'updated';
+              },
+              (error: { parent?: { code?: string } }) => {
+                outcome = error.parent?.code ?? 'unknown-error';
+              }
+            );
+          let blocked = false;
+          for (let attempt = 0; attempt < 100 && !outcome; attempt++) {
+            const [state] = (await original.call(
+              sequelize,
+              'SELECT $1::int = ANY(pg_blocking_pids($2::int)) AS blocked',
+              { bind: [completionPid, identity.pid], type: QueryTypes.SELECT }
+            )) as { blocked: boolean }[];
+            if (state.blocked) {
+              blocked = true;
+              break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          if (_label === 'Patient trash' || _label === 'Patient deletion')
+            expect(blocked).toBe(true);
+          if (blocked) {
+            resume();
+            const result = await completion;
+            expect(result.imageCount).toBe(1);
+            await reparent;
+            expect(outcome).toBe('updated');
+            await writer.commit();
+            expect(
+              await rows('SELECT id FROM series_review_completions')
+            ).toHaveLength(_label === 'Patient deletion' ? 0 : 1);
+          } else {
+            await reparent;
+            if (outcome === 'updated') await writer.commit();
+            else await writer.rollback();
+            resume();
+            const result = await completion.then(
+              () => 'completed',
+              (error: { code?: string }) => error.code ?? 'unknown-error'
+            );
+            // E.3C obtains the import key before a physical Series update.
+            // Completion already holds it, so this writer must fail fast.
+            expect(outcome).toBe('55P03');
+            expect(result).toBe('completed');
+            expect(
+              await rows('SELECT id FROM series_review_completions')
+            ).toHaveLength(1);
+            expect(
+              await rows('SELECT "studyId" FROM series WHERE id=$1', [SERIES])
+            ).toEqual([{ studyId: STUDY }]);
+          }
+        } finally {
+          resume();
+          queryHost.query = original;
+          if (
+            writer &&
+            !(writer as typeof writer & { finished?: string }).finished
+          )
+            await writer.rollback();
+        }
+      }
+    );
+
+    it.each([
+      [
+        'Series reparent',
+        'UPDATE series SET "studyId"=$2 WHERE id=$1',
+        [SERIES, OTHER_STUDY],
+      ],
+      [
+        'Study reparent',
+        'UPDATE studies SET "patientId"=$2 WHERE id=$1',
+        [STUDY, OTHER_PATIENT],
+      ],
+      [
+        'Patient trash',
+        'UPDATE patients SET "deletedAt"=now() WHERE id=$1',
+        [PATIENT],
+      ],
+      [
+        'Patient identity change',
+        'UPDATE patients SET id=$2 WHERE id=$1',
+        [PATIENT, '11111111-1111-4111-8111-111111111113'],
+      ],
+      ['Patient deletion', 'DELETE FROM patients WHERE id=$1', [PATIENT]],
+    ] as const)(
+      'revalidates %s committed before legacy completion obtains ownership locks',
+      async (_label, mutation, bind) => {
+        const imageId = await addImage(1);
+        const writer = await sequelize.transaction();
+        let committed = false;
+        try {
+          const [identity] = await sequelize.query<{ pid: number }>(
+            'SELECT pg_backend_pid() AS pid',
+            { transaction: writer, type: QueryTypes.SELECT }
+          );
+          if (_label === 'Series reparent') {
+            // A mixed writer may hold an Image review row before it requests
+            // the import key for a physical Series mutation.
+            await sequelize.query(
+              'UPDATE patients_images SET notes=$2 WHERE id=$1',
+              {
+                bind: [imageId, 'synthetic mixed writer'],
+                transaction: writer,
+              }
+            );
+          }
+          await sequelize.query(mutation, {
+            bind: [...bind],
+            transaction: writer,
+          });
+          const completion = review.completeSeriesReview(
+            PATIENT,
+            SERIES,
+            reviewer('ownership-first'),
+            [imageId]
+          );
+          completion.catch(() => undefined);
+          let blocked = false;
+          for (let attempt = 0; attempt < 200; attempt++) {
+            const [state] = await sequelize.query<{ blocked: boolean }>(
+              `SELECT EXISTS(SELECT 1 FROM pg_stat_activity a
+               WHERE a.application_name=$1 AND a.pid<>$2
+                 AND $2=ANY(pg_blocking_pids(a.pid))) AS blocked`,
+              {
+                bind: [scratch.schema, identity.pid],
+                type: QueryTypes.SELECT,
+              }
+            );
+            if (state.blocked) {
+              blocked = true;
+              break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          expect(blocked).toBe(true);
+          await writer.commit();
+          committed = true;
+          await expect(completion).rejects.toMatchObject({
+            code: 'SERIES_NOT_FOUND',
+          });
+          expect(
+            await rows('SELECT id FROM series_review_completions')
+          ).toHaveLength(0);
+        } finally {
+          if (!committed) await writer.rollback();
+        }
+      }
+    );
+
+    it('fails a mixed Image-first physical writer before it can invert Series and Image locks', async () => {
+      const imageId = await addImage(1);
+      const writer = await sequelize.transaction();
+      const queryHost = sequelize as unknown as {
+        query: (...args: unknown[]) => Promise<unknown>;
+      };
+      const original = queryHost.query;
+      let release!: () => void;
+      const pause = new Promise<void>((resolve) => (release = resolve));
+      let entered!: () => void;
+      const keyHeld = new Promise<void>((resolve) => (entered = resolve));
+      let paused = false;
+      try {
+        await sequelize.query(
+          'UPDATE patients_images SET notes=$2 WHERE id=$1',
+          {
+            bind: [imageId, 'synthetic uncommitted note'],
+            transaction: writer,
+          }
+        );
+        queryHost.query = async (...args) => {
+          const result = await original.apply(sequelize, args);
+          const sql = typeof args[0] === 'string' ? args[0] : '';
+          if (!paused && /pg_advisory_xact_lock\(/i.test(sql)) {
+            paused = true;
+            entered();
+            await pause;
+          }
+          return result;
+        };
+        const completion = review.completeSeriesReview(
+          PATIENT,
+          SERIES,
+          reviewer('mixed-writer'),
+          [imageId]
+        );
+        completion.catch(() => undefined);
+        await keyHeld;
+        await expect(
+          sequelize.query('UPDATE series SET "studyId"=$2 WHERE id=$1', {
+            bind: [SERIES, OTHER_STUDY],
+            transaction: writer,
+          })
+        ).rejects.toMatchObject({ parent: { code: '55P03' } });
+        await writer.rollback();
+        release();
+        expect((await completion).imageCount).toBe(1);
+        expect(
+          await rows('SELECT id FROM series_review_completions')
+        ).toHaveLength(1);
+        expect(
+          await rows('SELECT notes FROM patients_images WHERE id=$1', [imageId])
+        ).toEqual([{ notes: null }]);
+        expect(
+          await rows('SELECT "studyId" FROM series WHERE id=$1', [SERIES])
+        ).toEqual([{ studyId: STUDY }]);
+      } finally {
+        release();
+        queryHost.query = original;
+        if (!(writer as typeof writer & { finished?: string }).finished)
+          await writer.rollback();
+      }
+    });
+
+    it.each([
+      Transaction.ISOLATION_LEVELS.REPEATABLE_READ,
+      Transaction.ISOLATION_LEVELS.SERIALIZABLE,
+    ])(
+      'rejects a stale %s ownership snapshot after Study reparenting',
+      async (isolationLevel) => {
+        const transaction = await sequelize.transaction({ isolationLevel });
+        try {
+          const [{ studyId }] = await sequelize.query<{ studyId: string }>(
+            'SELECT "studyId" FROM series WHERE id=$1',
+            { bind: [SERIES], transaction, type: QueryTypes.SELECT }
+          );
+          expect(studyId).toBe(STUDY);
+          await sequelize.query(
+            'UPDATE studies SET "patientId"=$2 WHERE id=$1',
+            {
+              bind: [STUDY, OTHER_PATIENT],
+            }
+          );
+          const { findOwnedSeries } =
+            require('./hierarchy.service') as typeof import('./hierarchy.service');
+          await expect(
+            findOwnedSeries(PATIENT, SERIES, transaction, {
+              lockHierarchy: true,
+            })
+          ).rejects.toMatchObject({ parent: { code: '40001' } });
+        } finally {
+          await transaction.rollback();
+        }
+        expect(
+          await rows('SELECT id FROM series_review_completions')
+        ).toHaveLength(0);
+      }
+    );
+
+    it('serializes membership creation and keeps a linked hierarchy immutable', async () => {
+      const imageId = await addImage(1);
+      const projectId = '55555555-5555-4555-8555-555555555551';
+      await sequelize.query(
+        `INSERT INTO research_projects (id, slug, name, "createdAt", "updatedAt")
+         VALUES ($1, 'synthetic-membership', 'Synthetic Membership', now(), now())`,
+        { bind: [projectId] }
+      );
+      const queryHost = sequelize as unknown as {
+        query: (...args: unknown[]) => Promise<unknown>;
+      };
+      const original = queryHost.query;
+      let release!: () => void;
+      const pause = new Promise<void>((resolve) => (release = resolve));
+      let entered!: () => void;
+      const seriesLocked = new Promise<void>((resolve) => (entered = resolve));
+      let paused = false;
+      queryHost.query = async (...args) => {
+        const result = await original.apply(sequelize, args);
+        const sql = typeof args[0] === 'string' ? args[0] : '';
+        if (!paused && /FROM series WHERE id.*FOR SHARE/i.test(sql)) {
+          paused = true;
+          entered();
+          await pause;
+        }
+        return result;
+      };
+      const completion = review.completeSeriesReview(
+        PATIENT,
+        SERIES,
+        reviewer('membership'),
+        [imageId]
+      );
+      completion.catch(() => undefined);
+      const addMembership = () =>
+        sequelize.query(
+          `INSERT INTO project_series ("projectId", "seriesId", "addedById", "addedByName", "addedAt", provenance)
+           VALUES ($1, $2, 'synthetic', 'Synthetic', now(), 'archive_add')`,
+          { bind: [projectId, SERIES] }
+        );
+      try {
+        await seriesLocked;
+        await expect(addMembership()).rejects.toMatchObject({
+          parent: { code: '55P03' },
+        });
+        expect(await rows('SELECT * FROM project_series')).toHaveLength(0);
+      } finally {
+        release();
+        queryHost.query = original;
+      }
+      expect((await completion).imageCount).toBe(1);
+      await addMembership();
+      expect(await rows('SELECT * FROM project_series')).toHaveLength(1);
+      await expect(
+        sequelize.query('UPDATE series SET "studyId"=$2 WHERE id=$1', {
+          bind: [SERIES, OTHER_STUDY],
+        })
+      ).rejects.toMatchObject({ parent: { code: '23514' } });
+      await expect(
+        sequelize.query('UPDATE studies SET "patientId"=$2 WHERE id=$1', {
+          bind: [STUDY, OTHER_PATIENT],
+        })
+      ).rejects.toMatchObject({ parent: { code: '23514' } });
+      await expect(
+        sequelize.query('UPDATE patients SET "deletedAt"=now() WHERE id=$1', {
+          bind: [PATIENT],
+        })
+      ).rejects.toMatchObject({ parent: { code: '23514' } });
+      expect(
+        await rows('SELECT id FROM series_review_completions')
+      ).toHaveLength(1);
+    });
+
     it('gives the reviewer an implicit NORMAL on every unvoted image, without vote rows', async () => {
       const untouched = await addImage(1);
       const ownAbnormal = await addImage(2);
@@ -1042,7 +1448,7 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
         await rows(`SELECT to_regclass('series_review_completions') IS NULL AS dropped`)
       ).toEqual([{ dropped: true }]);
 
-      expect((await migrator.migrateUp(sequelize)).map(({ name }) => name)).toEqual([
+      expect((await migrator.migrateUp(sequelize, undefined, { to: '202611300000-review-vote-revision' })).map(({ name }) => name)).toEqual([
         '202610050000-series-review-completions',
         '202611300000-review-vote-revision',
       ]);
@@ -1085,7 +1491,7 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
       );
       const before = await stored();
 
-      expect((await migrator.migrateUp(sequelize)).map(({ name }) => name)).toEqual([REVISION]);
+      expect((await migrator.migrateUp(sequelize, undefined, { to: REVISION })).map(({ name }) => name)).toEqual([REVISION]);
       expect(await stored()).toEqual(before);
       expect(
         await rows('SELECT "reviewerId", revision FROM patient_image_review_votes ORDER BY "reviewerId"')
@@ -1111,7 +1517,7 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
       const changed = await stored();
       expect((await migrator.migrateDown(sequelize)).map(({ name }) => name)).toEqual([REVISION]);
       expect(await stored()).toEqual(changed);
-      expect((await migrator.migrateUp(sequelize)).map(({ name }) => name)).toEqual([REVISION]);
+      expect((await migrator.migrateUp(sequelize, undefined, { to: REVISION })).map(({ name }) => name)).toEqual([REVISION]);
       expect(await rows('SELECT DISTINCT revision FROM patient_image_review_votes')).toEqual([{ revision: 1 }]);
     });
   });
