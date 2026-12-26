@@ -47,6 +47,7 @@ import {
 } from './hierarchy.service';
 import { isSimpleStack, orderSeriesImages } from './series-stack';
 import { findImplicitNormals, imageSetRevision } from './series-review';
+import { acquireImportLock } from './instance-dedup.service';
 
 /** Advisory lock guarding review data against a freeze (shared/exclusive). */
 export const REVIEW_FREEZE_LOCK_KEY = 4_352_002;
@@ -731,7 +732,14 @@ export const completeSeriesReview = (
   presentedImageIds: readonly string[]
 ): Promise<CompleteSeriesReviewResponse> =>
   reviewMutation(async (transaction) => {
-    if (!(await findOwnedSeries(patientId, seriesId, transaction))) {
+    // Physical writers take this key before hierarchy rows, or fail fast if
+    // they already hold an Image row. This prevents Image -> Series inversions.
+    await acquireImportLock(sequelize, transaction);
+    if (
+      !(await findOwnedSeries(patientId, seriesId, transaction, {
+        lockHierarchy: true,
+      }))
+    ) {
       throw new ReviewError('SERIES_NOT_FOUND', 'The series does not exist.');
     }
     // In id order: concurrent runs never deadlock on the rows.

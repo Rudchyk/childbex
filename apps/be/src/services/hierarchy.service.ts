@@ -61,9 +61,12 @@ const ownedStudyExists = async (patientId: string, studyId: string) =>
 export const findOwnedSeries = async (
   patientId: string,
   seriesId: string,
-  transaction?: Transaction
+  transaction?: Transaction,
+  options: { lockHierarchy?: boolean } = {}
 ) => {
   if (!UUID.test(patientId) || !UUID.test(seriesId)) return null;
+  if (options.lockHierarchy && !transaction)
+    throw Error('A transaction is required to lock the hierarchy');
   const [row] = await sequelize.query<{
     id: string;
     studyId: string;
@@ -77,9 +80,41 @@ export const findOwnedSeries = async (
      JOIN studies s ON s.id = se."studyId"
      JOIN patients p ON p.id = s."patientId" AND p."deletedAt" IS NULL
      WHERE se.id = :seriesId AND p.id = :patientId`,
-    { replacements: { patientId, seriesId }, type: QueryTypes.SELECT, transaction }
+    {
+      replacements: { patientId, seriesId },
+      type: QueryTypes.SELECT,
+      transaction,
+    }
   );
-  return row ?? null;
+  if (!row || !options.lockHierarchy) return row ?? null;
+
+  // The join above only identifies a candidate Study. Each locking statement
+  // gets a current snapshot and rechecks its ownership predicate after any
+  // lock wait. FOR SHARE protects non-key reparent/trash updates as well as
+  // deletion. Locking separate rows keeps Patient -> Study -> Series order.
+  const ownershipLocks = [
+    [
+      'SELECT id FROM patients WHERE id = :patientId AND "deletedAt" IS NULL FOR SHARE',
+      { patientId },
+    ],
+    [
+      'SELECT id FROM studies WHERE id = :studyId AND "patientId" = :patientId FOR SHARE',
+      { studyId: row.studyId, patientId },
+    ],
+    [
+      'SELECT id FROM series WHERE id = :seriesId AND "studyId" = :studyId FOR SHARE',
+      { seriesId, studyId: row.studyId },
+    ],
+  ] as const;
+  for (const [sql, replacements] of ownershipLocks) {
+    const locked = await sequelize.query(sql, {
+      replacements,
+      type: QueryTypes.SELECT,
+      transaction,
+    });
+    if (!locked.length) return null;
+  }
+  return row;
 };
 
 // --- Images of a Series (ordering input) ----------------------------------------
