@@ -25,6 +25,7 @@ import {
   PatientImageCreationAttributes,
 } from '../db/models/PatientImage.model';
 import { sequelize } from '../db/sequelize';
+import { QueryTypes } from 'sequelize';
 import type { ArchiveExtension } from '@libs/constants';
 import {
   PatientImage as IPatientImage,
@@ -94,6 +95,21 @@ const persistImages = async (
     await acquireImportLock(sequelize, transaction);
 
     const images = [...validImages, ...broken];
+    const seriesUids = [...new Set(images.map(({ metadata }) =>
+      metadata.image.seriesInstanceUid).filter((uid): uid is string => !!uid))];
+    const [linked] = await sequelize.query<{ present: boolean }>(
+      `SELECT EXISTS(SELECT 1 FROM series s JOIN project_series ps
+         ON ps."seriesId" = s.id WHERE s."seriesInstanceUid" = ANY($1::text[])) AS present`,
+      { bind: [seriesUids], type: QueryTypes.SELECT, transaction }
+    );
+    // The global import lock is also taken by the database's membership and
+    // physical-write guards. A linked Series cannot be repaired or appended.
+    // An unverifiable exact repeat fails closed before any Image file is placed.
+    if (!linked || linked.present)
+      throw new ArchiveError(
+        'SOP_INSTANCE_CONTENT_CONFLICT',
+        'A stored Research Project Series cannot be changed by legacy import.'
+      );
     // Patient -> Study -> Series.
     const hierarchy = await linkPatientHierarchy(
       sequelize,

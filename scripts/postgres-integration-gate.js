@@ -46,6 +46,7 @@ const REQUIRED_SUITES = [
   'apps/be/src/db/migrations.integration.spec.ts',
   'apps/be/src/db/project-import-intent.integration.spec.ts',
   'apps/be/src/db/project-import-lock-preflight.integration.spec.ts',
+  'apps/be/src/db/project-linked-physical-immutability.integration.spec.ts',
   'apps/be/src/db/sop-unique.integration.spec.ts',
   'apps/be/src/services/dataset-snapshot/dataset-snapshot.integration.spec.ts',
   'apps/be/src/services/hierarchy.integration.spec.ts',

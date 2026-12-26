@@ -529,6 +529,82 @@ suite('project import publication (isolated PostgreSQL)', () => {
     expect(await count('patients_images')).toBe(1);
   });
 
+  it('rejects a stale physical-first append after waiting for the direct writer', async () => {
+    const fixture = await prepare({ target: 'EXISTING', existing: true });
+    const [series] = await db.query<{ id: string }>(
+      'SELECT id FROM series WHERE "seriesInstanceUid"=$1',
+      {
+        bind: [fixture.plan.series[0].manifest.seriesInstanceUid],
+        type: QueryTypes.SELECT,
+      }
+    );
+    const extraFile = path.join(uploadsRoot(), `${randomUUID()}.dcm`);
+    await writeFile(extraFile, makeSyntheticDicom({ instance: 2 }));
+    const extra = await classifyStrictFile(extraFile, uploadsRoot());
+    if (extra.kind !== 'IMAGE') throw Error('Synthetic append must classify');
+    const writer = await db.transaction();
+    let committed = false;
+    try {
+      await db.query(
+        `INSERT INTO patients_images
+        (id,source,"seriesId","sopInstanceUid","studyInstanceUid","seriesInstanceUid",
+         "fileSha256","fileSize","createdAt","updatedAt")
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now())`,
+        {
+          bind: [
+            randomUUID(),
+            `/uploads/${path.basename(extraFile)}`,
+            series.id,
+            extra.instance.sopInstanceUid,
+            extra.instance.studyInstanceUid,
+            extra.instance.seriesInstanceUid,
+            extra.instance.fileSha256,
+            extra.instance.byteLength,
+          ],
+          transaction: writer,
+        }
+      );
+      const [holder] = await db.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid',
+        { transaction: writer, type: QueryTypes.SELECT }
+      );
+      const pending = fixture.publish();
+      pending.catch(() => undefined);
+      let observed = false;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const [row] = await admin.query<{ blocked: boolean }>(
+          `SELECT EXISTS(SELECT 1 FROM pg_stat_activity a
+           WHERE a.application_name=$1 AND a.pid<>$2
+             AND $2=ANY(pg_blocking_pids(a.pid))) AS blocked`,
+          { bind: [schema, holder.pid], type: QueryTypes.SELECT }
+        );
+        if (row.blocked) {
+          observed = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      await writer.commit();
+      committed = true;
+      expect(observed).toBe(true);
+      await expect(pending).rejects.toMatchObject({
+        code: 'IDENTITY_CONFLICT',
+      });
+      expect(await count('patients_images')).toBe(2);
+      expect(await count('project_import_series')).toBe(0);
+      expect(
+        (
+          await db.query<{ n: number }>(
+            'SELECT count(*)::int AS n FROM project_series WHERE "seriesId"=$1',
+            { bind: [series.id], type: QueryTypes.SELECT }
+          )
+        )[0].n
+      ).toBe(0);
+    } finally {
+      if (!committed) await writer.rollback();
+    }
+  });
+
   it('rejects an inactive Project and an active global review freeze', async () => {
     const fixture = await prepare();
     await sql(

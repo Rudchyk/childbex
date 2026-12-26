@@ -29,6 +29,7 @@ const mockState = {
   failCommit: false,
   /** Makes the hierarchy report an ownership conflict. */
   hierarchyConflict: false,
+  linked: false,
 };
 
 // The lock and the lookup (SQL) are covered by the PostgreSQL integration
@@ -84,6 +85,7 @@ jest.mock('./logger.service', () => ({
 
 jest.mock('../db/sequelize', () => ({
   sequelize: {
+    query: jest.fn(async () => [{ present: mockState.linked }]),
     transaction: jest.fn(async (cb: (t: unknown) => Promise<unknown>) => {
       const result = await cb(transaction);
       if (mockState.failCommit) throw new Error('commit failed');
@@ -122,6 +124,7 @@ beforeEach(async () => {
   mockState.failBulkCreate = false;
   mockState.failCommit = false;
   mockState.hierarchyConflict = false;
+  mockState.linked = false;
   jest.resetModules();
   // Roots are read at module load, so import after setting the env.
 
@@ -184,6 +187,17 @@ const assembledArchive = async (
 };
 
 describe('importPatientArchiveFile import rollback', () => {
+  it('rejects a linked Series before Image placement and removes its operation archive', async () => {
+    mockState.linked = true;
+    await expect(
+      importPatientArchiveFile(await assembledArchive('patient-1'))
+    ).rejects.toMatchObject({ code: 'SOP_INSTANCE_CONTENT_CONFLICT' });
+    expect(models.PatientImage.bulkCreate).not.toHaveBeenCalled();
+    expect(await listTree(uploadRoot)).toEqual([]);
+    expect(await readdir(workRoot)).toEqual([]);
+    expect(await readdir(archivesRoot)).toEqual([]);
+  });
+
   it('imports inside one transaction and stores the original archive', async () => {
     const result = await importPatientArchiveFile(
       await assembledArchive('patient-1')

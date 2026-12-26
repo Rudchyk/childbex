@@ -18,6 +18,7 @@ import { projectCompletionOrderMigration } from './202612110000-project-completi
 import { projectPatientProtectionMigration } from './202612110100-project-patient-protection';
 import { projectArchiveRaceHardeningMigration } from './202612130000-project-archive-race-hardening';
 import { projectImportIntentMigration } from './202612180000-project-import-intent';
+import { projectLinkedPhysicalImmutabilityMigration } from './202612190000-project-linked-physical-immutability';
 import type { Migration } from './types';
 
 export type { Migration, MigrationContext } from './types';
@@ -48,4 +49,5 @@ export const migrations: Migration[] = [
   projectPatientProtectionMigration,
   projectArchiveRaceHardeningMigration,
   projectImportIntentMigration,
+  projectLinkedPhysicalImmutabilityMigration,
 ];
