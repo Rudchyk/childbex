@@ -9,6 +9,7 @@ import { PatientImageReviewVoteTypes as Vote } from '@libs/schemas';
 import type { Ctx } from '../api/v1/lib/types';
 import type { ProjectImportAttributes } from '../db/models/ProjectImport.model';
 import { migrateUp } from '../db/migrator';
+import { dropOperationOwnedScratch } from '../db/test/legacy-scratch-schema';
 import { buildZip, makeSyntheticDicom } from './archive/__fixtures__/synthetic';
 import { buildSeriesManifests } from './strict-import/manifest';
 import {
@@ -98,6 +99,7 @@ suite('project import publication (isolated PostgreSQL)', () => {
         'patients_images',
         'project_series',
         'project_import_series',
+        'series_review_completions',
       ].includes(table)
     )
       throw Error('Unsafe table');
@@ -170,7 +172,7 @@ suite('project import publication (isolated PostgreSQL)', () => {
   afterEach(async () => {
     if (db) await db.close();
     if (created) {
-      await admin.query(`DROP SCHEMA ${quote(schema)} CASCADE`);
+      await dropOperationOwnedScratch(admin, schema);
       const [row] = await admin.query<{ exists: boolean }>(
         'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = $1) AS exists',
         { bind: [schema], type: QueryTypes.SELECT }
@@ -939,7 +941,7 @@ suite('project import publication (isolated PostgreSQL)', () => {
           publication = fixture.publish();
           publication.catch(() => undefined);
           try {
-            const holderPid = await Promise.race([
+            await Promise.race([
               holdingPublication,
               publication.then(() => {
                 throw Error('Publication did not acquire a Series lock');
@@ -947,21 +949,11 @@ suite('project import publication (isolated PostgreSQL)', () => {
             ]);
             clinical = operation();
             clinical.catch(() => undefined);
-            let blocked = false;
-            for (let attempt = 0; attempt < 400; attempt++) {
-              const [state] = await admin.query<{ blocked: boolean }>(
-                `SELECT EXISTS(SELECT 1 FROM pg_stat_activity a
-                 WHERE a.application_name=$1 AND a.query LIKE '%pg_advisory_xact_lock(%'
-                   AND $2=ANY(pg_blocking_pids(a.pid))) AS blocked`,
-                { bind: [schema, holderPid], type: QueryTypes.SELECT }
-              );
-              if (state.blocked) {
-                blocked = true;
-                break;
-              }
-              await new Promise((resolve) => setTimeout(resolve, 25));
-            }
-            expect(blocked).toBe(true);
+            await expect(clinical).rejects.toMatchObject({
+              code: 'DICOM_PERSISTENCE_BUSY',
+              status: 409,
+            });
+            expect(await count('series_review_completions')).toBe(0);
             expect(
               clinicalSql.some(
                 (sql) =>
@@ -1008,7 +1000,13 @@ suite('project import publication (isolated PostgreSQL)', () => {
           clinical,
           publication,
         ]);
-        if (clinicalResult.status === 'rejected') throw clinicalResult.reason;
+        if (clinicalResult.status === 'rejected') {
+          if (!publicationFirst) throw clinicalResult.reason;
+          expect(clinicalResult.reason).toMatchObject({
+            code: 'DICOM_PERSISTENCE_BUSY',
+            status: 409,
+          });
+        }
         if (publicationResult.status === 'rejected') {
           // A deadlock must never erase the completed clinical operation or
           // leave any partial publication effect.
@@ -1027,9 +1025,9 @@ suite('project import publication (isolated PostgreSQL)', () => {
           throw publicationResult.reason;
         }
         const receipt = publicationResult.value;
-        if (mode === 'review-complete' || publicationFirst) {
+        if (mode === 'review-complete') {
           const importLock = clinicalSql.findIndex((sql) =>
-            /pg_advisory_xact_lock\(/i.test(sql)
+            /pg_try_advisory_xact_lock_shared\(/i.test(sql)
           );
           const patientLock = clinicalSql.findIndex((sql) =>
             /FROM patients WHERE id.*FOR SHARE/i.test(sql)
@@ -1068,7 +1066,7 @@ suite('project import publication (isolated PostgreSQL)', () => {
           `SELECT count(*)::int AS total FROM ${table}`,
           { type: QueryTypes.SELECT }
         );
-        expect(evidence.total).toBe(1);
+        expect(evidence.total).toBe(publicationFirst ? 0 : 1);
       } finally {
         await clinicalDb?.close();
         for (const key of keys) {

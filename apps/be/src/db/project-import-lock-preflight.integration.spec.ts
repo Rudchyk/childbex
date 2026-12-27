@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import { QueryTypes, Sequelize, type Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
+import { dropOperationOwnedScratch } from './test/legacy-scratch-schema';
 
 const url = process.env.TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
@@ -161,7 +162,7 @@ suite('E.3A lock preflight (isolated PostgreSQL)', () => {
     if (second) await second.close();
     if (first) await first.close();
     if (admin && created) {
-      await admin.query(`DROP SCHEMA ${quote(schema)} CASCADE`);
+      await dropOperationOwnedScratch(admin, schema);
       const [row] = await admin.query<{ present: boolean }>(
         'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = $1) AS present',
         { bind: [schema], type: QueryTypes.SELECT }

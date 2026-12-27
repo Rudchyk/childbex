@@ -115,7 +115,7 @@ router
   // Complete the current reviewer's review of a series
   .route({
     description:
-      "Complete the current reviewer's review of a Series: records the reviewer, time and the presented image set (revision); every presented image without the reviewer's vote is the reviewer's implicit NORMAL (no vote rows). Not a lock: votes can change later. Only for a single-orientation Series without multi-frame images (409 SERIES_NOT_FULLY_REVIEWABLE), only when presentedImageIds are exactly its non-broken images (409 SERIES_CHANGED); 409 REVIEW_LOCKED while a dataset snapshot is captured (retry).",
+      "Complete the current reviewer's review of a Series: records the reviewer, time and the presented image set (revision); every presented image without the reviewer's vote is the reviewer's implicit NORMAL (no vote rows). Not a lock: votes can change later. Only for a single-orientation Series without multi-frame images (409 SERIES_NOT_FULLY_REVIEWABLE), only when presentedImageIds are exactly its non-broken images (409 SERIES_CHANGED); 409 REVIEW_LOCKED while a dataset snapshot is captured (retry); 409 DICOM_PERSISTENCE_BUSY while DICOM storage is temporarily busy (manual retry).",
     method: 'POST',
     path: apiRoutes.patientSeriesCompleteReview,
     tags,

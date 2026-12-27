@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import { QueryTypes, Sequelize, Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
+import { dropOperationOwnedScratch } from './test/legacy-scratch-schema';
 
 const url = process.env.TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
@@ -197,7 +198,7 @@ suite('linked physical DICOM immutability (isolated PostgreSQL)', () => {
     if (second) await second.close();
     if (first) await first.close();
     if (created) {
-      await admin.query(`DROP SCHEMA ${quote(schema)} CASCADE`);
+      await dropOperationOwnedScratch(admin, schema);
       const [row] = await rows<{ present: boolean }>(
         admin,
         'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname=$1) AS present',

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { QueryTypes, Sequelize } from 'sequelize';
 import { migrateUp } from './migrator';
+import { dropOperationOwnedScratch } from './test/legacy-scratch-schema';
 import {
   ProjectImport,
   ProjectImportSeries,
@@ -191,7 +192,7 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
   afterAll(async () => {
     if (db) await db.close();
     if (admin && created) {
-      await admin.query(`DROP SCHEMA ${sqlName(scratch)} CASCADE`);
+      await dropOperationOwnedScratch(admin, scratch);
       const [result] = await admin.query<{ present: boolean }>(
         'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = :name) AS present',
         { replacements: { name: scratch }, type: QueryTypes.SELECT }

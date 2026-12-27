@@ -152,9 +152,15 @@ describeWithDatabase('database migrations (PostgreSQL)', () => {
   });
 
   afterAll(async () => {
-    await resetDatabase();
-    await sequelize.close();
-    await scratch.close();
+    try {
+      await resetDatabase();
+    } finally {
+      try {
+        await sequelize?.close();
+      } finally {
+        await scratch?.close();
+      }
+    }
   });
 
   it('creates a migration runner that knows all migrations', async () => {

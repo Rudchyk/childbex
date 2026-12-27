@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { QueryTypes, Sequelize } from 'sequelize';
+import { dropOperationOwnedScratch } from '../../db/test/legacy-scratch-schema';
 
 /** WSL exposes the Windows host gateway in procfs; no iproute2 dependency. */
 const wslGateway = () => {
@@ -58,7 +59,7 @@ const assertOwnedSchema = (name: string) => {
 };
 
 const dropOwnedSchema = (connection: Sequelize, name: string) =>
-  connection.query(`DROP SCHEMA IF EXISTS ${assertOwnedSchema(name)} CASCADE`);
+  dropOperationOwnedScratch(connection, name);
 
 const initializeOwnedSchema = async (
   connection: Sequelize,

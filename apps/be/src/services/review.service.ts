@@ -47,7 +47,7 @@ import {
 } from './hierarchy.service';
 import { isSimpleStack, orderSeriesImages } from './series-stack';
 import { findImplicitNormals, imageSetRevision } from './series-review';
-import { acquireImportLock } from './instance-dedup.service';
+import { IMPORT_PERSISTENCE_LOCK_KEY } from './instance-dedup.service';
 
 /** Advisory lock guarding review data against a freeze (shared/exclusive). */
 export const REVIEW_FREEZE_LOCK_KEY = 4_352_002;
@@ -60,6 +60,7 @@ export interface Reviewer {
 export type ReviewErrorCode =
   | 'REVIEW_FROZEN'
   | 'REVIEW_LOCKED'
+  | 'DICOM_PERSISTENCE_BUSY'
   | 'INVALID_IMAGE_IDS'
   | 'IMAGES_NOT_IN_SERIES'
   | 'IMAGES_NOT_REVIEWABLE'
@@ -81,6 +82,7 @@ type ReviewErrorStatus = 400 | 404 | 409 | 428;
 const errorStatus: Record<ReviewErrorCode, ReviewErrorStatus> = {
   REVIEW_FROZEN: 409,
   REVIEW_LOCKED: 409,
+  DICOM_PERSISTENCE_BUSY: 409,
   INVALID_IMAGE_IDS: 400,
   IMAGES_NOT_IN_SERIES: 400,
   IMAGES_NOT_REVIEWABLE: 400,
@@ -734,7 +736,19 @@ export const completeSeriesReview = (
   reviewMutation(async (transaction) => {
     // Physical writers take this key before hierarchy rows, or fail fast if
     // they already hold an Image row. This prevents Image -> Series inversions.
-    await acquireImportLock(sequelize, transaction);
+    const [{ locked }] = await sequelize.query<{ locked: boolean }>(
+      'SELECT pg_try_advisory_xact_lock_shared(:key) AS locked',
+      {
+        replacements: { key: IMPORT_PERSISTENCE_LOCK_KEY },
+        type: QueryTypes.SELECT,
+        transaction,
+      }
+    );
+    if (!locked)
+      throw new ReviewError(
+        'DICOM_PERSISTENCE_BUSY',
+        'DICOM storage is temporarily busy. Please try again.'
+      );
     if (
       !(await findOwnedSeries(patientId, seriesId, transaction, {
         lockHierarchy: true,

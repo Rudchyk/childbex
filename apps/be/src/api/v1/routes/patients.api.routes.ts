@@ -148,6 +148,17 @@ const destroyPatient = async (patient: Patient, force: boolean) => {
         }
       );
     }
+    if (
+      databaseError.parent?.code === '55P03' &&
+      databaseError.parent.constraint === 'project_physical_write_serial'
+    ) {
+      throw getReviewHttpError(
+        new ReviewError(
+          'DICOM_PERSISTENCE_BUSY',
+          'DICOM storage is temporarily busy. Please try again.'
+        )
+      );
+    }
     if (error instanceof DatasetSnapshotError) {
       throw getDatasetSnapshotHttpError(error);
     }
@@ -288,7 +299,8 @@ router
   })
   // Delete a patient
   .route({
-    description: 'Delete a patient',
+    description:
+      'Trash a patient; 409 DICOM_PERSISTENCE_BUSY when DICOM storage is temporarily busy (manual retry).',
     method: 'DELETE',
     path: apiRoutes.patient,
     tags: [Tags.PATIENTS],

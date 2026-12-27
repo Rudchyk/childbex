@@ -1,5 +1,6 @@
 import {
   assertLegacyCleanupTarget,
+  assertLegacyDependents,
   assertLegacyScratchTarget,
   assertLegacyServerIdentity,
   assertLegacyWorkerBinding,
@@ -25,7 +26,7 @@ describe('legacy scratch runner safety (DB-free)', () => {
     ).toThrow(/gateway/);
     for (const value of [
       valid.replace('childbex_test', 'childbex'),
-      valid.replace('172.24.128.1', '127.0.0.1'),
+      valid.replace('172.24.128.1', '192.0.2.1'),
       valid.replace(':5432/', ':5433/'),
       `${valid}?host=other`,
       `${valid}#other`,
@@ -37,6 +38,23 @@ describe('legacy scratch runner safety (DB-free)', () => {
       assertLegacyScratchTarget(valid, '1', '172.24.128.1', '172.24.128.1')
         .pathname
     ).toBe('/childbex_test');
+    expect(
+      assertLegacyScratchTarget(
+        valid.replace('172.24.128.1', 'localhost'),
+        '1',
+        '172.24.128.1',
+        '172.24.128.1'
+      ).hostname
+    ).toBe('172.24.128.1');
+    for (const host of ['localhost', '127.0.0.1', '[::1]'])
+      expect(
+        assertLegacyScratchTarget(
+          `postgres://tester:synthetic@${host}:5432/childbex_test`,
+          '1',
+          undefined,
+          ''
+        ).hostname
+      ).toBe(host);
   });
 
   it('rejects public, non-owned and missing scratch cleanup targets', () => {
@@ -44,6 +62,28 @@ describe('legacy scratch runner safety (DB-free)', () => {
     expect(() => assertLegacyCleanupTarget(schema, false)).toThrow();
     expect(() => assertLegacyCleanupTarget('', true)).toThrow();
     expect(() => assertLegacyCleanupTarget(schema, true)).not.toThrow();
+  });
+
+  it('classifies only owned schema objects and their catalog-proven TOAST storage', () => {
+    expect(() =>
+      assertLegacyDependents(
+        [
+          { namespace: schema, toastOwned: false, relationOwned: false },
+          { namespace: 'pg_toast', toastOwned: true, relationOwned: false },
+          { namespace: null, toastOwned: false, relationOwned: true },
+        ],
+        schema
+      )
+    ).not.toThrow();
+    for (const dependent of [
+      { namespace: 'public', toastOwned: false, relationOwned: false },
+      { namespace: 'other_scratch', toastOwned: false, relationOwned: false },
+      { namespace: 'pg_toast', toastOwned: false, relationOwned: false },
+      { namespace: null, toastOwned: false, relationOwned: false },
+    ])
+      expect(() => assertLegacyDependents([dependent], schema)).toThrow(
+        /external or unknown/
+      );
   });
 
   it('rejects a connection or setup identity mismatch before schema creation', () => {
@@ -150,5 +190,15 @@ describe('legacy scratch runner safety (DB-free)', () => {
     expect(() =>
       assertSchemaBoundSyncSql('CREATE TABLE public.bad (id int)', schema)
     ).toThrow(/escaped/);
+    for (const sql of [
+      `SELECT 1; DROP TABLE "${schema}"."patients"`,
+      `CREATE TABLE "${schema}"."safe" (id int); DROP TABLE public.patients`,
+      `WITH changed AS (DELETE FROM "${schema}"."patients" RETURNING id) SELECT * FROM changed`,
+      `DO 'BEGIN CREATE TYPE "${schema}"."enum_safe" AS ENUM(''x''); DROP TABLE public.patients; END'`,
+      `CREATE TABLE "${schema}"."safe" (id int) /* hidden write */`,
+      `CREATE TABLE "${schema}"."safe" (id int REFERENCES other_schema.patient(id))`,
+      `CREATE TABLE "${schema}"."safe" (id int REFERENCES "other_schema"."patient"(id))`,
+    ])
+      expect(() => assertSchemaBoundSyncSql(sql, schema)).toThrow(/escaped/);
   });
 });

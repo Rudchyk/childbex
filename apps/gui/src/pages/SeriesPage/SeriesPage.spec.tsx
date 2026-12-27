@@ -677,6 +677,34 @@ describe('Series page', () => {
   });
 
   describe('complete review', () => {
+    it('keeps completion available for manual retry after DICOM storage contention', async () => {
+      const error = {
+        status: 409,
+        data: {
+          code: 'DICOM_PERSISTENCE_BUSY',
+          message: 'DICOM storage is temporarily busy. Please try again.',
+        },
+      };
+      mockComplete
+        .mockReturnValueOnce({ unwrap: () => Promise.reject(error) })
+        .mockReturnValueOnce({ unwrap: () => Promise.resolve({
+          explicitAbnormal: 1, explicitUncertain: 0, explicitNormal: 0,
+          implicitNormal: 2,
+        }) });
+      renderSeries(response());
+      act(() => mockViewerProps?.onLoadResult(loadedAll(PRESENTED)));
+      fireEvent.click(completeButton());
+      fireEvent.click(screen.getByText('Agree'));
+      await waitFor(() => expect(mockNotifyError).toHaveBeenCalledWith(error));
+      expect(mockNotifySuccess).not.toHaveBeenCalled();
+      expect(screen.queryByText(/You completed this review/)).toBeNull();
+      expect(completeButton().disabled).toBe(false);
+      fireEvent.click(completeButton());
+      fireEvent.click(screen.getByText('Agree'));
+      await waitFor(() => expect(mockNotifySuccess).toHaveBeenCalledTimes(1));
+      expect(mockComplete).toHaveBeenCalledTimes(2);
+    });
+
     it('is enabled only after every presented image was loaded', () => {
       renderSeries(response());
       expect(completeButton().disabled).toBe(true);

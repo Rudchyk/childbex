@@ -48,11 +48,14 @@ type Patient = GetPatientsResponse[0];
 const mockUpdatePatient = jest.fn();
 const mockDeletePatient = jest.fn();
 const mockTrashAction = jest.fn();
+const mockNotifyDeleteError = jest.fn();
+const mockNotifyDeleteSuccess = jest.fn();
+let mockDeleteMutationState: Record<string, unknown> = {};
 let mockIsAdmin = false;
 
 jest.mock('../../store/apis', () => ({
   useUpdatePatientMutation: () => [mockUpdatePatient, {}],
-  useDeletePatientMutation: () => [mockDeletePatient, {}],
+  useDeletePatientMutation: () => [mockDeletePatient, mockDeleteMutationState],
   useDeleteOrRestoreTrashedPatientMutation: () => [mockTrashAction, {}],
 }));
 jest.mock('../../store/slices', () => ({
@@ -64,8 +67,8 @@ jest.mock('../../auth/useAuth', () => ({
 jest.mock('../../modules/notifications', () => ({
   useNotifications: () => ({
     notifyInfo: jest.fn(),
-    notifyError: jest.fn(),
-    notifySuccess: jest.fn(),
+    notifyError: mockNotifyDeleteError,
+    notifySuccess: mockNotifyDeleteSuccess,
   }),
 }));
 // The components barrel also exports the DICOM viewer (ESM-only deps).
@@ -210,6 +213,7 @@ const path = (router: { pathname: () => string }) => router.pathname();
 let windowOpen: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
+  mockDeleteMutationState = {};
   windowOpen = jest.spyOn(window, 'open').mockImplementation(() => null);
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
@@ -376,6 +380,33 @@ describe('Patients grid controls do not navigate', () => {
     expect(mockDeletePatient).toHaveBeenCalledWith({ id: LIVE.id });
     fireEvent.click(actions);
     expect(navigations).toEqual([]);
+  });
+
+  it('keeps a patient visible and permits manual retry after DICOM storage contention', async () => {
+    renderPatients();
+    const error = {
+      status: 409,
+      data: {
+        code: 'DICOM_PERSISTENCE_BUSY',
+        message: 'DICOM storage is temporarily busy. Please try again.',
+      },
+    };
+    fireEvent.click(
+      within(cell(LIVE, 'actions')).getByRole('menuitem', {
+        name: 'Delete patient',
+      })
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Agree' }));
+    expect(mockDeletePatient).toHaveBeenCalledTimes(1);
+    mockDeleteMutationState = { isError: true, error };
+    act(() => setRows([LIVE, OTHER]));
+    await waitFor(() =>
+      expect(mockNotifyDeleteError).toHaveBeenCalledWith(error)
+    );
+    expect(mockNotifyDeleteSuccess).not.toHaveBeenCalled();
+    expect(cell(LIVE, 'name').textContent).toBe(LIVE.name);
+    fireEvent.click(await screen.findByRole('button', { name: 'Agree' }));
+    expect(mockDeletePatient).toHaveBeenCalledTimes(2);
   });
 
   it('sorting, the filter panel and the search box do not navigate', async () => {

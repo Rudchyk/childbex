@@ -8,6 +8,7 @@ import { QueryTypes, Sequelize } from 'sequelize';
 import type { Ctx } from '../../api/v1/lib/types';
 import type { UploadSessionService } from '../upload-sessions/upload-session.service';
 import { migrateUp } from '../../db/migrator';
+import { dropOperationOwnedScratch } from '../../db/test/legacy-scratch-schema';
 import type { ProjectImportAttributes } from '../../db/models/ProjectImport.model';
 import {
   buildZip,
@@ -252,7 +253,7 @@ suite('strict identity planning (isolated PostgreSQL)', () => {
   afterEach(async () => {
     if (db) await db.close();
     if (admin && created) {
-      await admin.query(`DROP SCHEMA ${sqlName(scratch)} CASCADE`);
+      await dropOperationOwnedScratch(admin, scratch);
       const [result] = await admin.query<{ present: boolean }>(
         'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = :name) AS present',
         { replacements: { name: scratch }, type: QueryTypes.SELECT }

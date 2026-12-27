@@ -132,9 +132,15 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
   });
 
   afterAll(async () => {
-    await sequelize?.close();
-    await scratch?.close();
-    await rm(tmp, { recursive: true, force: true });
+    try {
+      await sequelize?.close();
+    } finally {
+      try {
+        await scratch?.close();
+      } finally {
+        if (tmp) await rm(tmp, { recursive: true, force: true });
+      }
+    }
   });
 
   // --- Helpers -----------------------------------------------------------------
@@ -822,6 +828,130 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
 
   describe('complete review', () => {
     it.each([
+      ['different patients', OTHER_PATIENT, FOREIGN_SERIES],
+      ['independent Series of one patient', PATIENT, OTHER_SERIES],
+    ] as const)('allows parallel completions for %s under shared import locks', async (_label, secondPatient, secondSeries) => {
+      const firstImage = await addImage(1);
+      const secondImage = await addImage(2, { series: secondSeries });
+      const queryHost = sequelize as unknown as { query: (...args: unknown[]) => Promise<unknown> };
+      const original = queryHost.query;
+      const release = gate();
+      let acquired = 0;
+      queryHost.query = async (...args) => {
+        const result = await original.apply(sequelize, args);
+        const sql = typeof args[0] === 'string' ? args[0] : '';
+        const key = (args[1] as { replacements?: { key?: number } } | undefined)?.replacements?.key;
+        if (/pg_try_advisory_xact_lock(?:_shared)?/i.test(sql) && key === 4_352_001) {
+          acquired++;
+          await release.opened;
+        }
+        return result;
+      };
+      const first = review.completeSeriesReview(PATIENT, SERIES, reviewer('parallel-a'), [firstImage]);
+      first.catch(() => undefined);
+      let second: Promise<unknown> | undefined;
+      try {
+        const deadline = Date.now() + 2000;
+        while (acquired < 1 && Date.now() < deadline)
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(acquired).toBe(1);
+        second = review.completeSeriesReview(secondPatient, secondSeries, reviewer('parallel-b'), [secondImage]);
+        second.catch(() => undefined);
+        let holders = 0;
+        while (Date.now() < deadline) {
+          const [row] = await original.call(sequelize,
+            `SELECT count(*)::int AS holders FROM pg_locks
+             WHERE locktype='advisory' AND objid=4352001 AND granted AND mode='ShareLock'`,
+            { type: QueryTypes.SELECT }
+          ) as { holders: number }[];
+          holders = row.holders;
+          if (acquired === 2 && holders >= 2) break;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        expect({ acquired, holders }).toEqual({ acquired: 2, holders: 2 });
+      } finally {
+        release.open();
+        await Promise.allSettled([first, second]);
+        queryHost.query = original;
+      }
+      expect(await rows('SELECT id FROM series_review_completions')).toHaveLength(2);
+    });
+
+    it('serializes two completions of the same Series on its Image row', async () => {
+      const image = await addImage(1);
+      const queryHost = sequelize as unknown as { query: (...args: unknown[]) => Promise<unknown> };
+      const original = queryHost.query;
+      const release = gate();
+      let entered!: (pid: number) => void;
+      const locked = new Promise<number>((resolve) => (entered = resolve));
+      let paused = false;
+      queryHost.query = async (...args) => {
+        const result = await original.apply(sequelize, args);
+        const sql = typeof args[0] === 'string' ? args[0] : '';
+        if (!paused && /patients_images/i.test(sql) && /FOR NO KEY UPDATE/i.test(sql)) {
+          paused = true;
+          const transaction = (args[1] as { transaction?: Transaction } | undefined)?.transaction;
+          const [row] = await original.call(sequelize, 'SELECT pg_backend_pid() AS pid', {
+            transaction, type: QueryTypes.SELECT,
+          }) as { pid: number }[];
+          entered(row.pid);
+          await release.opened;
+        }
+        return result;
+      };
+      const first = review.completeSeriesReview(PATIENT, SERIES, reviewer('same-a'), [image]);
+      first.catch(() => undefined);
+      let second: Promise<unknown> | undefined;
+      try {
+        const holderPid = await locked;
+        second = review.completeSeriesReview(PATIENT, SERIES, reviewer('same-b'), [image]);
+        second.catch(() => undefined);
+        let blocked = false;
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const [state] = await original.call(sequelize,
+            `SELECT EXISTS(SELECT 1 FROM pg_stat_activity a
+             WHERE a.application_name=$1 AND a.pid<>$2
+               AND $2=ANY(pg_blocking_pids(a.pid))) AS blocked`,
+            { bind: [scratch.schema, holderPid], type: QueryTypes.SELECT }
+          ) as { blocked: boolean }[];
+          if (state.blocked) { blocked = true; break; }
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        expect(blocked).toBe(true);
+      } finally {
+        release.open();
+        await Promise.allSettled([first, second]);
+        queryHost.query = original;
+      }
+      expect(await rows('SELECT id FROM series_review_completions')).toHaveLength(2);
+    });
+
+    it('fails promptly behind an exclusive import writer, releases freeze, and permits manual retry', async () => {
+      const image = await addImage(1);
+      const before = await stateOf(image);
+      const writer = await sequelize.transaction();
+      try {
+        await sequelize.query('SELECT pg_advisory_xact_lock($1::bigint)', {
+          bind: [4_352_001], transaction: writer,
+        });
+        const completion = completeSeries();
+        expect(await settlesWithin(completion, 1000)).toBe(true);
+        await expect(completion).rejects.toMatchObject({
+          code: 'DICOM_PERSISTENCE_BUSY', status: 409,
+        });
+        expect(await rows('SELECT id FROM series_review_completions')).toHaveLength(0);
+        expect(await stateOf(image)).toEqual(before);
+        await expect(review.freezeReview(ADMIN, 'synthetic release check'))
+          .resolves.toMatchObject({ frozen: true });
+        await review.unfreezeReview(ADMIN);
+      } finally {
+        await writer.rollback();
+      }
+      expect((await completeSeries()).imageCount).toBe(1);
+      expect(await rows('SELECT id FROM series_review_completions')).toHaveLength(1);
+    });
+
+    it.each([
       [
         'Series reparent',
         'UPDATE series SET "studyId"=$2 WHERE id=$1',
@@ -1028,6 +1158,21 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
             [imageId]
           );
           completion.catch(() => undefined);
+          if (_label !== 'Patient trash') {
+            // These physical writes hold the exclusive import key. Completion
+            // fails at its shared try-lock; retry rechecks changed ownership.
+            await expect(completion).rejects.toMatchObject({
+              code: 'DICOM_PERSISTENCE_BUSY',
+              status: 409,
+            });
+            expect(await rows('SELECT id FROM series_review_completions')).toHaveLength(0);
+            await writer.commit();
+            committed = true;
+            await expect(
+              review.completeSeriesReview(PATIENT, SERIES, reviewer('ownership-retry'), [imageId])
+            ).rejects.toMatchObject({ code: 'SERIES_NOT_FOUND' });
+            return;
+          }
           let blocked = false;
           for (let attempt = 0; attempt < 200; attempt++) {
             const [state] = await sequelize.query<{ blocked: boolean }>(
@@ -1070,8 +1215,9 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
       let release!: () => void;
       const pause = new Promise<void>((resolve) => (release = resolve));
       let entered!: () => void;
-      const keyHeld = new Promise<void>((resolve) => (entered = resolve));
+      const seriesLocked = new Promise<void>((resolve) => (entered = resolve));
       let paused = false;
+      let completion: ReturnType<typeof review.completeSeriesReview> | undefined;
       try {
         await sequelize.query(
           'UPDATE patients_images SET notes=$2 WHERE id=$1',
@@ -1083,27 +1229,32 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
         queryHost.query = async (...args) => {
           const result = await original.apply(sequelize, args);
           const sql = typeof args[0] === 'string' ? args[0] : '';
-          if (!paused && /pg_advisory_xact_lock\(/i.test(sql)) {
+          if (!paused && /FROM series WHERE id.*FOR SHARE/i.test(sql)) {
             paused = true;
             entered();
             await pause;
           }
           return result;
         };
-        const completion = review.completeSeriesReview(
+        completion = review.completeSeriesReview(
           PATIENT,
           SERIES,
           reviewer('mixed-writer'),
           [imageId]
         );
         completion.catch(() => undefined);
-        await keyHeld;
+        await seriesLocked;
+        await sequelize.query("SET LOCAL lock_timeout = '1s'", {
+          transaction: writer,
+        });
         await expect(
           sequelize.query('UPDATE series SET "studyId"=$2 WHERE id=$1', {
             bind: [SERIES, OTHER_STUDY],
             transaction: writer,
           })
-        ).rejects.toMatchObject({ parent: { code: '55P03' } });
+        ).rejects.toMatchObject({
+          parent: { code: '55P03', constraint: 'project_physical_write_serial' },
+        });
         await writer.rollback();
         release();
         expect((await completion).imageCount).toBe(1);
@@ -1117,10 +1268,11 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
           await rows('SELECT "studyId" FROM series WHERE id=$1', [SERIES])
         ).toEqual([{ studyId: STUDY }]);
       } finally {
-        release();
-        queryHost.query = original;
         if (!(writer as typeof writer & { finished?: string }).finished)
           await writer.rollback();
+        release();
+        await Promise.allSettled([completion]);
+        queryHost.query = original;
       }
     });
 
@@ -2074,6 +2226,64 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
       const deletePatient = (patient = PATIENT, roles = 'dashboard:admin') =>
         call('POST', `/patients/${patient}/trash?type=delete`, { roles });
 
+      it('returns the narrow retryable conflict for unrelated permanent deletion during completion', async () => {
+        await reviewedSeries();
+        const before = await snapshot();
+        const queryHost = sequelize as unknown as { query: (...args: unknown[]) => Promise<unknown> };
+        const original = queryHost.query;
+        const release = gate();
+        const locked = gate();
+        let paused = false;
+        queryHost.query = async (...args) => {
+          const result = await original.apply(sequelize, args);
+          const sql = typeof args[0] === 'string' ? args[0] : '';
+          if (!paused && /FROM series WHERE id.*FOR SHARE/i.test(sql)) {
+            paused = true;
+            locked.open();
+            await release.opened;
+          }
+          return result;
+        };
+        const completion = review.completeSeriesReview(PATIENT, SERIES, reviewer('delete-conflict'), [id(1), id(2)]);
+        completion.catch(() => undefined);
+        try {
+          await locked.opened;
+          const refused = await deletePatient(OTHER_PATIENT);
+          expect(refused.status).toBe(409);
+          expect(await refused.json()).toMatchObject({
+            code: 'DICOM_PERSISTENCE_BUSY',
+            message: 'DICOM storage is temporarily busy. Please try again.',
+          });
+          expect(await snapshot()).toEqual(before);
+        } finally {
+          release.open();
+          queryHost.query = original;
+        }
+        expect((await completion).imageCount).toBe(2);
+        expect((await deletePatient(OTHER_PATIENT)).status).toBe(200);
+        expect(await snapshot()).toMatchObject({
+          otherPatientFile: false,
+          patients: [expect.objectContaining({ id: PATIENT })],
+        });
+      });
+
+      it('does not remap unrelated SQLSTATE 55P03 deletion errors', async () => {
+        await reviewedSeries();
+        const before = await snapshot();
+        const { Patient } = require('../db/models/Patient.model');
+        const destroy = jest.spyOn(Patient.prototype, 'destroy').mockRejectedValueOnce({
+          parent: { code: '55P03', constraint: 'unrelated_guard' },
+        });
+        try {
+          const refused = await deletePatient(OTHER_PATIENT);
+          expect(refused.status).toBe(500);
+          expect(await refused.json()).not.toMatchObject({ code: 'DICOM_PERSISTENCE_BUSY' });
+          expect(await snapshot()).toEqual(before);
+        } finally {
+          destroy.mockRestore();
+        }
+      });
+
       it('permanent patient deletion is refused while frozen (nothing lost) and succeeds after unfreeze', async () => {
         await reviewedSeries();
         const before = await snapshot();
@@ -2343,6 +2553,34 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
         expect((await call('POST', votesUrl(), { body: { imageIds: [image], vote: 'abnormal' } })).status).toBe(200);
         expect(await stateOf(image)).toMatchObject({ reviewState: 'ABNORMAL' });
       });
+    });
+
+    it('returns 409 DICOM_PERSISTENCE_BUSY over HTTP and succeeds on manual completion retry', async () => {
+      const image = await addImage(1);
+      const before = await stateOf(image);
+      const writer = await sequelize.transaction();
+      try {
+        await sequelize.query('SELECT pg_advisory_xact_lock($1::bigint)', {
+          bind: [4_352_001], transaction: writer,
+        });
+        const refused = await call('POST', `/patients/${PATIENT}/series/${SERIES}/review/complete`, {
+          body: { presentedImageIds: [image] },
+        });
+        expect(refused.status).toBe(409);
+        expect(await refused.json()).toMatchObject({
+          code: 'DICOM_PERSISTENCE_BUSY',
+          message: 'DICOM storage is temporarily busy. Please try again.',
+        });
+        expect(await rows('SELECT id FROM series_review_completions')).toHaveLength(0);
+        expect(await stateOf(image)).toEqual(before);
+      } finally {
+        await writer.rollback();
+      }
+      const retry = await call('POST', `/patients/${PATIENT}/series/${SERIES}/review/complete`, {
+        body: { presentedImageIds: [image] },
+      });
+      expect(retry.status).toBe(200);
+      expect(await rows('SELECT id FROM series_review_completions')).toHaveLength(1);
     });
 
     it('complete review, freeze and unfreeze over HTTP (409 REVIEW_FROZEN)', async () => {
