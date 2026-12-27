@@ -3,8 +3,10 @@ import { randomBytes } from 'node:crypto';
 import { QueryTypes, Sequelize } from 'sequelize';
 import {
   assertLegacyServerIdentity,
+  createOperationOwnedScratch,
   dropOperationOwnedScratch,
   openLegacyScratch,
+  verifyOperationWorker,
   type LegacyScratch,
 } from './legacy-scratch-schema';
 
@@ -52,7 +54,7 @@ suite('legacy scratch runner cleanup (PostgreSQL)', () => {
     }
   });
 
-  it('refuses an external dependent in a second owned scratch schema before CASCADE', async () => {
+  it('refuses an existing external dependent in a second owned scratch schema', async () => {
     const source = await openLegacyScratch(url as string, 'dependency');
     const other = `issue101_e3d_external_${randomBytes(8).toString('hex')}`;
     const admin = new Sequelize(url as string, {
@@ -76,7 +78,7 @@ suite('legacy scratch runner cleanup (PostgreSQL)', () => {
       await admin.query(
         `CREATE TABLE "${source.schema}".source (id integer PRIMARY KEY)`
       );
-      await admin.query(`CREATE SCHEMA "${other}"`);
+      await createOperationOwnedScratch(admin, other);
       externalCreated = true;
       await admin.query(
         `CREATE VIEW "${other}".dependent AS SELECT id FROM "${source.schema}".source`
@@ -96,6 +98,97 @@ suite('legacy scratch runner cleanup (PostgreSQL)', () => {
       } finally {
         await admin.close();
       }
+    }
+  });
+
+  it('keeps a dependent created after inspection intact when RESTRICT refuses cleanup', async () => {
+    const source = await openLegacyScratch(url as string, 'race');
+    const other = `issue101_e3d_external_${randomBytes(8).toString('hex')}`;
+    const admin = new Sequelize(url as string, {
+      logging: false,
+      dialectOptions: { options: '-c search_path=pg_catalog' },
+    });
+    const second = new Sequelize(url as string, {
+      logging: false,
+      dialectOptions: { options: '-c search_path=pg_catalog' },
+    });
+    let otherCreated = false;
+    let injected = false;
+    const original = admin.query.bind(admin);
+    try {
+      await createOperationOwnedScratch(second, other);
+      otherCreated = true;
+      await admin.query(
+        `CREATE TABLE "${source.schema}".source (id integer PRIMARY KEY)`
+      );
+      admin.query = (async (...args: Parameters<typeof admin.query>) => {
+        const result = await original(...args);
+        if (
+          !injected &&
+          typeof args[0] === 'string' &&
+          args[0].includes('WITH RECURSIVE objects')
+        ) {
+          injected = true;
+          await second.query(
+            `CREATE VIEW "${other}".dependent AS SELECT id FROM "${source.schema}".source`
+          );
+        }
+        return result;
+      }) as typeof admin.query;
+      await expect(
+        dropOperationOwnedScratch(admin, source.schema)
+      ).rejects.toMatchObject({ parent: { code: '2BP01' } });
+      admin.query = original as typeof admin.query;
+      expect(injected).toBe(true);
+      const [view] = await second.query<{ present: boolean }>(
+        'SELECT to_regclass($1) IS NOT NULL AS present',
+        { bind: [`${other}.dependent`], type: QueryTypes.SELECT }
+      );
+      expect(view.present).toBe(true);
+      const [table] = await second.query<{ present: boolean }>(
+        'SELECT to_regclass($1) IS NOT NULL AS present',
+        { bind: [`${source.schema}.source`], type: QueryTypes.SELECT }
+      );
+      expect(table.present).toBe(true);
+    } finally {
+      admin.query = original as typeof admin.query;
+      try {
+        if (otherCreated) await dropOperationOwnedScratch(second, other);
+        await source.close();
+      } finally {
+        await Promise.all([admin.close(), second.close()]);
+      }
+    }
+  });
+
+  it('refuses unknown ownership and an operation with a live worker session', async () => {
+    const scratch = await openLegacyScratch(url as string, 'sessions');
+    const admin = new Sequelize(url as string, {
+      logging: false,
+      dialectOptions: { options: '-c search_path=pg_catalog' },
+    });
+    const worker = new Sequelize(url as string, {
+      logging: false,
+      dialectOptions: {
+        options: `-c search_path=${scratch.schema} -c application_name=${scratch.schema}`,
+      },
+      pool: { max: 1, min: 0 },
+    });
+    try {
+      await expect(
+        dropOperationOwnedScratch(
+          admin,
+          `issue101_e3d_unknown_${randomBytes(8).toString('hex')}`
+        )
+      ).rejects.toThrow(/not created by this operation/);
+      await verifyOperationWorker(worker, scratch.schema);
+      await expect(
+        dropOperationOwnedScratch(admin, scratch.schema)
+      ).rejects.toThrow(/active connections/);
+    } finally {
+      await worker.close();
+      await scratch.close();
+      await admin.close();
     }
   });
 

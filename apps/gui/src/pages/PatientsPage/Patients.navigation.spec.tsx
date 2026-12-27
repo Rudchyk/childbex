@@ -48,6 +48,7 @@ type Patient = GetPatientsResponse[0];
 const mockUpdatePatient = jest.fn();
 const mockDeletePatient = jest.fn();
 const mockTrashAction = jest.fn();
+let mockTrashMutationState: Record<string, unknown> = {};
 const mockNotifyDeleteError = jest.fn();
 const mockNotifyDeleteSuccess = jest.fn();
 let mockDeleteMutationState: Record<string, unknown> = {};
@@ -56,7 +57,10 @@ let mockIsAdmin = false;
 jest.mock('../../store/apis', () => ({
   useUpdatePatientMutation: () => [mockUpdatePatient, {}],
   useDeletePatientMutation: () => [mockDeletePatient, mockDeleteMutationState],
-  useDeleteOrRestoreTrashedPatientMutation: () => [mockTrashAction, {}],
+  useDeleteOrRestoreTrashedPatientMutation: () => [
+    mockTrashAction,
+    mockTrashMutationState,
+  ],
 }));
 jest.mock('../../store/slices', () => ({
   usePatients: () => ({ isLoading: false }),
@@ -214,6 +218,7 @@ let windowOpen: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
   mockDeleteMutationState = {};
+  mockTrashMutationState = {};
   windowOpen = jest.spyOn(window, 'open').mockImplementation(() => null);
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
@@ -691,6 +696,59 @@ describe('Patients trashed rows', () => {
     expect(mockTrashAction).toHaveBeenCalledTimes(1);
     fireEvent.click(await screen.findByRole('button', { name: 'Disagree' }));
     expect(navigations).toEqual([]);
+  });
+
+  it('keeps a trashed patient after permanent-delete contention until a manual retry succeeds', async () => {
+    renderPatients({ rows: [TRASHED], admin: true });
+    const error = {
+      status: 409,
+      data: {
+        code: 'DICOM_PERSISTENCE_BUSY',
+        message: 'DICOM storage is temporarily busy. Please try again.',
+      },
+    };
+    fireEvent.click(
+      await within(cell(TRASHED, 'actions')).findByRole('menuitem', {
+        name: 'Delete patient',
+      })
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Agree' }));
+    expect(mockTrashAction).toHaveBeenCalledTimes(1);
+    expect(mockTrashAction).toHaveBeenCalledWith({
+      id: TRASHED.id,
+      type: 'delete',
+    });
+    mockTrashMutationState = { isError: true, error };
+    act(() => setRows([TRASHED]));
+    await waitFor(() =>
+      expect(mockNotifyDeleteError).toHaveBeenCalledWith(error)
+    );
+    expect(mockNotifyDeleteSuccess).not.toHaveBeenCalled();
+    expect(cell(TRASHED, 'name').textContent).toBe(TRASHED.name);
+    expect(mockTrashAction).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(
+      await within(cell(TRASHED, 'actions')).findByRole('menuitem', {
+        name: 'Delete patient',
+      })
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Agree' }));
+    expect(mockTrashAction).toHaveBeenCalledTimes(2);
+    mockTrashMutationState = {
+      isSuccess: true,
+      data: TRASHED,
+      originalArgs: { id: TRASHED.id, type: 'delete' },
+    };
+    act(() => setRows([{ ...TRASHED }]));
+    await waitFor(() =>
+      expect(mockNotifyDeleteSuccess).toHaveBeenCalledWith(
+        `Patient ${TRASHED.name} was deleted successfully!`
+      )
+    );
+    act(() => setRows([]));
+    expect(
+      document.querySelector(`[role="row"][data-id="${TRASHED.id}"]`)
+    ).toBeNull();
   });
 
   it('becomes navigable once restored', async () => {

@@ -4,7 +4,11 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import { QueryTypes, Sequelize, type Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
-import { dropOperationOwnedScratch } from './test/legacy-scratch-schema';
+import {
+  createOperationOwnedScratch,
+  dropOperationOwnedScratch,
+  verifyOperationWorker,
+} from './test/legacy-scratch-schema';
 
 const url = process.env.TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
@@ -106,7 +110,7 @@ suite('E.3A lock preflight (isolated PostgreSQL)', () => {
       identity.port !== 5432
     )
       throw Error('Unexpected database identity');
-    await admin.query(`CREATE SCHEMA ${quote(schema)}`);
+    await createOperationOwnedScratch(admin, schema);
     created = true;
     const options = {
       logging: false as const,
@@ -117,6 +121,8 @@ suite('E.3A lock preflight (isolated PostgreSQL)', () => {
     };
     first = new Sequelize(url as string, options);
     second = new Sequelize(url as string, options);
+    await verifyOperationWorker(first, schema);
+    await verifyOperationWorker(second, schema);
     const [path] = await first.query<{ schema: string }>(
       'SELECT current_schema() AS schema',
       { type: QueryTypes.SELECT }
@@ -159,17 +165,25 @@ suite('E.3A lock preflight (isolated PostgreSQL)', () => {
     );
   });
   afterAll(async () => {
-    if (second) await second.close();
-    if (first) await first.close();
-    if (admin && created) {
-      await dropOperationOwnedScratch(admin, schema);
-      const [row] = await admin.query<{ present: boolean }>(
-        'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = $1) AS present',
-        { bind: [schema], type: QueryTypes.SELECT }
-      );
-      expect(row.present).toBe(false);
+    try {
+      const closed = await Promise.allSettled([
+        second?.close(),
+        first?.close(),
+      ]);
+      const failed = closed.find((result) => result.status === 'rejected');
+      if (failed?.status === 'rejected') throw failed.reason;
+      if (admin && created) {
+        await dropOperationOwnedScratch(admin, schema);
+        created = false;
+        const [row] = await admin.query<{ present: boolean }>(
+          'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = $1) AS present',
+          { bind: [schema], type: QueryTypes.SELECT }
+        );
+        expect(row.present).toBe(false);
+      }
+    } finally {
+      if (admin) await admin.close();
     }
-    if (admin) await admin.close();
   });
 
   it('takes the parent lock before membership trigger bookkeeping', async () => {

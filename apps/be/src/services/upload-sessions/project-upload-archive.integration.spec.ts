@@ -6,7 +6,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { QueryTypes, Sequelize } from 'sequelize';
-import { dropOperationOwnedScratch } from '../../db/test/legacy-scratch-schema';
+import {
+  createOperationOwnedScratch,
+  dropOperationOwnedScratch,
+  verifyOperationWorker,
+} from '../../db/test/legacy-scratch-schema';
 
 /** WSL exposes the Windows host gateway in procfs; no iproute2 dependency. */
 const wslGateway = () => {
@@ -52,25 +56,30 @@ const assertTestDatabaseUrl = (value: string) => {
   return parsed;
 };
 
-const assertOwnedSchema = (name: string) => {
-  if (!/^issue101_upload_[0-9a-f]{16}$/.test(name))
-    throw new Error('Refusing to drop an unowned schema');
-  return `"${name}"`;
-};
-
 const dropOwnedSchema = (connection: Sequelize, name: string) =>
   dropOperationOwnedScratch(connection, name);
 
 const initializeOwnedSchema = async (
   connection: Sequelize,
   name: string,
-  initialize: () => Promise<void>
+  initialize: () => Promise<void>,
+  closeWorker: () => Promise<void> = async () => undefined,
+  onDropped: () => void = () => undefined
 ) => {
-  await connection.query(`CREATE SCHEMA ${assertOwnedSchema(name)}`);
+  await createOperationOwnedScratch(connection, name);
   try {
     await initialize();
   } catch (error) {
-    await dropOwnedSchema(connection, name);
+    try {
+      await closeWorker();
+      await dropOwnedSchema(connection, name);
+      onDropped();
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [error, cleanupError],
+        'Scratch setup and safe cleanup failed'
+      );
+    }
     throw error;
   }
 };
@@ -82,6 +91,7 @@ jest.setTimeout(60_000);
 suite('project upload and archive row serialization (PostgreSQL)', () => {
   let admin: Sequelize;
   let db: Sequelize;
+  let dbClosed = false;
   let project: typeof import('../../db/models/ResearchProject.model').ResearchProject;
   let access: typeof import('../project-access.service');
   let schema: string;
@@ -104,123 +114,148 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
     const parsed = assertTestDatabaseUrl(url as string);
     schema = `issue101_upload_${randomBytes(8).toString('hex')}`;
     admin = new Sequelize(url as string, { logging: false });
-    const [identity] = await admin.query<{ database: string }>(
-      'SELECT current_database() AS database',
+    const [identity] = await admin.query<{
+      database: string;
+      address: string;
+      port: number;
+      version: string;
+    }>(
+      `SELECT current_database() AS database, host(inet_server_addr()) AS address,
+       inet_server_port()::int AS port, current_setting('server_version') AS version`,
       { type: QueryTypes.SELECT }
     );
-    if (identity.database !== 'childbex_test')
+    if (
+      identity.database !== 'childbex_test' ||
+      identity.version !== '17.4' ||
+      identity.port !== 5432
+    )
       throw new Error('Wrong test database');
-    await initializeOwnedSchema(admin, schema, async () => {
-      schemaCreated = true;
-      process.env.DB_HOST = parsed.hostname;
-      process.env.DB_USER = decodeURIComponent(parsed.username);
-      process.env.DB_PASS = decodeURIComponent(parsed.password);
-      process.env.DB_NAME = 'childbex_test';
-      jest.resetModules();
-      ({ sequelize: db } = require('../../db/sequelize'));
-      db.addHook('afterConnect', async (connection) => {
-        const client = connection as {
-          query: (sql: string) => Promise<unknown>;
-        };
-        await client.query(`SET search_path TO "${schema}"`);
-        await client.query(
-          "SET application_name TO 'childbex_issue101_upload_test'"
+    await initializeOwnedSchema(
+      admin,
+      schema,
+      async () => {
+        schemaCreated = true;
+        process.env.DB_HOST = identity.address;
+        process.env.DB_USER = decodeURIComponent(parsed.username);
+        process.env.DB_PASS = decodeURIComponent(parsed.password);
+        process.env.DB_NAME = 'childbex_test';
+        jest.resetModules();
+        ({ sequelize: db } = require('../../db/sequelize'));
+        db.addHook('afterConnect', async (connection) => {
+          const client = connection as {
+            query: (sql: string) => Promise<unknown>;
+          };
+          await client.query(`SET search_path TO "${schema}"`);
+          await client.query(`SET application_name TO '${schema}'`);
+        });
+        await verifyOperationWorker(db, schema);
+        const [searchPath] = await db.query<{ schema: string }>(
+          'SELECT current_schema() AS schema',
+          { type: QueryTypes.SELECT }
         );
-      });
-      const [searchPath] = await db.query<{ schema: string }>(
-        'SELECT current_schema() AS schema',
-        { type: QueryTypes.SELECT }
-      );
-      if (searchPath.schema !== schema)
-        throw new Error('Scratch schema not active');
-      ({
-        ResearchProject: project,
-      } = require('../../db/models/ResearchProject.model'));
-      access = require('../project-access.service');
-      root = await mkdtemp(path.join(os.tmpdir(), 'childbex-101-pg-'));
-      const { UploadSessionService } = require('./upload-session.service');
-      uploadService = new UploadSessionService(
-        {
-          rootDir: root,
-          chunkSizeBytes: 3,
-          maxFileBytes: 100,
-          maxActiveSessionsPerUser: 20,
-          maxActiveBytesTotal: 1000,
-          sessionTtlMs: 60000,
-          finishedRetentionMs: 10000,
-          incomingMaxAgeMs: 5000,
-          cleanupIntervalMs: 60000,
-          maxConcurrentChunkWrites: 4,
-          minFreeDiskBytes: 0,
-        },
-        {
-          importArchive: async () => {
-            throw new Error('no import');
+        if (searchPath.schema !== schema)
+          throw new Error('Scratch schema not active');
+        ({
+          ResearchProject: project,
+        } = require('../../db/models/ResearchProject.model'));
+        access = require('../project-access.service');
+        root = await mkdtemp(path.join(os.tmpdir(), 'childbex-101-pg-'));
+        const { UploadSessionService } = require('./upload-session.service');
+        uploadService = new UploadSessionService(
+          {
+            rootDir: root,
+            chunkSizeBytes: 3,
+            maxFileBytes: 100,
+            maxActiveSessionsPerUser: 20,
+            maxActiveBytesTotal: 1000,
+            sessionTtlMs: 60000,
+            finishedRetentionMs: 10000,
+            incomingMaxAgeMs: 5000,
+            cleanupIntervalMs: 60000,
+            maxConcurrentChunkWrites: 4,
+            minFreeDiskBytes: 0,
           },
-          patientExists: async () => true,
-          importIntents: {
-            create: async (
-              input: import('../project-import-intent.service').ImportIntentInput
-            ) => {
-              importIntents.set(input.uploadId, {
-                ...input,
-                archiveSha256: null,
-                receiptImportedImages: null,
-                receiptReusedImages: null,
-                receiptSeriesCount: null,
-                receiptBrokenImages: null,
-                receiptSkippedFiles: null,
-                archiveStorageKey: null,
-                createdAt: new Date(),
-                hashBoundAt: null,
-                committedAt: null,
-                closedAt: null,
-              });
+          {
+            importArchive: async () => {
+              throw new Error('no import');
             },
-            get: async (uploadId: string) =>
-              importIntents.get(uploadId) ?? null,
-            storageIds: async () => [
-              ...new Set(
-                [...importIntents.values()].map((intent) => intent.storageId)
-              ),
-            ],
-            renew: async (uploadId: string, at: Date, expiresAt: Date) => {
-              const intent = importIntents.get(uploadId);
-              if (
-                !intent ||
-                intent.state !== 'PENDING' ||
-                intent.expiresAt.getTime() <= at.getTime()
-              )
-                return false;
-              importIntents.set(uploadId, { ...intent, expiresAt });
-              return true;
+            patientExists: async () => true,
+            importIntents: {
+              create: async (
+                input: import('../project-import-intent.service').ImportIntentInput
+              ) => {
+                importIntents.set(input.uploadId, {
+                  ...input,
+                  archiveSha256: null,
+                  receiptImportedImages: null,
+                  receiptReusedImages: null,
+                  receiptSeriesCount: null,
+                  receiptBrokenImages: null,
+                  receiptSkippedFiles: null,
+                  archiveStorageKey: null,
+                  createdAt: new Date(),
+                  hashBoundAt: null,
+                  committedAt: null,
+                  closedAt: null,
+                });
+              },
+              get: async (uploadId: string) =>
+                importIntents.get(uploadId) ?? null,
+              storageIds: async () => [
+                ...new Set(
+                  [...importIntents.values()].map((intent) => intent.storageId)
+                ),
+              ],
+              renew: async (uploadId: string, at: Date, expiresAt: Date) => {
+                const intent = importIntents.get(uploadId);
+                if (
+                  !intent ||
+                  intent.state !== 'PENDING' ||
+                  intent.expiresAt.getTime() <= at.getTime()
+                )
+                  return false;
+                importIntents.set(uploadId, { ...intent, expiresAt });
+                return true;
+              },
+              expireIfDue: async (uploadId: string, at: Date) => {
+                const intent = importIntents.get(uploadId);
+                if (!intent || intent.expiresAt.getTime() > at.getTime())
+                  return false;
+                importIntents.set(uploadId, { ...intent, state: 'EXPIRED' });
+                return true;
+              },
+              listOpenBefore: async () => [],
+              close: async (
+                uploadId: string,
+                state: 'CANCELLED' | 'EXPIRED'
+              ) => {
+                const intent = importIntents.get(uploadId);
+                if (!intent || intent.state === 'COMMITTED') return false;
+                importIntents.set(uploadId, { ...intent, state });
+                return true;
+              },
             },
-            expireIfDue: async (uploadId: string, at: Date) => {
-              const intent = importIntents.get(uploadId);
-              if (!intent || intent.expiresAt.getTime() > at.getTime())
-                return false;
-              importIntents.set(uploadId, { ...intent, state: 'EXPIRED' });
-              return true;
-            },
-            listOpenBefore: async () => [],
-            close: async (uploadId: string, state: 'CANCELLED' | 'EXPIRED') => {
-              const intent = importIntents.get(uploadId);
-              if (!intent || intent.state === 'COMMITTED') return false;
-              importIntents.set(uploadId, { ...intent, state });
-              return true;
-            },
-          },
+          }
+        );
+        await uploadService.init();
+        await project.sync();
+        await project.create({
+          id: projectId,
+          slug: 'synthetic',
+          name: 'Synthetic',
+          status: 'ACTIVE',
+        });
+      },
+      async () => {
+        if (db) {
+          await db.close();
+          dbClosed = true;
         }
-      );
-      await uploadService.init();
-      await project.sync();
-      await project.create({
-        id: projectId,
-        slug: 'synthetic',
-        name: 'Synthetic',
-        status: 'ACTIVE',
-      });
-    });
+      },
+      () => {
+        schemaCreated = false;
+      }
+    );
   });
 
   afterAll(async () => {
@@ -232,10 +267,12 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
         failures.push(error);
       }
     };
-    if (db) await cleanup(() => db.close());
-    if (admin && schemaCreated) {
-      await cleanup(() => dropOwnedSchema(admin, schema));
-    }
+    if (db && !dbClosed) await cleanup(() => db.close());
+    if (admin && schemaCreated)
+      await cleanup(async () => {
+        await dropOwnedSchema(admin, schema);
+        schemaCreated = false;
+      });
     if (admin) await cleanup(() => admin.close());
     if (root) await cleanup(() => rm(root, { recursive: true, force: true }));
     for (const [key, value] of Object.entries(previousDbEnv)) {
@@ -250,9 +287,9 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
       const [state] = await db.query<{ count: number }>(
         `SELECT count(*)::int AS count FROM pg_stat_activity
          WHERE datname = current_database()
-           AND application_name = 'childbex_issue101_upload_test'
+           AND application_name = $1
            AND wait_event_type = 'Lock'`,
-        { type: QueryTypes.SELECT }
+        { bind: [schema], type: QueryTypes.SELECT }
       );
       if (state.count > 0) return;
       await new Promise((resolve) => setTimeout(resolve, 20));

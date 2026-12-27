@@ -79,3 +79,7 @@ Focused development attempts before the passing runs exposed test-only defects: 
 | E-16 clinical evidence preservation | Newly checked completion failure, deletion rollback, ownership and publication contention; previously accepted E.3B/E.3D evidence remains. |
 
 E.4.3 should independently inspect the two production changes, driver error attributes, shared/exclusive compatibility including implicit trigger/FK locks, observed concurrency and mutation failures, SQL guard limitations, dependency classifier, public-catalog comparison, and final required-suite inventory. E.5 owner acceptance remains separate. #81 annotation and #85 Blind Review suites must enter REQUIRED_SUITES during separately authorized branch integration, with the migration-index conflict resolved then. No F placement/recovery, #101.4, #101.5 or #102 work is included.
+
+## Checkpoint supersession
+
+The owner checkpoint `cec665db3f1189e2a207268cdba923bb154b4848` preserved the E.4.2 implementation and historical test evidence. A subsequent read-only review found A01–A06 cleanup, isolation, mutation-attribution and GUI-evidence gaps; its verdict was **FAIL / E.4.3 NO-GO**. The [E.4.2G record](phase-101.3E.4.2G.md) contains the targeted safety correction and final-source validation. This section does not retroactively describe the checkpoint as passing those findings.

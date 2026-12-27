@@ -837,11 +837,22 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
       const original = queryHost.query;
       const release = gate();
       let acquired = 0;
+      const holderPids = new Set<number>();
       queryHost.query = async (...args) => {
         const result = await original.apply(sequelize, args);
         const sql = typeof args[0] === 'string' ? args[0] : '';
         const key = (args[1] as { replacements?: { key?: number } } | undefined)?.replacements?.key;
         if (/pg_try_advisory_xact_lock(?:_shared)?/i.test(sql) && key === 4_352_001) {
+          const transaction = (
+            args[1] as { transaction?: Transaction } | undefined
+          )?.transaction;
+          const [binding] = (await original.call(
+            sequelize,
+            'SELECT pg_backend_pid()::int AS pid, current_database() AS db',
+            { transaction, type: QueryTypes.SELECT }
+          )) as { pid: number; db: string }[];
+          expect(binding.db).toBe('childbex_test');
+          holderPids.add(binding.pid);
           acquired++;
           await release.opened;
         }
@@ -859,16 +870,26 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
         second.catch(() => undefined);
         let holders = 0;
         while (Date.now() < deadline) {
-          const [row] = await original.call(sequelize,
+          const [row] = (await original.call(
+            sequelize,
             `SELECT count(*)::int AS holders FROM pg_locks
-             WHERE locktype='advisory' AND objid=4352001 AND granted AND mode='ShareLock'`,
-            { type: QueryTypes.SELECT }
-          ) as { holders: number }[];
+             WHERE locktype='advisory' AND classid=0 AND objid=4352001
+               AND objsubid=1 AND granted AND mode='ShareLock'
+               AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+               AND pid=ANY($1::int[])`,
+            { bind: [[...holderPids]], type: QueryTypes.SELECT }
+          )) as { holders: number }[];
           holders = row.holders;
           if (acquired === 2 && holders >= 2) break;
           await new Promise((resolve) => setTimeout(resolve, 10));
         }
-        expect({ acquired, holders }).toEqual({ acquired: 2, holders: 2 });
+        if (acquired !== 2 || holderPids.size !== 2 || holders !== 2)
+          throw Error('E42_PARALLEL_SHARED_HOLDERS_MISSING');
+        expect({ acquired, distinctPids: holderPids.size, holders }).toEqual({
+          acquired: 2,
+          distinctPids: 2,
+          holders: 2,
+        });
       } finally {
         release.open();
         await Promise.allSettled([first, second]);
@@ -1059,6 +1080,8 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
             }
             await new Promise((resolve) => setTimeout(resolve, 10));
           }
+          if (_label === 'Patient trash' && !blocked)
+            throw Error('E42_PATIENT_SHARE_BLOCK_MISSING');
           if (_label === 'Patient trash' || _label === 'Patient deletion')
             expect(blocked).toBe(true);
           if (blocked) {
@@ -1247,12 +1270,23 @@ describeWithDatabase('review semantics (PostgreSQL)', () => {
         await sequelize.query("SET LOCAL lock_timeout = '1s'", {
           transaction: writer,
         });
-        await expect(
-          sequelize.query('UPDATE series SET "studyId"=$2 WHERE id=$1', {
+        let physicalError:
+          | { parent?: { code?: string; constraint?: string } }
+          | undefined;
+        try {
+          await sequelize.query('UPDATE series SET "studyId"=$2 WHERE id=$1', {
             bind: [SERIES, OTHER_STUDY],
             transaction: writer,
-          })
-        ).rejects.toMatchObject({
+          });
+        } catch (error) {
+          physicalError = error as typeof physicalError;
+        }
+        if (
+          physicalError?.parent?.code !== '55P03' ||
+          physicalError.parent.constraint !== 'project_physical_write_serial'
+        )
+          throw Error('E42_MIXED_PHYSICAL_GUARD_MISSING');
+        expect(physicalError).toMatchObject({
           parent: { code: '55P03', constraint: 'project_physical_write_serial' },
         });
         await writer.rollback();

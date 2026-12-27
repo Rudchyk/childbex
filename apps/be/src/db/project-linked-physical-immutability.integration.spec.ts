@@ -4,7 +4,11 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import { QueryTypes, Sequelize, Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
-import { dropOperationOwnedScratch } from './test/legacy-scratch-schema';
+import {
+  createOperationOwnedScratch,
+  dropOperationOwnedScratch,
+  verifyOperationWorker,
+} from './test/legacy-scratch-schema';
 
 const url = process.env.TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
@@ -172,7 +176,7 @@ suite('linked physical DICOM immutability (isolated PostgreSQL)', () => {
   });
   beforeEach(async () => {
     schema = name();
-    await admin.query(`CREATE SCHEMA ${quote(schema)}`);
+    await createOperationOwnedScratch(admin, schema);
     created = true;
     const options = {
       logging: false as const,
@@ -183,6 +187,8 @@ suite('linked physical DICOM immutability (isolated PostgreSQL)', () => {
     };
     first = new Sequelize(url as string, options);
     second = new Sequelize(url as string, options);
+    await verifyOperationWorker(first, schema);
+    await verifyOperationWorker(second, schema);
     const [active] = await rows<{ name: string }>(
       first,
       'SELECT current_schema() AS name'
@@ -195,17 +201,18 @@ suite('linked physical DICOM immutability (isolated PostgreSQL)', () => {
     await migrateUp(first);
   });
   afterEach(async () => {
-    if (second) await second.close();
-    if (first) await first.close();
+    const closed = await Promise.allSettled([second?.close(), first?.close()]);
+    const failed = closed.find((result) => result.status === 'rejected');
+    if (failed?.status === 'rejected') throw failed.reason;
     if (created) {
       await dropOperationOwnedScratch(admin, schema);
+      created = false;
       const [row] = await rows<{ present: boolean }>(
         admin,
         'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname=$1) AS present',
         [schema]
       );
       expect(row.present).toBe(false);
-      created = false;
     }
   });
   afterAll(async () => {

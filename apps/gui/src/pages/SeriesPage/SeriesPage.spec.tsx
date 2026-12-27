@@ -687,10 +687,15 @@ describe('Series page', () => {
       };
       mockComplete
         .mockReturnValueOnce({ unwrap: () => Promise.reject(error) })
-        .mockReturnValueOnce({ unwrap: () => Promise.resolve({
-          explicitAbnormal: 1, explicitUncertain: 0, explicitNormal: 0,
-          implicitNormal: 2,
-        }) });
+        .mockReturnValueOnce({
+          unwrap: () =>
+            Promise.resolve({
+              explicitAbnormal: 1,
+              explicitUncertain: 0,
+              explicitNormal: 0,
+              implicitNormal: 2,
+            }),
+        });
       renderSeries(response());
       act(() => mockViewerProps?.onLoadResult(loadedAll(PRESENTED)));
       fireEvent.click(completeButton());

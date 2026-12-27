@@ -300,7 +300,7 @@ router
   // Delete a patient
   .route({
     description:
-      'Trash a patient; 409 DICOM_PERSISTENCE_BUSY when DICOM storage is temporarily busy (manual retry).',
+      'Move a patient to trash; review freeze and snapshot restrictions apply.',
     method: 'DELETE',
     path: apiRoutes.patient,
     tags: [Tags.PATIENTS],
@@ -392,7 +392,8 @@ router
   })
   // Delete or restore a patient
   .route({
-    description: 'Delete or restore a patient',
+    description:
+      'Permanently delete or restore a trashed patient; permanent deletion may return 409 DICOM_PERSISTENCE_BUSY during DICOM storage contention (manual retry).',
     method: 'POST',
     path: apiRoutes.trashedPatient,
     tags: [Tags.PATIENTS],

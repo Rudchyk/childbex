@@ -105,6 +105,36 @@ describe('legacy scratch runner safety (DB-free)', () => {
       );
   });
 
+  it('accepts native localhost, IPv4 and IPv6 only when the reported address is local', () => {
+    for (const expectedHost of ['localhost', '127.0.0.1', '[::1]']) {
+      for (const host of ['127.0.0.1', '::1'])
+        expect(() =>
+          assertLegacyServerIdentity(
+            { db: 'childbex_test', version: '17.4', port: 5432, host },
+            expectedHost,
+            false,
+            ''
+          )
+        ).not.toThrow();
+    }
+    expect(() =>
+      assertLegacyServerIdentity(
+        { db: 'childbex_test', version: '17.4', port: 5432, host: '192.0.2.1' },
+        'localhost',
+        false,
+        ''
+      )
+    ).toThrow(/identity/);
+    expect(() =>
+      assertLegacyServerIdentity(
+        { db: 'childbex_test', version: '17.4', port: 5432, host: '::1' },
+        '127.0.0.1',
+        true,
+        ''
+      )
+    ).toThrow(/identity/);
+  });
+
   it('rejects missing or invalid worker search paths', () => {
     for (const binding of [
       { db: 'childbex', schema, path: schema },
@@ -198,6 +228,11 @@ describe('legacy scratch runner safety (DB-free)', () => {
       `CREATE TABLE "${schema}"."safe" (id int) /* hidden write */`,
       `CREATE TABLE "${schema}"."safe" (id int REFERENCES other_schema.patient(id))`,
       `CREATE TABLE "${schema}"."safe" (id int REFERENCES "other_schema"."patient"(id))`,
+      `ALTER TABLE "${schema}"."safe" SET SCHEMA public`,
+      `ALTER TABLE "${schema}"."safe" OWNER TO postgres`,
+      `SELECT set_config('search_path', 'public', false) FROM information_schema.tables WHERE table_schema='${schema}'`,
+      `SELECT table_name FROM information_schema.tables WHERE table_schema='${schema}' AND set_config('search_path','public',false) IS NOT NULL`,
+      `SHOW search_path`,
     ])
       expect(() => assertSchemaBoundSyncSql(sql, schema)).toThrow(/escaped/);
   });

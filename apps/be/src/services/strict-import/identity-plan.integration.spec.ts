@@ -8,7 +8,11 @@ import { QueryTypes, Sequelize } from 'sequelize';
 import type { Ctx } from '../../api/v1/lib/types';
 import type { UploadSessionService } from '../upload-sessions/upload-session.service';
 import { migrateUp } from '../../db/migrator';
-import { dropOperationOwnedScratch } from '../../db/test/legacy-scratch-schema';
+import {
+  createOperationOwnedScratch,
+  dropOperationOwnedScratch,
+  verifyOperationWorker,
+} from '../../db/test/legacy-scratch-schema';
 import type { ProjectImportAttributes } from '../../db/models/ProjectImport.model';
 import {
   buildZip,
@@ -67,11 +71,6 @@ const planningStorageRoot = path.join(
 const url = process.env.TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
 const schemaName = () => `issue101_identity_${randomBytes(8).toString('hex')}`;
-const sqlName = (name: string) => {
-  if (!/^issue101_identity_[0-9a-f]{16}$/.test(name))
-    throw new Error('Unsafe schema name');
-  return `"${name}"`;
-};
 const wslGateway = () => {
   if (!/microsoft/i.test(os.release())) return undefined;
   try {
@@ -225,7 +224,7 @@ suite('strict identity planning (isolated PostgreSQL)', () => {
     scratch = schemaName();
     created = false;
     root = await mkdtemp(path.join(os.tmpdir(), 'childbex-identity-'));
-    await admin.query(`CREATE SCHEMA ${sqlName(scratch)}`);
+    await createOperationOwnedScratch(admin, scratch);
     created = true;
     db = new Sequelize(url as string, {
       logging: false,
@@ -233,6 +232,7 @@ suite('strict identity planning (isolated PostgreSQL)', () => {
         options: `-c search_path=${scratch} -c application_name=${scratch}`,
       },
     });
+    await verifyOperationWorker(db, scratch);
     (
       globalThis as typeof globalThis & { __strictTestDb?: Sequelize }
     ).__strictTestDb = db;
@@ -251,19 +251,27 @@ suite('strict identity planning (isolated PostgreSQL)', () => {
   });
 
   afterEach(async () => {
-    if (db) await db.close();
-    if (admin && created) {
-      await dropOperationOwnedScratch(admin, scratch);
-      const [result] = await admin.query<{ present: boolean }>(
-        'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = :name) AS present',
-        { replacements: { name: scratch }, type: QueryTypes.SELECT }
-      );
-      expect(result.present).toBe(false);
+    try {
+      if (db) await db.close();
+      if (admin && created) {
+        await dropOperationOwnedScratch(admin, scratch);
+        created = false;
+        const [result] = await admin.query<{ present: boolean }>(
+          'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = :name) AS present',
+          { replacements: { name: scratch }, type: QueryTypes.SELECT }
+        );
+        expect(result.present).toBe(false);
+      }
+    } finally {
+      try {
+        if (root) await rm(root, { recursive: true, force: true });
+      } finally {
+        await rm(planningStorageRoot, { recursive: true, force: true });
+        delete (
+          globalThis as typeof globalThis & { __strictTestDb?: Sequelize }
+        ).__strictTestDb;
+      }
     }
-    if (root) await rm(root, { recursive: true, force: true });
-    await rm(planningStorageRoot, { recursive: true, force: true });
-    delete (globalThis as typeof globalThis & { __strictTestDb?: Sequelize })
-      .__strictTestDb;
   });
   afterAll(async () => {
     if (admin) await admin.close();

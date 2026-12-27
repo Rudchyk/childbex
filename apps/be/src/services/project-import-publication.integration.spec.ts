@@ -9,7 +9,11 @@ import { PatientImageReviewVoteTypes as Vote } from '@libs/schemas';
 import type { Ctx } from '../api/v1/lib/types';
 import type { ProjectImportAttributes } from '../db/models/ProjectImport.model';
 import { migrateUp } from '../db/migrator';
-import { dropOperationOwnedScratch } from '../db/test/legacy-scratch-schema';
+import {
+  createOperationOwnedScratch,
+  dropOperationOwnedScratch,
+  verifyOperationWorker,
+} from '../db/test/legacy-scratch-schema';
 import { buildZip, makeSyntheticDicom } from './archive/__fixtures__/synthetic';
 import { buildSeriesManifests } from './strict-import/manifest';
 import {
@@ -29,11 +33,6 @@ import {
 const url = process.env.TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
 const schemaName = () => `issue101_publish_${randomBytes(8).toString('hex')}`;
-const quote = (value: string) => {
-  if (!/^issue101_publish_[0-9a-f]{16}$/.test(value))
-    throw Error('Unsafe schema');
-  return `"${value}"`;
-};
 const gateway = () => {
   if (!/microsoft/i.test(os.release())) return undefined;
   const row = readFileSync('/proc/net/route', 'utf8')
@@ -111,6 +110,7 @@ suite('project import publication (isolated PostgreSQL)', () => {
   };
   const projectId = randomUUID();
   const existingPatientId = randomUUID();
+  let serverAddress = '';
   const archiveRoot = () => path.join(root, 'archives');
   const uploadsRoot = () => path.join(root, 'uploads');
   const stagedRoot = () => path.join(root, 'staged');
@@ -122,9 +122,10 @@ suite('project import publication (isolated PostgreSQL)', () => {
       db: string;
       version: string;
       port: number;
+      address: string;
     }>(
       `SELECT current_database() AS db, current_setting('server_version') AS version,
-       inet_server_port()::int AS port`,
+       inet_server_port()::int AS port, host(inet_server_addr()) AS address`,
       { type: QueryTypes.SELECT }
     );
     if (
@@ -133,6 +134,7 @@ suite('project import publication (isolated PostgreSQL)', () => {
       identity.port !== 5432
     )
       throw Error('Unexpected PostgreSQL target');
+    serverAddress = identity.address;
   });
   beforeEach(async () => {
     schema = schemaName();
@@ -142,7 +144,7 @@ suite('project import publication (isolated PostgreSQL)', () => {
       mkdir(uploadsRoot()),
       mkdir(stagedRoot()),
     ]);
-    await admin.query(`CREATE SCHEMA ${quote(schema)}`);
+    await createOperationOwnedScratch(admin, schema);
     created = true;
     db = new Sequelize(url as string, {
       logging: false,
@@ -151,6 +153,7 @@ suite('project import publication (isolated PostgreSQL)', () => {
       },
       pool: { max: 2, min: 0 },
     });
+    await verifyOperationWorker(db, schema);
     const [current] = await db.query<{ name: string }>(
       'SELECT current_schema() AS name',
       { type: QueryTypes.SELECT }
@@ -170,17 +173,20 @@ suite('project import publication (isolated PostgreSQL)', () => {
     );
   });
   afterEach(async () => {
-    if (db) await db.close();
-    if (created) {
-      await dropOperationOwnedScratch(admin, schema);
-      const [row] = await admin.query<{ exists: boolean }>(
-        'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = $1) AS exists',
-        { bind: [schema], type: QueryTypes.SELECT }
-      );
-      expect(row.exists).toBe(false);
-      created = false;
+    try {
+      if (db) await db.close();
+      if (created) {
+        await dropOperationOwnedScratch(admin, schema);
+        created = false;
+        const [row] = await admin.query<{ exists: boolean }>(
+          'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = $1) AS exists',
+          { bind: [schema], type: QueryTypes.SELECT }
+        );
+        expect(row.exists).toBe(false);
+      }
+    } finally {
+      if (root) await rm(root, { recursive: true, force: true });
     }
-    if (root) await rm(root, { recursive: true, force: true });
   });
   afterAll(async () => {
     if (admin) await admin.close();
@@ -723,7 +729,7 @@ suite('project import publication (isolated PostgreSQL)', () => {
       );
       process.env.DB_USER = decodeURIComponent(parsed.username);
       process.env.DB_PASS = decodeURIComponent(parsed.password);
-      process.env.DB_HOST = parsed.hostname;
+      process.env.DB_HOST = serverAddress;
       process.env.DB_NAME = 'childbex_test';
       process.env.PGOPTIONS = `-c search_path=${schema} -c application_name=${schema}`;
       process.env.KEYCLOAK_CLIENT = 'dashboard';
@@ -745,6 +751,7 @@ suite('project import publication (isolated PostgreSQL)', () => {
           ).imageSetRevision;
         });
         if (!clinicalDb) throw Error('Clinical database was not initialized');
+        await verifyOperationWorker(clinicalDb, schema);
         const [binding] = await clinicalDb.query<{
           database: string;
           schema: string;
@@ -798,6 +805,7 @@ suite('project import publication (isolated PostgreSQL)', () => {
           }
         ).query;
         const clinicalSql: string[] = [];
+        const clinicalKeys: { index: number; key: number; sql: string }[] = [];
         let release!: () => void;
         const pause = new Promise<void>((resolve) => {
           release = resolve;
@@ -818,6 +826,15 @@ suite('project import publication (isolated PostgreSQL)', () => {
               ? args[0]
               : (args[0] as { query?: string } | undefined)?.query ?? '';
           clinicalSql.push(text);
+          const key = (
+            args[1] as { replacements?: { key?: number } } | undefined
+          )?.replacements?.key;
+          if (typeof key === 'number')
+            clinicalKeys.push({
+              index: clinicalSql.length - 1,
+              key,
+              sql: text,
+            });
           if (
             !publicationFirst &&
             !paused &&
@@ -1022,13 +1039,29 @@ suite('project import publication (isolated PostgreSQL)', () => {
           expect(intent.state).toBe('HASH_BOUND');
           expect(await count('project_import_series')).toBe(0);
           expect(await count('patients_images')).toBe(1);
+          if (
+            mode === 'review-complete' &&
+            !publicationFirst &&
+            (publicationResult.reason as { code?: string })?.code ===
+              'KNOWN_ROLLBACK'
+          )
+            throw Error('E42_EARLY_LOCK_ROLLBACK: KNOWN_ROLLBACK');
           throw publicationResult.reason;
         }
         const receipt = publicationResult.value;
         if (mode === 'review-complete') {
-          const importLock = clinicalSql.findIndex((sql) =>
-            /pg_try_advisory_xact_lock_shared\(/i.test(sql)
-          );
+          const freezeLock =
+            clinicalKeys.find(
+              (query) =>
+                query.key === 4_352_002 &&
+                /pg_try_advisory_xact_lock_shared\(/i.test(query.sql)
+            )?.index ?? -1;
+          const importLock =
+            clinicalKeys.find(
+              (query) =>
+                query.key === 4_352_001 &&
+                /pg_try_advisory_xact_lock_shared\(/i.test(query.sql)
+            )?.index ?? -1;
           const patientLock = clinicalSql.findIndex((sql) =>
             /FROM patients WHERE id.*FOR SHARE/i.test(sql)
           );
@@ -1045,12 +1078,21 @@ suite('project import publication (isolated PostgreSQL)', () => {
           const insert = clinicalSql.findIndex((sql) =>
             /INSERT INTO "?series_review_completions"?/i.test(sql)
           );
-          expect(importLock).toBeGreaterThanOrEqual(0);
+          expect(freezeLock).toBeGreaterThanOrEqual(0);
+          expect(importLock).toBeGreaterThan(freezeLock);
           expect(patientLock).toBeGreaterThan(importLock);
           expect(studyLock).toBeGreaterThan(patientLock);
           expect(seriesLock).toBeGreaterThan(studyLock);
           expect(imageLock).toBeGreaterThan(seriesLock);
           expect(insert).toBeGreaterThan(imageLock);
+          expect(
+            clinicalKeys.some(
+              (query) =>
+                query.index > importLock &&
+                query.key === 4_352_001 &&
+                /pg_advisory_xact_lock\(/i.test(query.sql)
+            )
+          ).toBe(false);
         }
         expect(receipt.series[0].disposition).toBe('REUSED_ALREADY_MEMBER');
         expect(await count('patients_images')).toBe(1);

@@ -6,7 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { QueryTypes, Sequelize } from 'sequelize';
 import { migrateUp } from './migrator';
-import { dropOperationOwnedScratch } from './test/legacy-scratch-schema';
+import {
+  createOperationOwnedScratch,
+  dropOperationOwnedScratch,
+  verifyOperationWorker,
+} from './test/legacy-scratch-schema';
 import {
   ProjectImport,
   ProjectImportSeries,
@@ -134,7 +138,7 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
     );
     if (identity.db !== 'childbex_test' || identity.port !== 5432)
       throw new Error('Unexpected database identity');
-    await admin.query(`CREATE SCHEMA ${sqlName(scratch)}`);
+    await createOperationOwnedScratch(admin, scratch);
     created = true;
     db = new Sequelize(url as string, {
       logging: false,
@@ -142,6 +146,7 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
         options: `-c search_path=${scratch} -c application_name=${scratch}`,
       },
     });
+    await verifyOperationWorker(db, scratch);
     const [path] = await db.query<{ schema: string }>(
       'SELECT current_schema() AS schema',
       { type: QueryTypes.SELECT }
@@ -190,16 +195,20 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
   });
 
   afterAll(async () => {
-    if (db) await db.close();
-    if (admin && created) {
-      await dropOperationOwnedScratch(admin, scratch);
-      const [result] = await admin.query<{ present: boolean }>(
-        'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = :name) AS present',
-        { replacements: { name: scratch }, type: QueryTypes.SELECT }
-      );
-      expect(result.present).toBe(false);
+    try {
+      if (db) await db.close();
+      if (admin && created) {
+        await dropOperationOwnedScratch(admin, scratch);
+        created = false;
+        const [result] = await admin.query<{ present: boolean }>(
+          'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = :name) AS present',
+          { replacements: { name: scratch }, type: QueryTypes.SELECT }
+        );
+        expect(result.present).toBe(false);
+      }
+    } finally {
+      if (admin) await admin.close();
     }
-    if (admin) await admin.close();
   });
 
   it('expires a database-only upload through real cleanup and retains its durable intent', async () => {
