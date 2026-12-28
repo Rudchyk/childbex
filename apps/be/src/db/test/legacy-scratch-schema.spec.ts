@@ -93,16 +93,18 @@ describe('legacy scratch runner safety (DB-free)', () => {
       port: 5432,
       host: '172.24.128.1',
     };
-    expect(() => assertLegacyServerIdentity(valid, valid.host)).not.toThrow();
+    expect(() =>
+      assertLegacyServerIdentity(valid, valid.host, false, valid.host)
+    ).not.toThrow();
     for (const identity of [
       { ...valid, db: 'childbex' },
       { ...valid, version: '17.3' },
       { ...valid, port: 5433 },
       { ...valid, host: '127.0.0.1' },
     ])
-      expect(() => assertLegacyServerIdentity(identity, valid.host)).toThrow(
-        /identity/
-      );
+      expect(() =>
+        assertLegacyServerIdentity(identity, valid.host, false, valid.host)
+      ).toThrow(/identity/);
   });
 
   it('accepts native localhost, IPv4 and IPv6 only when the reported address is local', () => {
