@@ -15,6 +15,119 @@ const BUDGETS = Object.freeze({
 });
 const MEASUREMENT_MS = 15 * 60 * 1000;
 const FINAL_MS = MEASUREMENT_MS + safety.LIMITS.cleanupMs;
+const SHA = /^[0-9a-f]{64}$/;
+const OPERATION_SCHEMA = /^issue101_e3d_f33c1_diag_[0-9a-f]{16}$/;
+const FIXTURE_SHA =
+  'ebe7ef0bb03cd03b724fa1ef3bc1092888b22a5fa8209da376e756519ddb1b41';
+const FIXTURE_MANIFEST_SHA =
+  'f226711fa2f46be89ba0778138bddfc0b5397e84fb88146314c34aa3d4bc283b';
+const FIXTURE_PLAN_SHA =
+  '513e9ca5a156fcdb5e54159610b74dee6142c99975f3b6f98b4395be0a2265f0';
+const SEED = 'childbex-101-f33a-v1';
+const BASELINE = '5164f79b4711fcddcc46a08c3cf4c58050dfcd1e';
+const PHASES = [
+  'retrievedHash',
+  'parse',
+  'canonicalValidation',
+  'reconstruction',
+  'identityAndDerivation',
+  'phaseDProjection',
+];
+const MEMORY_FIELDS = ['rss', 'heapUsed', 'external', 'arrayBuffers'];
+const object = (value) =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const number = (value) => Number.isFinite(value) && value >= 0;
+const positiveInteger = (value) => Number.isSafeInteger(value) && value > 0;
+const dense = (value, length, check) =>
+  Array.isArray(value) &&
+  value.length === length &&
+  Array.from(
+    { length },
+    (_, index) => Object.hasOwn(value, index) && check(value[index], index)
+  ).every(Boolean);
+const memorySnapshot = (value) =>
+  object(value) && MEMORY_FIELDS.every((field) => number(value[field]));
+const memoryScope = (value) =>
+  object(value) &&
+  ['baselineMiB', 'peakMiB', 'incrementMiB'].every((key) =>
+    memorySnapshot(value[key])
+  ) &&
+  number(value.simultaneousParentChildPeakMiB) &&
+  number(value.simultaneousIncrementMiB) &&
+  MEMORY_FIELDS.every(
+    (field) => value.peakMiB[field] >= value.baselineMiB[field]
+  );
+const phaseEvidence = (value, withMemory) =>
+  object(value?.phaseMs) &&
+  PHASES.every((key) => number(value.phaseMs[key])) &&
+  (!withMemory ||
+    (object(value.phaseMemoryMiB) &&
+      PHASES.every((key) => memorySnapshot(value.phaseMemoryMiB[key]))));
+const observation = (value) =>
+  object(value) &&
+  memoryScope(value.memory) &&
+  object(value.eventLoopDelayMs) &&
+  (value.eventLoopDelayMs.mean === null ||
+    number(value.eventLoopDelayMs.mean)) &&
+  number(value.eventLoopDelayMs.max) &&
+  object(value.gc) &&
+  Number.isSafeInteger(value.gc.count) &&
+  value.gc.count >= 0 &&
+  number(value.gc.totalDurationMs) &&
+  dense(
+    value.gc.events,
+    value.gc.count,
+    (event) => object(event) && number(event.durationMs) && number(event.kind)
+  );
+const verifiedResult = (value, baseFixture) =>
+  object(value) &&
+  value.count === 50000 &&
+  value.newCount === 25000 &&
+  value.borrowedCount === 25000 &&
+  value.projectedSeries === 50000 &&
+  SHA.test(value.manifestSha256) &&
+  SHA.test(value.planSha256) &&
+  (!baseFixture ||
+    (value.manifestSha256 === FIXTURE_MANIFEST_SHA &&
+      value.planSha256 === FIXTURE_PLAN_SHA));
+const insertObservation = (value) =>
+  object(value) &&
+  number(value.wallMs) &&
+  memorySnapshot(value.before) &&
+  memorySnapshot(value.after) &&
+  observation(value.observation);
+const singleObservation = (value) =>
+  object(value) &&
+  [
+    'rawMs',
+    'decodeMs',
+    'verificationMs',
+    'verificationCpuMs',
+    'completeMs',
+  ].every((key) => number(value[key])) &&
+  value.decodeMs <= value.rawMs &&
+  value.rawMs <= value.completeMs &&
+  value.sha256 === FIXTURE_SHA &&
+  typeof value.decodeScope === 'string' &&
+  verifiedResult(value.verifiedResult, true) &&
+  memorySnapshot(value.before) &&
+  memorySnapshot(value.after) &&
+  phaseEvidence(value, true) &&
+  observation(value.observation);
+const concurrentRead = (value, fixture) =>
+  object(value) &&
+  [
+    'rawMs',
+    'decodeMs',
+    'verificationMs',
+    'verificationCpuMs',
+    'completeMs',
+  ].every((key) => number(value[key])) &&
+  value.decodeMs <= value.rawMs &&
+  value.rawMs <= value.completeMs &&
+  value.sha256 === fixture.sha256 &&
+  verifiedResult(value.verifiedResult, false) &&
+  phaseEvidence(value, false);
 
 const parseArgs = (argv) => {
   if (!argv.length) return { execute: false };
@@ -65,30 +178,156 @@ const preflight = (input, dependencies = {}) => {
   return { url, gateway, evidence, budgetsMiB: BUDGETS };
 };
 
-const completeReport = (r) =>
-  r?.status === 'MEASURED_PARTIAL_DIAGNOSTIC' &&
-  r?.measurementCompleted === true &&
-  r?.outcomes?.measurement === 'PASS' &&
-  r?.outcomes?.safety === 'PASS' &&
-  r?.outcomes?.cleanup === 'PASS' &&
-  r?.integrity?.status === 'PASS' &&
-  r?.integrity?.binaryStatus === 'UNSUPPORTED_INSTALLED_DRIVER' &&
-  r?.integrity?.singleText === 5 &&
-  r?.integrity?.concurrentText === 24 &&
-  r?.binaryCapability?.supported === false &&
-  r?.singles?.text?.length === 5 &&
-  r?.singles?.binary?.length === 0 &&
-  r?.inserts?.length === 5 &&
-  r?.concurrent?.text?.length === 3 &&
-  r.concurrent.text.every((wave) => wave?.reads?.length === 8) &&
-  r?.concurrent?.binary?.length === 0 &&
-  !!r?.schemaEvidence?.name &&
-  r?.preCatalog?.sha256 === r?.postCatalog?.sha256 &&
-  r?.postCatalog?.operationSchemas === 0 &&
-  r?.postCatalog?.operationSessions === 0 &&
-  r?.cleanup?.status === 'CLEAN' &&
-  Number.isFinite(r?.walAccounting?.globalConsumedBytes) &&
-  r.walAccounting.globalConsumedBytes <= BUDGETS.walMiB * safety.MiB;
+const completeReport = (r) => {
+  if (
+    !object(r) ||
+    r.phase !== 'F.3.3C.1' ||
+    r.mode !== 'diagnostic' ||
+    r.baseline !== BASELINE ||
+    r.status !== 'MEASURED_PARTIAL_DIAGNOSTIC' ||
+    r.measurementsCompleted !== true ||
+    r.abortReason ||
+    r.safetyError ||
+    r.seed !== SEED ||
+    r.representation !== 'compact-v2' ||
+    r.maxImages !== 50000 ||
+    r.candidateBytes !== 33554432 ||
+    !object(r.budgetsMiB) ||
+    r.budgetsMiB.memoryMiB !== BUDGETS.memoryMiB ||
+    r.budgetsMiB.diskMiB !== BUDGETS.diskMiB ||
+    r.budgetsMiB.walMiB !== BUDGETS.walMiB ||
+    !object(r.outcomes) ||
+    r.outcomes.measurement !== 'PASS' ||
+    r.outcomes.safety !== 'PASS' ||
+    r.outcomes.cleanup !== 'PASS' ||
+    !object(r.cleanup) ||
+    r.cleanup.status !== 'CLEAN' ||
+    !dense(r.cleanup.errors, 0, () => false) ||
+    !object(r.fixture) ||
+    r.fixture.bytes !== 25570692 ||
+    r.fixture.sha256 !== FIXTURE_SHA ||
+    !number(r.fixture.childPeakRssMiB) ||
+    !object(r.fixture.childMemory) ||
+    !['generationMiB', 'validationMiB', 'serializationMiB', 'hashingMiB'].every(
+      (key) => memorySnapshot(r.fixture.childMemory[key])
+    ) ||
+    !memoryScope(r.fixture.parentGenerationMemory) ||
+    !object(r.capacityEvidence) ||
+    !SHA.test(r.capacityEvidence.sha256) ||
+    r.capacityEvidence.budgetsMiB?.disk !== BUDGETS.diskMiB ||
+    r.capacityEvidence.budgetsMiB?.wal !== BUDGETS.walMiB ||
+    !Array.isArray(r.capacityEvidence.volumes) ||
+    r.capacityEvidence.volumes.length < 1 ||
+    !dense(
+      r.capacityEvidence.volumes,
+      r.capacityEvidence.volumes.length,
+      (volume) =>
+        object(volume) &&
+        positiveInteger(volume.freeMiB) &&
+        positiveInteger(volume.reserveMiB) &&
+        volume.reserveMiB >= 2048 &&
+        volume.freeMiB >= BUDGETS.diskMiB + BUDGETS.walMiB + volume.reserveMiB
+    ) ||
+    !object(r.binaryCapability) ||
+    r.binaryCapability.supported !== false ||
+    r.binaryCapability.probeHex !== '0080fffe5c' ||
+    r.binaryCapability.observedType !== 'string' ||
+    !object(r.integrity) ||
+    r.integrity.status !== 'PASS' ||
+    r.integrity.binaryStatus !== 'UNSUPPORTED_INSTALLED_DRIVER' ||
+    r.integrity.singleText !== 5 ||
+    r.integrity.singleBinary !== 0 ||
+    r.integrity.concurrentText !== 24 ||
+    r.integrity.concurrentBinary !== 0 ||
+    r.integrity.verifiedSha256 !== FIXTURE_SHA ||
+    !object(r.sequelizeTextReference) ||
+    r.sequelizeTextReference.verified !== true ||
+    r.sequelizeTextReference.sha256 !== FIXTURE_SHA ||
+    !dense(r.protocolEncodingMs, 5, number) ||
+    !dense(r.inserts, 5, insertObservation) ||
+    !object(r.singles) ||
+    !dense(r.singles.text, 5, singleObservation) ||
+    !dense(r.singles.binary, 0, () => false) ||
+    !object(r.concurrent) ||
+    r.concurrent.imports !== 8 ||
+    !dense(r.concurrent.binary, 0, () => false) ||
+    !dense(
+      r.concurrent.fixtures,
+      8,
+      (item, index) =>
+        object(item) &&
+        item.seed === `${SEED}-worker-${index}` &&
+        positiveInteger(item.bytes) &&
+        item.bytes <= r.candidateBytes &&
+        SHA.test(item.sha256)
+    ) ||
+    !dense(
+      r.concurrent.text,
+      3,
+      (wave) =>
+        object(wave) &&
+        number(wave.wallMs) &&
+        observation(wave.observation) &&
+        dense(wave.reads, 8, (read, index) =>
+          concurrentRead(read, r.concurrent.fixtures[index])
+        )
+    ) ||
+    !object(r.explainInsert) ||
+    r.explainInsert.actualWrite !== true ||
+    r.explainInsert.measuredCount !== 1 ||
+    !['executionMs', 'planningMs', 'clientWallMs'].every((key) =>
+      number(r.explainInsert[key])
+    ) ||
+    !object(r.memory) ||
+    !number(r.memory.sampledProcessMaxRssMiB) ||
+    r.memory.sampledProcessMaxRssMiB > BUDGETS.memoryMiB ||
+    !memorySnapshot(r.memory.current) ||
+    !object(r.lastResourceCheck) ||
+    ![
+      'walConsumedBytes',
+      'walRemainingBytes',
+      'ownedDiskBytes',
+      'diskRemainingBytes',
+      'rssBytes',
+    ].every((key) => number(r.lastResourceCheck[key])) ||
+    r.lastResourceCheck.walConsumedBytes > BUDGETS.walMiB * safety.MiB ||
+    r.lastResourceCheck.ownedDiskBytes > BUDGETS.diskMiB * safety.MiB ||
+    r.lastResourceCheck.rssBytes > BUDGETS.memoryMiB * safety.MiB ||
+    !object(r.schemaEvidence) ||
+    !OPERATION_SCHEMA.test(r.schemaEvidence.name) ||
+    !positiveInteger(r.schemaEvidence.oid) ||
+    !positiveInteger(r.schemaEvidence.owner) ||
+    !object(r.preCatalog) ||
+    !object(r.postCatalog) ||
+    !SHA.test(r.preCatalog.sha256) ||
+    r.postCatalog.sha256 !== r.preCatalog.sha256 ||
+    r.preCatalog.operationSchemas !== 0 ||
+    r.preCatalog.operationSessions !== 0 ||
+    r.postCatalog.operationSchemas !== 0 ||
+    r.postCatalog.operationSessions !== 0 ||
+    !object(r.walAccounting) ||
+    !number(r.walAccounting.globalConsumedBytes) ||
+    r.walAccounting.globalConsumedBytes > BUDGETS.walMiB * safety.MiB ||
+    r.walAccounting.globalConsumedBytes <
+      r.lastResourceCheck.walConsumedBytes ||
+    r.walAccounting.remainingBudgetBytes !==
+      BUDGETS.walMiB * safety.MiB - r.walAccounting.globalConsumedBytes
+  )
+    return false;
+  for (let index = 0; index < 8; index++) {
+    const first = r.concurrent.text[0].reads[index].verifiedResult;
+    if (
+      r.concurrent.text.some(
+        (wave) =>
+          wave.reads[index].verifiedResult.manifestSha256 !==
+            first.manifestSha256 ||
+          wave.reads[index].verifiedResult.planSha256 !== first.planSha256
+      )
+    )
+      return false;
+  }
+  return true;
+};
 
 const runChild = (config, createChild = spawn) =>
   new Promise((resolve, reject) => {

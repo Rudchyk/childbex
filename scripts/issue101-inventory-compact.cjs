@@ -6,6 +6,23 @@ const sha = (value) => createHash('sha256').update(value).digest('hex');
 const hex = /^[0-9a-f]{64}$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const uid = /^(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))*$/;
+const commonImageKeys = [
+  'studyUid',
+  'seriesUid',
+  'sopUid',
+  'sha256',
+  'length',
+  'classification',
+  'ownership',
+];
+const newImageKeys = [...commonImageKeys, 'objectToken'];
+const borrowedImageKeys = [
+  ...commonImageKeys,
+  'imageId',
+  'sourceSha256',
+  'device',
+  'inode',
+];
 const keys = (object, expected) =>
   object &&
   typeof object === 'object' &&
@@ -181,7 +198,7 @@ const generate = ({
 };
 
 /** @param {unknown} value */
-const reconstruct = (value, materialize = true) => {
+const reconstruct = (value, materialize = true, returnSummary = false) => {
   if (
     !keys(value, [
       'version',
@@ -257,30 +274,22 @@ const reconstruct = (value, materialize = true) => {
   const seenBorrowedId = new Set(),
     series = new Map();
   let totalLength = 0n;
+  const maxEntryBytes = BigInt(legacy.MAX_ENTRY_BYTES);
+  const maxExtractedBytes = BigInt(legacy.MAX_EXTRACTED_BYTES);
   let previous;
   for (const item of value.images) {
-    const commonKeys = [
-      'studyUid',
-      'seriesUid',
-      'sopUid',
-      'sha256',
-      'length',
-      'classification',
-      'ownership',
-    ];
-    const extra =
-      item?.ownership === 'NEW'
-        ? ['objectToken']
-        : ['imageId', 'sourceSha256', 'device', 'inode'];
     if (
-      !keys(item, [...commonKeys, ...extra]) ||
+      !keys(
+        item,
+        item?.ownership === 'NEW' ? newImageKeys : borrowedImageKeys
+      ) ||
       !validUid(item.studyUid) ||
       !validUid(item.seriesUid) ||
       !validUid(item.sopUid) ||
       !hex.test(item.sha256) ||
       !decimal(item.length) ||
       BigInt(item.length) < 1n ||
-      BigInt(item.length) > BigInt(legacy.MAX_ENTRY_BYTES) ||
+      BigInt(item.length) > maxEntryBytes ||
       !['USABLE', 'TRACKABLE_BROKEN'].includes(item.classification) ||
       !['NEW', 'BORROWED'].includes(item.ownership) ||
       seenSop.has(item.sopUid) ||
@@ -290,7 +299,7 @@ const reconstruct = (value, materialize = true) => {
     seenSop.add(item.sopUid);
     previous = item;
     totalLength += BigInt(item.length);
-    if (totalLength > BigInt(legacy.MAX_EXTRACTED_BYTES))
+    if (totalLength > maxExtractedBytes)
       throw Error('Extracted-byte envelope exceeded');
     const priorSeries = series.get(item.seriesUid);
     if (
@@ -370,7 +379,22 @@ const reconstruct = (value, materialize = true) => {
     value.planSha256 !== planSha256
   )
     throw Error('Compact inventory digest mismatch');
-  if (!materialize) return true;
+  if (!materialize)
+    return returnSummary
+      ? {
+          version: 1,
+          uploadId: value.uploadId,
+          operationId: value.operationId,
+          generation: value.generation,
+          marker,
+          archive,
+          newCount,
+          borrowedCount,
+          manifestCount,
+          manifestSha256,
+          planSha256,
+        }
+      : true;
   return {
     version: 1,
     uploadId: value.uploadId,
@@ -391,40 +415,38 @@ const serialize = (value) => {
   const bytes = Buffer.from(JSON.stringify(value), 'utf8');
   return { bytes, sha256: sha(bytes) };
 };
-const parse = (bytes, { onPhase = () => {}, skipHash = false } = {}) => {
+const parse = (
+  bytes,
+  { onPhase = () => {}, skipHash = false, materialize = true } = {}
+) => {
   const text = bytes.toString('utf8');
   const value = JSON.parse(text);
   onPhase('parse');
-  reconstruct(value, false);
+  // JSON.parse already yielded the object that will be reconstructed below.
+  // Canonical comparison rejects altered encoding; the single reconstruct
+  // pass still performs every schema, identity and digest check.
   if (text !== JSON.stringify(value)) throw Error('Noncanonical compact bytes');
   onPhase('canonicalValidation');
-  const reconstructed = reconstruct(value);
+  const reconstructed = reconstruct(value, materialize, !materialize);
   onPhase('reconstruction');
   const sha256 = skipHash ? undefined : sha(bytes);
   return { value, reconstructed, sha256 };
 };
 /** Exact Phase D canonical SeriesManifest v1 field order and digest projection. */
-const phaseDProjection = (value, alreadyValidated = false) => {
+const phaseDProjection = (
+  value,
+  alreadyValidated = false,
+  summaryOnly = false
+) => {
   if (!alreadyValidated) reconstruct(value, false);
-  const groups = new Map();
-  for (const item of value.images) {
-    const key = `${item.studyUid}|${item.seriesUid}`;
-    if (!groups.has(key))
-      groups.set(key, {
-        schemaVersion: 1,
-        studyInstanceUid: item.studyUid,
-        seriesInstanceUid: item.seriesUid,
-        instances: [],
-      });
-    groups.get(key).instances.push({
-      sopInstanceUid: item.sopUid,
-      fileSha256: item.sha256,
-      byteLength: Number(item.length),
-    });
-  }
-  return [...groups.values()].map((manifest) => ({
-    manifest,
-    manifestSha256: sha(
+  const projected = [];
+  let currentKey;
+  let manifest;
+  let projectedSeries = 0;
+  let instanceCount = 0;
+  const flush = () => {
+    if (!manifest) return;
+    const manifestSha256 = sha(
       Buffer.from(
         JSON.stringify({
           schemaVersion: 1,
@@ -437,8 +459,31 @@ const phaseDProjection = (value, alreadyValidated = false) => {
           })),
         })
       )
-    ),
-  }));
+    );
+    projectedSeries++;
+    if (!summaryOnly) projected.push({ manifest, manifestSha256 });
+  };
+  for (const item of value.images) {
+    const key = `${item.studyUid}|${item.seriesUid}`;
+    if (key !== currentKey) {
+      flush();
+      currentKey = key;
+      manifest = {
+        schemaVersion: 1,
+        studyInstanceUid: item.studyUid,
+        seriesInstanceUid: item.seriesUid,
+        instances: [],
+      };
+    }
+    manifest.instances.push({
+      sopInstanceUid: item.sopUid,
+      fileSha256: item.sha256,
+      byteLength: Number(item.length),
+    });
+    instanceCount++;
+  }
+  flush();
+  return summaryOnly ? { projectedSeries, instanceCount } : projected;
 };
 module.exports = {
   generate,

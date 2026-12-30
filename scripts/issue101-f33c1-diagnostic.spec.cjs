@@ -137,31 +137,289 @@ test('independent seeds keep the image envelope without an equal byte length', (
   assert.ok(b.bytes.length <= fixture.CANDIDATE_BYTES);
 });
 
-test('partial diagnostic completeness never becomes Screen performance acceptance', () => {
-  const r = {
+const reportFixture = () => {
+  const digest =
+    'ebe7ef0bb03cd03b724fa1ef3bc1092888b22a5fa8209da376e756519ddb1b41';
+  const baseManifest =
+    'f226711fa2f46be89ba0778138bddfc0b5397e84fb88146314c34aa3d4bc283b';
+  const basePlan =
+    '513e9ca5a156fcdb5e54159610b74dee6142c99975f3b6f98b4395be0a2265f0';
+  const memory = () => ({
+    rss: 200,
+    heapUsed: 30,
+    external: 20,
+    arrayBuffers: 18,
+  });
+  const scope = () => ({
+    baselineMiB: memory(),
+    peakMiB: memory(),
+    incrementMiB: { rss: 0, heapUsed: 0, external: 0, arrayBuffers: 0 },
+    simultaneousParentChildPeakMiB: 200,
+    simultaneousIncrementMiB: 0,
+  });
+  const observation = () => ({
+    memory: scope(),
+    eventLoopDelayMs: { mean: 1, max: 2 },
+    gc: { count: 1, totalDurationMs: 1, events: [{ kind: 4, durationMs: 1 }] },
+  });
+  const phaseMs = () =>
+    Object.fromEntries(
+      [
+        'retrievedHash',
+        'parse',
+        'canonicalValidation',
+        'reconstruction',
+        'identityAndDerivation',
+        'phaseDProjection',
+      ].map((key) => [key, 1])
+    );
+  const phaseMemoryMiB = () =>
+    Object.fromEntries(Object.keys(phaseMs()).map((key) => [key, memory()]));
+  const verifiedResult = (manifestSha256, planSha256) => ({
+    count: 50000,
+    newCount: 25000,
+    borrowedCount: 25000,
+    projectedSeries: 50000,
+    manifestSha256,
+    planSha256,
+  });
+  const inserts = Array.from({ length: 5 }, () => ({
+    wallMs: 100,
+    before: memory(),
+    after: memory(),
+    observation: observation(),
+  }));
+  const singles = Array.from({ length: 5 }, () => ({
+    rawMs: 20,
+    decodeMs: 2,
+    verificationMs: 30,
+    verificationCpuMs: 30,
+    completeMs: 50,
+    verifiedResult: verifiedResult(baseManifest, basePlan),
+    phaseMs: phaseMs(),
+    phaseMemoryMiB: phaseMemoryMiB(),
+    before: memory(),
+    after: memory(),
+    sha256: digest,
+    decodeScope: 'bytea parser callbacks only',
+    observation: observation(),
+  }));
+  const fixtures = Array.from({ length: 8 }, (_, index) => ({
+    seed: `${fixture.SEED}-worker-${index}`,
+    bytes: 25570700 + index,
+    sha256: (index + 1).toString(16).padStart(64, '0'),
+  }));
+  const waves = Array.from({ length: 3 }, () => ({
+    wallMs: 100,
+    reads: fixtures.map((item, index) => ({
+      rawMs: 20,
+      decodeMs: 2,
+      verificationMs: 30,
+      verificationCpuMs: 30,
+      completeMs: 50,
+      verifiedResult: verifiedResult(
+        (index + 10).toString(16).padStart(64, '0'),
+        (index + 20).toString(16).padStart(64, '0')
+      ),
+      phaseMs: phaseMs(),
+      sha256: item.sha256,
+    })),
+    observation: observation(),
+  }));
+  const catalogSha = 'a'.repeat(64);
+  return {
+    phase: 'F.3.3C.1',
+    mode: 'diagnostic',
+    baseline: '5164f79b4711fcddcc46a08c3cf4c58050dfcd1e',
     status: 'MEASURED_PARTIAL_DIAGNOSTIC',
-    measurementCompleted: true,
-    outcomes: { measurement: 'PASS', safety: 'PASS', cleanup: 'PASS' },
-    integrity: { status: 'PASS', binaryStatus: 'UNSUPPORTED_INSTALLED_DRIVER' },
-    binaryCapability: { supported: false },
-    singles: { text: Array(5), binary: [] },
-    inserts: Array(5),
-    concurrent: {
-      text: Array.from({ length: 3 }, () => ({ reads: Array(8) })),
-      binary: [],
+    measurementsCompleted: true,
+    seed: fixture.SEED,
+    representation: 'compact-v2',
+    maxImages: 50000,
+    candidateBytes: fixture.CANDIDATE_BYTES,
+    budgetsMiB: launcher.BUDGETS,
+    capacityEvidence: {
+      sha256: 'b'.repeat(64),
+      budgetsMiB: { disk: 8192, wal: 16384 },
+      volumes: [{ freeMiB: 200000, reserveMiB: 2048 }],
     },
-    schemaEvidence: { name: 'issue101_e3d_f33c1_diag_0000000000000000' },
-    preCatalog: { sha256: 'x' },
-    postCatalog: { sha256: 'x', operationSchemas: 0, operationSessions: 0 },
-    cleanup: { status: 'CLEAN' },
-    walAccounting: { globalConsumedBytes: 0 },
+    outcomes: { measurement: 'PASS', safety: 'PASS', cleanup: 'PASS' },
+    cleanup: { status: 'CLEAN', errors: [] },
+    fixture: {
+      bytes: 25570692,
+      sha256: digest,
+      childPeakRssMiB: 350,
+      childMemory: {
+        generationMiB: memory(),
+        validationMiB: memory(),
+        serializationMiB: memory(),
+        hashingMiB: memory(),
+      },
+      parentGenerationMemory: scope(),
+    },
+    binaryCapability: {
+      supported: false,
+      probeHex: '0080fffe5c',
+      observedType: 'string',
+    },
+    integrity: {
+      status: 'PASS',
+      binaryStatus: 'UNSUPPORTED_INSTALLED_DRIVER',
+      singleText: 5,
+      singleBinary: 0,
+      concurrentText: 24,
+      concurrentBinary: 0,
+      verifiedSha256: digest,
+    },
+    sequelizeTextReference: { verified: true, sha256: digest },
+    protocolEncodingMs: [1, 2, 3, 4, 5],
+    inserts,
+    singles: { text: singles, binary: [] },
+    concurrent: { imports: 8, text: waves, binary: [], fixtures },
+    explainInsert: {
+      actualWrite: true,
+      measuredCount: 1,
+      executionMs: 90,
+      planningMs: 1,
+      clientWallMs: 100,
+    },
+    memory: { sampledProcessMaxRssMiB: 350, current: memory() },
+    lastResourceCheck: {
+      walConsumedBytes: 100,
+      walRemainingBytes: 100,
+      ownedDiskBytes: 100,
+      diskRemainingBytes: 100,
+      rssBytes: 100,
+    },
+    schemaEvidence: {
+      name: 'issue101_e3d_f33c1_diag_0000000000000000',
+      oid: 100,
+      owner: 10,
+    },
+    preCatalog: {
+      sha256: catalogSha,
+      operationSchemas: 0,
+      operationSessions: 0,
+    },
+    postCatalog: {
+      sha256: catalogSha,
+      operationSchemas: 0,
+      operationSessions: 0,
+    },
+    walAccounting: {
+      globalConsumedBytes: 123,
+      remainingBudgetBytes: launcher.BUDGETS.walMiB * safety.MiB - 123,
+    },
   };
-  r.integrity.singleText = 5;
-  r.integrity.concurrentText = 24;
-  assert.equal(launcher.completeReport(r), true);
-  assert.equal(safety.completeReport(r), false);
-  assert.equal(
-    launcher.completeReport({ ...r, integrity: { status: 'FAIL' } }),
-    false
-  );
+};
+
+test('complete realistic text-only diagnostic is distinct from Screen acceptance', () => {
+  const report = reportFixture();
+  assert.equal(launcher.completeReport(report), true);
+  assert.equal(safety.completeReport(report), false);
+});
+
+test('diagnostic completeness rejects holes, missing samples and invalid measurements', () => {
+  const mutations = [
+    (r) => {
+      delete r.inserts[2];
+    },
+    (r) => {
+      r.singles.text[0] = null;
+    },
+    (r) => {
+      r.singles.text[1].rawMs = undefined;
+    },
+    (r) => {
+      r.singles.text[1].rawMs = NaN;
+    },
+    (r) => {
+      r.singles.text[1].completeMs = Infinity;
+    },
+    (r) => {
+      r.singles.text[1].observation.memory.peakMiB.rss = -1;
+    },
+    (r) => {
+      r.inserts[0].wallMs = -1;
+    },
+    (r) => {
+      r.protocolEncodingMs[4] = null;
+    },
+    (r) => {
+      r.concurrent.text[0].reads.pop();
+    },
+    (r) => {
+      r.concurrent.text[0].reads[0].phaseMs.parse = NaN;
+    },
+    (r) => {
+      r.concurrent.fixtures[0].bytes = -1;
+    },
+    (r) => {
+      r.concurrent.text[0].reads[0].sha256 = '0'.repeat(64);
+    },
+    (r) => {
+      r.integrity.concurrentText = 23;
+    },
+    (r) => {
+      r.integrity.binaryStatus = 'PASS';
+    },
+    (r) => {
+      r.binaryCapability.supported = true;
+    },
+    (r) => {
+      r.singles.binary.push({});
+    },
+    (r) => {
+      r.seed = 'wrong';
+    },
+    (r) => {
+      r.preCatalog.sha256 = 'bad';
+    },
+    (r) => {
+      r.postCatalog.sha256 = 'c'.repeat(64);
+    },
+    (r) => {
+      r.schemaEvidence.name = 'issue101_other';
+    },
+    (r) => {
+      r.walAccounting.globalConsumedBytes = -1;
+    },
+    (r) => {
+      r.walAccounting.globalConsumedBytes = Infinity;
+    },
+    (r) => {
+      r.walAccounting.globalConsumedBytes = 99;
+    },
+    (r) => {
+      r.walAccounting.globalConsumedBytes =
+        launcher.BUDGETS.walMiB * safety.MiB + 1;
+    },
+    (r) => {
+      r.abortReason = 'aborted';
+    },
+    (r) => {
+      r.capacityEvidence.volumes[0].freeMiB = 1;
+    },
+    (r) => {
+      r.lastResourceCheck.ownedDiskBytes =
+        (launcher.BUDGETS.diskMiB + 1) * safety.MiB;
+    },
+    (r) => {
+      r.memory.sampledProcessMaxRssMiB = launcher.BUDGETS.memoryMiB + 1;
+    },
+    (r) => {
+      r.status = 'ABORTED';
+    },
+    (r) => {
+      r.measurementsCompleted = false;
+    },
+    (r) => {
+      r.cleanup.errors.push('failure');
+    },
+  ];
+  for (const mutate of mutations) {
+    const report = reportFixture();
+    mutate(report);
+    assert.equal(launcher.completeReport(report), false, mutate.toString());
+  }
 });

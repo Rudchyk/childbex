@@ -59,6 +59,7 @@ const verify = ({
     ({ value, reconstructed } = compact.parse(bytes, {
       onPhase: mark,
       skipHash: true,
+      materialize: false,
     }));
   else {
     reconstructed = JSON.parse(bytes.toString('utf8'));
@@ -74,7 +75,9 @@ const verify = ({
   }
   if (
     value.images.length !== expected.count ||
-    reconstructed.canonicalManifest.length !== expected.count ||
+    (representation === 'compact'
+      ? reconstructed.manifestCount
+      : reconstructed.canonicalManifest.length) !== expected.count ||
     reconstructed.uploadId !== fixture.uuid('upload', expected.seed) ||
     reconstructed.operationId !== fixture.uuid('operation', expected.seed) ||
     reconstructed.generation !== (expected.generation ?? fixture.GENERATION) ||
@@ -92,6 +95,15 @@ const verify = ({
     throw Error('Inventory identity, count or archive binding mismatch');
   const used = new Set();
   let newCount = 0;
+  const compressible = expected.entropy === 'compressible';
+  const imageLength = String(
+    Math.min(
+      fixture.MAX_ENTRY_BYTES,
+      Math.floor(fixture.MAX_EXTRACTED_BYTES / expected.count)
+    )
+  );
+  const compressibleImageHash = 'a'.repeat(64);
+  const compressibleBorrowedHash = 'b'.repeat(64);
   for (const image of value.images) {
     const index = Number(image.sopUid.slice(-6));
     if (
@@ -104,13 +116,6 @@ const verify = ({
     const isNew =
       expected.shape === 'new' ||
       (expected.shape === 'mixed' && index % 2 === 0);
-    const compressible = expected.entropy === 'compressible';
-    const length = String(
-      Math.min(
-        fixture.MAX_ENTRY_BYTES,
-        Math.floor(fixture.MAX_EXTRACTED_BYTES / expected.count)
-      )
-    );
     if (
       image.studyUid !==
         fixture.uid('study', index, compressible, expected.seed) ||
@@ -119,9 +124,9 @@ const verify = ({
       image.sopUid !== fixture.uid('sop', index, false, expected.seed) ||
       image.sha256 !==
         (compressible
-          ? 'a'.repeat(64)
+          ? compressibleImageHash
           : fixture.derive(`image:${index}:sha`, 32, expected.seed)) ||
-      image.length !== length ||
+      image.length !== imageLength ||
       image.classification !== 'USABLE' ||
       image.ownership !== (isNew ? 'NEW' : 'BORROWED')
     )
@@ -143,7 +148,7 @@ const verify = ({
           fixture.uuid(`borrowed:${index}:image`, expected.seed) ||
         image.sourceSha256 !==
           (compressible
-            ? 'b'.repeat(64)
+            ? compressibleBorrowedHash
             : fixture.derive(`borrowed:${index}:source`, 32, expected.seed)) ||
         image.device !== id.device ||
         image.inode !== id.inode
@@ -152,13 +157,23 @@ const verify = ({
     }
   }
   mark('identityAndDerivation');
-  const projected = compact.phaseDProjection(value, true);
+  const projected =
+    representation === 'compact'
+      ? compact.phaseDProjection(value, true, true)
+      : compact.phaseDProjection(value, true);
   mark('phaseDProjection');
   if (
-    projected.reduce((n, x) => n + x.manifest.instances.length, 0) !==
+    (representation === 'compact'
+      ? projected.instanceCount
+      : projected.reduce((n, x) => n + x.manifest.instances.length, 0)) !==
       expected.count ||
-    reconstructed.newImages.length !== newCount ||
-    reconstructed.borrowedImages.length !== expected.count - newCount ||
+    (representation === 'compact'
+      ? reconstructed.newCount
+      : reconstructed.newImages.length) !== newCount ||
+    (representation === 'compact'
+      ? reconstructed.borrowedCount
+      : reconstructed.borrowedImages.length) !==
+      expected.count - newCount ||
     value.manifestSha256 !== reconstructed.manifestSha256 ||
     value.planSha256 !== reconstructed.planSha256
   )
@@ -170,7 +185,10 @@ const verify = ({
     borrowedCount: expected.count - newCount,
     manifestSha256: value.manifestSha256,
     planSha256: value.planSha256,
-    projectedSeries: projected.length,
+    projectedSeries:
+      representation === 'compact'
+        ? projected.projectedSeries
+        : projected.length,
     phaseMs,
     phaseMemoryMiB,
   };

@@ -569,6 +569,14 @@ it('measures guarded synthetic text/binary reads and INSERT attribution', async 
           verificationMs: performance.now() - verifyStart,
           verificationCpuMs: (cpu.user + cpu.system) / 1000,
           completeMs: performance.now() - start,
+          verifiedResult: {
+            count: verified.count,
+            newCount: verified.newCount,
+            borrowedCount: verified.borrowedCount,
+            manifestSha256: verified.manifestSha256,
+            planSha256: verified.planSha256,
+            projectedSeries: verified.projectedSeries,
+          },
           phaseMs: verified.phaseMs,
           phaseMemoryMiB: verified.phaseMemoryMiB,
           before,
@@ -630,7 +638,16 @@ it('measures guarded synthetic text/binary reads and INSERT attribution', async 
       await checkpoint('wave');
       await openClient();
     }
-    report.concurrent = { text: [], binary: [], imports: 8 };
+    report.concurrent = {
+      text: [],
+      binary: [],
+      imports: 8,
+      fixtures: imports.map(({ sample: x, seed }) => ({
+        seed,
+        bytes: x.bytes.length,
+        sha256: x.sha256,
+      })),
+    };
     const waveOrder = ['text', 'text', 'text'];
     for (const format of waveOrder) {
       await checkpoint('wave');
@@ -655,6 +672,14 @@ it('measures guarded synthetic text/binary reads and INSERT attribution', async 
               verificationMs: performance.now() - verifyStart,
               verificationCpuMs: (cpu.user + cpu.system) / 1000,
               completeMs: performance.now() - begin,
+              verifiedResult: {
+                count: verified.count,
+                newCount: verified.newCount,
+                borrowedCount: verified.borrowedCount,
+                manifestSha256: verified.manifestSha256,
+                planSha256: verified.planSha256,
+                projectedSeries: verified.projectedSeries,
+              },
               phaseMs: verified.phaseMs,
               sha256: verified.sha256,
             };
