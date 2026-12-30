@@ -543,7 +543,12 @@ export interface LegacyScratch {
 
 export const openLegacyScratch = async (
   value: string,
-  label: string
+  label: string,
+  options: {
+    connectionTimeoutMillis?: number;
+    statementTimeoutMillis?: number;
+    lockTimeoutMillis?: number;
+  } = {}
 ): Promise<LegacyScratch> => {
   const url = assertLegacyScratchTarget(
     value,
@@ -551,6 +556,25 @@ export const openLegacyScratch = async (
     process.env.CHILDBEX_TEST_WSL_HOST
   );
   if (!/^[a-z0-9_]{1,24}$/.test(label)) throw Error('Invalid scratch label');
+  if (
+    options.connectionTimeoutMillis !== undefined &&
+    (!Number.isSafeInteger(options.connectionTimeoutMillis) ||
+      options.connectionTimeoutMillis < 1000 ||
+      options.connectionTimeoutMillis > 15000)
+  )
+    throw Error('Invalid scratch connection timeout');
+  for (const [name, milliseconds] of [
+    ['statement', options.statementTimeoutMillis],
+    ['lock', options.lockTimeoutMillis],
+  ] as const) {
+    if (
+      milliseconds !== undefined &&
+      (!Number.isSafeInteger(milliseconds) ||
+        milliseconds < 1000 ||
+        milliseconds > 60000)
+    )
+      throw Error(`Invalid scratch ${name} timeout`);
+  }
   const schema = `issue101_e3d_${label}_${randomBytes(8).toString('hex')}`;
   const quoted = quoteScratch(schema);
   const effective = url.href;
@@ -559,7 +583,20 @@ export const openLegacyScratch = async (
   );
   const admin = new Sequelize(effective, {
     logging: false,
-    dialectOptions: { options: '-c search_path=pg_catalog' },
+    dialectOptions: {
+      options: [
+        '-c search_path=pg_catalog',
+        options.statementTimeoutMillis !== undefined
+          ? `-c statement_timeout=${options.statementTimeoutMillis}`
+          : '',
+        options.lockTimeoutMillis !== undefined
+          ? `-c lock_timeout=${options.lockTimeoutMillis}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      connectionTimeoutMillis: options.connectionTimeoutMillis,
+    },
     pool: { max: 1, min: 0 },
   });
   let created = false;
