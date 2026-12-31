@@ -1,17 +1,140 @@
 import {
+  assertCanonicalSuiteReady,
   assertLegacyCleanupTarget,
   assertLegacyDependents,
   assertLegacyScratchTarget,
   assertLegacyServerIdentity,
   assertLegacyWorkerBinding,
+  assertNoScratchSessions,
+  assertOperationScratchName,
+  assertRecordedSchemaIdentity,
   assertSchemaBoundSyncSql,
+  createOperationOwnedScratch,
+  newCanonicalScratchName,
   openLegacyScratch,
 } from './legacy-scratch-schema';
+import type { Sequelize } from 'sequelize';
 
-const valid = 'postgres://tester:synthetic@172.24.128.1:5432/childbex_test';
-const schema = 'issue101_e3d_review_0123456789abcdef';
+const policy = require('../../../../../scripts/postgres-test-target.cjs');
+
+const valid =
+  'postgres://childbex_test_runner:synthetic@172.24.128.1:5432/childbex_test';
+const schema = 'childbex_scratch_review_0123456789abcdef';
 
 describe('legacy scratch runner safety (DB-free)', () => {
+  it('refuses a directly launched suite before any connection', () => {
+    expect(() => assertCanonicalSuiteReady()).toThrow(/authorization failed/);
+  });
+  it('generates a unique strict namespace for multiple schemas in one run', () => {
+    const first = newCanonicalScratchName('annotations');
+    const second = newCanonicalScratchName('annotations');
+    expect(first).not.toBe(second);
+    expect(() => assertOperationScratchName(first)).not.toThrow();
+    expect(() => assertOperationScratchName(second)).not.toThrow();
+    for (const invalid of [
+      'public',
+      'issue81_0123456789abcdef',
+      'childbex_scratch_annotations_0123456789abcdef_extra',
+      'childbex_scratch_A_0123456789abcdef',
+      'childbex_scratch_annotations_0123456789abcdeg',
+    ])
+      expect(() => assertOperationScratchName(invalid)).toThrow();
+    expect(() => newCanonicalScratchName('bad-label')).toThrow(/label/);
+  });
+
+  it('refuses changed OID, owner, run ownership and active sessions', () => {
+    const recorded = { oid: 41, owner: 7, runId: '0123456789abcdef' };
+    const observed = { oid: 41, owner: 7 };
+    expect(() =>
+      assertRecordedSchemaIdentity(recorded, observed, recorded.runId)
+    ).not.toThrow();
+    expect(() =>
+      assertRecordedSchemaIdentity(undefined, observed, recorded.runId)
+    ).toThrow(/not created/);
+    expect(() =>
+      assertRecordedSchemaIdentity(
+        recorded,
+        { ...observed, oid: 42 },
+        recorded.runId
+      )
+    ).toThrow(/identity/);
+    expect(() =>
+      assertRecordedSchemaIdentity(
+        recorded,
+        { ...observed, owner: 8 },
+        recorded.runId
+      )
+    ).toThrow(/ownership/);
+    expect(() =>
+      assertRecordedSchemaIdentity(recorded, observed, 'fedcba9876543210')
+    ).toThrow(/different run/);
+    expect(() => assertNoScratchSessions([])).not.toThrow();
+    expect(() =>
+      assertNoScratchSessions([{ pid: 123, state: 'idle' }])
+    ).toThrow(/active connections/);
+  });
+
+  it('refuses a pre-existing scratch name before any CREATE SCHEMA', async () => {
+    const gateway: string | undefined = policy.wslGateway();
+    const oldAuth = process.env.CHILDBEX_TEST_SCRATCH_AUTH;
+    const oldRun = process.env.CHILDBEX_TEST_RUN_ID;
+    const oldHost = process.env.CHILDBEX_TEST_WSL_HOST;
+    process.env.CHILDBEX_TEST_SCRATCH_AUTH = '1';
+    process.env.CHILDBEX_TEST_RUN_ID = '0123456789abcdef';
+    if (gateway) process.env.CHILDBEX_TEST_WSL_HOST = gateway;
+    else delete process.env.CHILDBEX_TEST_WSL_HOST;
+    const sql: string[] = [];
+    const admin = {
+      transaction: async (
+        callback: (transaction: object) => Promise<unknown>
+      ) => callback({}),
+      query: async (statement: string) => {
+        sql.push(statement);
+        if (statement === policy.IDENTITY_SQL)
+          return [
+            {
+              database: 'childbex_test',
+              address: gateway ?? '127.0.0.1',
+              port: 5432,
+              version: '17.4',
+              user: policy.TEST_ROLE,
+              superuser: false,
+              createdb: false,
+              createrole: false,
+              replication: false,
+              bypassrls: false,
+              inherit: false,
+              memberOf: [],
+              owner: 'postgres',
+              marker: policy.DATABASE_MARKER,
+              canConnect: true,
+              canCreateSchema: true,
+              publicAccess: false,
+              otherAccessibleSchemas: [],
+            },
+          ];
+        if (statement.includes('SELECT EXISTS')) return [{ present: true }];
+        throw Error(`Unexpected SQL: ${statement}`);
+      },
+    } as unknown as Sequelize;
+    try {
+      await expect(createOperationOwnedScratch(admin, schema)).rejects.toThrow(
+        /already exists/
+      );
+      expect(sql.some((statement) => statement.includes('CREATE SCHEMA'))).toBe(
+        false
+      );
+    } finally {
+      for (const [key, prior] of [
+        ['CHILDBEX_TEST_SCRATCH_AUTH', oldAuth],
+        ['CHILDBEX_TEST_RUN_ID', oldRun],
+        ['CHILDBEX_TEST_WSL_HOST', oldHost],
+      ] as const) {
+        if (prior === undefined) delete process.env[key];
+        else process.env[key] = prior;
+      }
+    }
+  });
   it('requires explicit authorization and the exact database and gateway', () => {
     expect(() =>
       assertLegacyScratchTarget(
@@ -25,7 +148,7 @@ describe('legacy scratch runner safety (DB-free)', () => {
       assertLegacyScratchTarget(valid, '1', '172.24.128.2', '172.24.128.1')
     ).toThrow(/gateway/);
     for (const value of [
-      valid.replace('childbex_test', 'childbex'),
+      valid.replace(':5432/childbex_test', ':5432/childbex'),
       valid.replace('172.24.128.1', '192.0.2.1'),
       valid.replace(':5432/', ':5433/'),
       `${valid}?host=other`,
@@ -49,7 +172,7 @@ describe('legacy scratch runner safety (DB-free)', () => {
     for (const host of ['localhost', '127.0.0.1', '[::1]'])
       expect(
         assertLegacyScratchTarget(
-          `postgres://tester:synthetic@${host}:5432/childbex_test`,
+          `postgres://childbex_test_runner:synthetic@${host}:5432/childbex_test`,
           '1',
           undefined,
           ''

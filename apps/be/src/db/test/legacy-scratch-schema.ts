@@ -1,10 +1,25 @@
 /** Isolated PostgreSQL harness for legacy integration suites. Test code only. */
 import { randomBytes } from 'node:crypto';
 import { QueryTypes, Sequelize } from 'sequelize';
+import {
+  selectTestMigrations,
+  type TestMigrationSelection,
+} from './migration-registry';
 
 // The gate and the legacy helper must authorize and normalize the same target.
 const target: {
+  TEST_ROLE: string;
+  IDENTITY_SQL: string;
+  SCRATCH_SCHEMA: RegExp;
   wslGateway(): string | undefined;
+  checkSuiteEnvironment(
+    env: NodeJS.ProcessEnv,
+    gateway: string | undefined
+  ): string[];
+  checkServerAuthorization(
+    identity: Record<string, unknown>,
+    gateway: string | undefined
+  ): string[];
   checkConnection(
     identity: { database: string; address: string; port: number },
     gateway?: string
@@ -17,16 +32,31 @@ const target: {
 } = require('../../../../../scripts/postgres-test-target.cjs');
 
 const database = 'childbex_test';
-const scratchPattern = /^issue101_e3d_[a-z0-9_]+_[0-9a-f]{16}$/;
-const operationScratchPattern =
-  /^issue101_(?:e3d_[a-z0-9_]+|publish|lock|identity|intent|physical|upload)_[0-9a-f]{16}$/;
+const scratchPattern = target.SCRATCH_SCHEMA;
+const operationScratchPattern = target.SCRATCH_SCHEMA;
 const ownedSchemas = new Map<
   string,
-  { oid: number; owner: number; address: string }
+  { oid: number; owner: number; address: string; runId: string }
 >();
-const assertOperationScratchName = (name: string) => {
+export const assertCanonicalSuiteReady = () => {
+  const problems = target.checkSuiteEnvironment(
+    process.env,
+    target.wslGateway()
+  );
+  if (problems.length)
+    throw Error(
+      `Canonical PostgreSQL suite authorization failed: ${problems.join(' ')}`
+    );
+  if (!Reflect.get(require('pg').Client.prototype, '__issue81Guarded'))
+    throw Error('Canonical PostgreSQL pre-connection guard is not installed');
+};
+export const assertOperationScratchName = (name: string) => {
   if (!operationScratchPattern.test(name) || name.length > 63)
     throw Error('Invalid operation-owned scratch schema');
+};
+export const newCanonicalScratchName = (label: string) => {
+  if (!/^[a-z0-9_]{1,24}$/.test(label)) throw Error('Invalid scratch label');
+  return `childbex_scratch_${label}_${randomBytes(8).toString('hex')}`;
 };
 export const assertLegacyCleanupTarget = (name: string, owned: boolean) => {
   if (!scratchPattern.test(name) || name.length > 63 || !owned)
@@ -37,6 +67,28 @@ const quoteScratch = (name: string) => {
   return `"${name}"`;
 };
 const quoteObject = (name: string) => `"${name.replace(/"/g, '""')}"`;
+
+export const assertRecordedSchemaIdentity = (
+  recorded: { oid: number; owner: number; runId: string } | undefined,
+  observed: { oid: number; owner: number } | undefined,
+  runId: string | undefined
+) => {
+  if (!recorded)
+    throw Error('Scratch schema was not created by this operation');
+  if (!runId || recorded.runId !== runId)
+    throw Error('Scratch schema belongs to a different run');
+  if (
+    !observed ||
+    observed.oid !== recorded.oid ||
+    observed.owner !== recorded.owner
+  )
+    throw Error('Scratch schema ownership or identity changed');
+};
+
+export const assertNoScratchSessions = (sessions: readonly unknown[]) => {
+  if (sessions.length)
+    throw Error('Scratch schema still has active connections');
+};
 
 export const assertLegacyScratchTarget = (
   value: string | undefined,
@@ -52,7 +104,12 @@ export const assertLegacyScratchTarget = (
     );
   if (target.checkDatabaseUrl(value, gateway).length)
     throw Error('Unsafe PostgreSQL scratch target');
-  return new URL(target.effectiveUrl(value, gateway));
+  const url = new URL(target.effectiveUrl(value, gateway));
+  if (decodeURIComponent(url.username) !== target.TEST_ROLE || !url.password)
+    throw Error(
+      'Scratch target must use the authorized unprivileged test role'
+    );
+  return url;
 };
 
 export const assertLegacyServerIdentity = (
@@ -79,15 +136,12 @@ const assertOwned = async (
 ) => {
   assertOperationScratchName(schema);
   const recorded = ownedSchemas.get(schema);
-  if (!recorded)
-    throw Error('Scratch schema was not created by this operation');
   const [row] = await admin.query<{ oid: number; owner: number }>(
     `SELECT oid::int AS oid, nspowner::int AS owner FROM pg_catalog.pg_namespace
       WHERE nspname=$1 AND nspowner=current_user::regrole`,
     { bind: [schema], type: QueryTypes.SELECT, transaction }
   );
-  if (!row || row.oid !== recorded.oid || row.owner !== recorded.owner)
-    throw Error('Scratch schema ownership or identity changed');
+  assertRecordedSchemaIdentity(recorded, row, process.env.CHILDBEX_TEST_RUN_ID);
 };
 
 export const assertLegacyDependents = (
@@ -177,23 +231,13 @@ const assertCleanupServer = async (
     throw Error(
       'Windows gateway authorization does not match this WSL instance'
     );
-  const [identity] = await admin.query<{
-    database: string;
-    version: string;
-    port: number;
-    address: string;
-  }>(
-    `SELECT current_database() AS database,
-      current_setting('server_version') AS version,
-      inet_server_port()::int AS port, host(inet_server_addr()) AS address`,
+  const [identity] = await admin.query<Record<string, unknown>>(
+    target.IDENTITY_SQL,
     { type: QueryTypes.SELECT, transaction }
   );
-  if (
-    identity.version !== '17.4' ||
-    target.checkConnection(identity, gateway).length
-  )
-    throw Error('Unexpected scratch cleanup server identity');
-  return identity.address;
+  if (!identity || target.checkServerAuthorization(identity, gateway).length)
+    throw Error('Unexpected scratch cleanup server identity or authorization');
+  return identity.address as string;
 };
 
 const rememberCreated = async (
@@ -219,10 +263,23 @@ export const createOperationOwnedScratch = async (
   assertOperationScratchName(schema);
   if (ownedSchemas.has(schema))
     throw Error('Scratch schema is already registered');
+  const runId = process.env.CHILDBEX_TEST_RUN_ID;
+  if (!/^[0-9a-f]{16}$/.test(runId ?? ''))
+    throw Error('Scratch run ownership is missing');
   const ownership = await admin.transaction(async (transaction) => {
     const address = await assertCleanupServer(admin, transaction);
+    const [collision] = await admin.query<{ present: boolean }>(
+      'SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=$1) AS present',
+      { bind: [schema], type: QueryTypes.SELECT, transaction }
+    );
+    if (!collision || collision.present)
+      throw Error('Scratch schema name already exists');
     await admin.query(`CREATE SCHEMA ${quoteObject(schema)}`, { transaction });
-    return { ...(await rememberCreated(admin, schema, transaction)), address };
+    return {
+      ...(await rememberCreated(admin, schema, transaction)),
+      address,
+      runId: runId as string,
+    };
   });
   ownedSchemas.set(schema, ownership);
 };
@@ -328,8 +385,9 @@ export const dropOperationOwnedScratch = async (
     await assertOwned(admin, schema, transaction);
     if (ownedSchemas.get(schema)?.address !== address)
       throw Error('Scratch server changed since creation');
-    if ((await operationSessions(admin, schema, transaction)).length)
-      throw Error('Scratch schema still has active connections');
+    assertNoScratchSessions(
+      await operationSessions(admin, schema, transaction)
+    );
     await dropOwnedRestrict(admin, schema, transaction);
   });
   ownedSchemas.delete(schema);
@@ -353,7 +411,9 @@ export const verifyOperationWorker = async (
        current_setting('search_path') AS path,
        current_setting('application_name') AS app,
        current_setting('server_version') AS version,
-       inet_server_port()::int AS port, host(inet_server_addr()) AS host`
+       inet_server_port()::int AS port, host(inet_server_addr()) AS host,
+       (SELECT oid::int FROM pg_catalog.pg_namespace WHERE nspname=current_schema()) AS oid,
+       (SELECT nspowner::int FROM pg_catalog.pg_namespace WHERE nspname=current_schema()) AS owner`
     );
     const row = rows[0];
     if (
@@ -364,7 +424,9 @@ export const verifyOperationWorker = async (
       row.app !== schema ||
       row.version !== '17.4' ||
       row.port !== 5432 ||
-      row.host !== ownership.address
+      row.host !== ownership.address ||
+      row.oid !== ownership.oid ||
+      row.owner !== ownership.owner
     )
       throw Error('Worker connection escaped owned scratch schema');
   };
@@ -550,6 +612,8 @@ export const openLegacyScratch = async (
     lockTimeoutMillis?: number;
   } = {}
 ): Promise<LegacyScratch> => {
+  assertCanonicalSuiteReady();
+  const gateway = target.wslGateway();
   const url = assertLegacyScratchTarget(
     value,
     process.env.CHILDBEX_TEST_SCRATCH_AUTH,
@@ -575,7 +639,7 @@ export const openLegacyScratch = async (
     )
       throw Error(`Invalid scratch ${name} timeout`);
   }
-  const schema = `issue101_e3d_${label}_${randomBytes(8).toString('hex')}`;
+  const schema = newCanonicalScratchName(label);
   const quoted = quoteScratch(schema);
   const effective = url.href;
   const previous = Object.fromEntries(
@@ -602,18 +666,13 @@ export const openLegacyScratch = async (
   let created = false;
   let serverAddress = '';
   try {
-    const [identity] = await admin.query<{
-      db: string;
-      version: string;
-      port: number;
-      host: string;
-    }>(
-      `SELECT current_database() AS db, current_setting('server_version') AS version,
-      inet_server_port()::int AS port, host(inet_server_addr()) AS host`,
+    const [identity] = await admin.query<Record<string, unknown>>(
+      target.IDENTITY_SQL,
       { type: QueryTypes.SELECT }
     );
-    assertLegacyServerIdentity(identity, url.hostname);
-    serverAddress = identity.host;
+    if (!identity || target.checkServerAuthorization(identity, gateway).length)
+      throw Error('Unexpected scratch server identity or authorization');
+    serverAddress = identity.address as string;
     await createOperationOwnedScratch(admin, schema);
     created = true;
     await assertOwned(admin, schema);
@@ -644,6 +703,8 @@ export const openLegacyScratch = async (
         version: string;
         port: number;
         host: string;
+        oid: number;
+        owner: number;
       }>;
     }>;
     end(): Promise<void>;
@@ -653,12 +714,21 @@ export const openLegacyScratch = async (
     current_setting('search_path') AS path,
     current_setting('application_name') AS app,
     current_setting('server_version') AS version,
-    inet_server_port()::int AS port, host(inet_server_addr()) AS host`;
+    inet_server_port()::int AS port, host(inet_server_addr()) AS host,
+    (SELECT oid::int FROM pg_catalog.pg_namespace WHERE nspname=current_schema()) AS oid,
+    (SELECT nspowner::int FROM pg_catalog.pg_namespace WHERE nspname=current_schema()) AS owner`;
   const verifyConnection = async (client: Client) => {
     const { rows } = await client.query(bindingSql);
     if (rows.length !== 1) throw Error('Worker connection has no identity');
     assertLegacyWorkerBinding(rows[0], schema);
     assertLegacyServerIdentity(rows[0], serverAddress, true);
+    const ownership = ownedSchemas.get(schema);
+    if (
+      !ownership ||
+      rows[0].oid !== ownership.oid ||
+      rows[0].owner !== ownership.owner
+    )
+      throw Error('Worker scratch schema OID or owner changed');
     return rows[0].pid;
   };
   const verifyWorker = async (worker: Sequelize) => {
@@ -728,6 +798,7 @@ export const openLegacyScratch = async (
         return {
           ...(await rememberCreated(admin, schema, transaction)),
           address,
+          runId: process.env.CHILDBEX_TEST_RUN_ID as string,
         };
       });
       ownedSchemas.set(schema, ownership);
@@ -750,6 +821,142 @@ export const openLegacyScratch = async (
           if (prior === undefined) delete process.env[key];
           else process.env[key] = prior;
         }
+      }
+    },
+  };
+};
+
+/** Multi-schema interface for the inherited #81/#98/#99 suites. It uses the
+ * same OID-verified creation, worker binding and RESTRICT cleanup above. */
+export const openCanonicalScratchTarget = async (
+  value: string,
+  label: string
+) => {
+  assertCanonicalSuiteReady();
+  const gateway = target.wslGateway();
+  const url = assertLegacyScratchTarget(
+    value,
+    process.env.CHILDBEX_TEST_SCRATCH_AUTH,
+    process.env.CHILDBEX_TEST_WSL_HOST,
+    gateway
+  );
+  if (!/^[a-z0-9_]{1,24}$/.test(label)) throw Error('Invalid scratch label');
+  const admin = new Sequelize(url.href, {
+    logging: false,
+    dialectOptions: { options: '-c search_path=pg_catalog' },
+    pool: { max: 1, min: 0 },
+  });
+  const schemas = new Set<string>();
+  try {
+    const [identity] = await admin.query<Record<string, unknown>>(
+      target.IDENTITY_SQL,
+      { type: QueryTypes.SELECT }
+    );
+    if (!identity || target.checkServerAuthorization(identity, gateway).length)
+      throw Error('Unexpected scratch server identity or authorization');
+  } catch (error) {
+    await admin.close();
+    throw error;
+  }
+  const boundOptions = (schema: string) =>
+    `-c search_path=${schema} -c application_name=${schema}`;
+  const assertKnown = (schema: string) => {
+    assertOperationScratchName(schema);
+    if (!schemas.has(schema))
+      throw Error('Scratch schema is not owned by this target');
+  };
+  return {
+    admin,
+    schemas,
+    selectMigrations(selection: TestMigrationSelection) {
+      return selectTestMigrations(selection);
+    },
+    async createSchema() {
+      const schema = newCanonicalScratchName(label);
+      await createOperationOwnedScratch(admin, schema);
+      schemas.add(schema);
+      return schema;
+    },
+    connect(
+      schema: string,
+      options: ConstructorParameters<typeof Sequelize>[1] = {}
+    ) {
+      assertKnown(schema);
+      const worker = new Sequelize(url.href, {
+        ...options,
+        logging: false,
+        dialectOptions: {
+          ...options.dialectOptions,
+          options: boundOptions(schema),
+        },
+      });
+      worker.addHook('afterConnect', async (connection) => {
+        try {
+          const result = await (
+            connection as {
+              query(sql: string): Promise<{ rows: Record<string, unknown>[] }>;
+            }
+          ).query(`SELECT current_database() AS db, current_schema() AS schema,
+              current_setting('search_path') AS path, current_setting('application_name') AS app,
+              current_setting('server_version') AS version, inet_server_port()::int AS port,
+              host(inet_server_addr()) AS host,
+              (SELECT oid::int FROM pg_catalog.pg_namespace WHERE nspname=current_schema()) AS oid,
+              (SELECT nspowner::int FROM pg_catalog.pg_namespace WHERE nspname=current_schema()) AS owner`);
+          const row = result.rows[0];
+          const ownership = ownedSchemas.get(schema);
+          if (
+            result.rows.length !== 1 ||
+            !ownership ||
+            row.db !== database ||
+            row.schema !== schema ||
+            row.path !== schema ||
+            row.app !== schema ||
+            row.version !== '17.4' ||
+            row.port !== 5432 ||
+            row.host !== ownership.address ||
+            row.oid !== ownership.oid ||
+            row.owner !== ownership.owner
+          )
+            throw Error('Worker connection escaped owned scratch schema');
+        } catch (error) {
+          await (connection as { end(): Promise<void> })
+            .end()
+            .catch(() => undefined);
+          throw error;
+        }
+      });
+      return worker;
+    },
+    async bind(worker: Sequelize, schema: string) {
+      assertKnown(schema);
+      const workerOptions = Reflect.get(worker, 'options') as {
+        dialectOptions: { options?: string };
+        schema?: string;
+      };
+      const dialectOptions = workerOptions.dialectOptions;
+      dialectOptions.options = boundOptions(schema);
+      workerOptions.schema = schema;
+      await verifyOperationWorker(worker, schema);
+    },
+    async assertPinned(worker: Sequelize, schema: string) {
+      assertKnown(schema);
+      await verifyOperationWorker(worker, schema);
+    },
+    async dropSchema(schema: string) {
+      assertKnown(schema);
+      await dropOperationOwnedScratch(admin, schema);
+      const [row] = await admin.query<{ present: boolean }>(
+        'SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=$1) AS present',
+        { bind: [schema], type: QueryTypes.SELECT }
+      );
+      if (!row || row.present) throw Error('Scratch schema cleanup failed');
+      schemas.delete(schema);
+    },
+    async close() {
+      try {
+        for (const schema of [...schemas]) await this.dropSchema(schema);
+      } finally {
+        await admin.close();
       }
     },
   };

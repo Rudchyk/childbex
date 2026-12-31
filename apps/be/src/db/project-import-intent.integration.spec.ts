@@ -7,6 +7,7 @@ import path from 'node:path';
 import { QueryTypes, Sequelize } from 'sequelize';
 import { migrateUp } from './migrator';
 import {
+  assertCanonicalSuiteReady,
   createOperationOwnedScratch,
   dropOperationOwnedScratch,
   verifyOperationWorker,
@@ -30,9 +31,9 @@ import { UploadSessionService } from '../services/upload-sessions/upload-session
 
 const url = process.env.TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
-const schemaName = () => `issue101_intent_${randomBytes(8).toString('hex')}`;
+const schemaName = () => `childbex_scratch_intent_${randomBytes(8).toString('hex')}`;
 const sqlName = (name: string) => {
-  if (!/^issue101_intent_[0-9a-f]{16}$/.test(name))
+  if (!/^childbex_scratch_intent_[0-9a-f]{16}$/.test(name))
     throw new Error('Unsafe schema name');
   return `"${name}"`;
 };
@@ -129,9 +130,13 @@ suite('project import intent constraints (isolated PostgreSQL)', () => {
     );
 
   beforeAll(async () => {
+    assertCanonicalSuiteReady();
     const parsed = assertUrl(url as string);
     scratch = schemaName();
-    admin = new Sequelize(url as string, { logging: false });
+    admin = new Sequelize(url as string, {
+      logging: false,
+      dialectOptions: { options: '-c search_path=pg_catalog' },
+    });
     const [identity] = await admin.query<{ db: string; port: number }>(
       'SELECT current_database() AS db, inet_server_port()::int AS port',
       { type: QueryTypes.SELECT }

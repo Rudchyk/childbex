@@ -9,6 +9,7 @@ import type { Ctx } from '../../api/v1/lib/types';
 import type { UploadSessionService } from '../upload-sessions/upload-session.service';
 import { migrateUp } from '../../db/migrator';
 import {
+  assertCanonicalSuiteReady,
   createOperationOwnedScratch,
   dropOperationOwnedScratch,
   verifyOperationWorker,
@@ -70,7 +71,7 @@ const planningStorageRoot = path.join(
 
 const url = process.env.TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
-const schemaName = () => `issue101_identity_${randomBytes(8).toString('hex')}`;
+const schemaName = () => `childbex_scratch_identity_${randomBytes(8).toString('hex')}`;
 const wslGateway = () => {
   if (!/microsoft/i.test(os.release())) return undefined;
   try {
@@ -210,8 +211,12 @@ suite('strict identity planning (isolated PostgreSQL)', () => {
   };
 
   beforeAll(async () => {
+    assertCanonicalSuiteReady();
     assertUrl(url as string);
-    admin = new Sequelize(url as string, { logging: false });
+    admin = new Sequelize(url as string, {
+      logging: false,
+      dialectOptions: { options: '-c search_path=pg_catalog' },
+    });
     const [identity] = await admin.query<{ db: string; port: number }>(
       'SELECT current_database() AS db, inet_server_port()::int AS port',
       { type: QueryTypes.SELECT }

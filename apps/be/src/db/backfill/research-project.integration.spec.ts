@@ -6,8 +6,8 @@ import { release } from 'node:os';
 import { QueryTypes, Sequelize } from 'sequelize';
 import { migrateUp } from '../migrator';
 // Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
-const scratchTarget: typeof import('../../../../../scripts/issue81-scratch-target') = require('../../../../../scripts/issue81-scratch-target');
-type ScratchTarget = import('../../../../../scripts/issue81-scratch-target').ScratchTarget;
+const scratchTarget: typeof import('../../../../../scripts/postgres-scratch-target') = require('../../../../../scripts/postgres-scratch-target');
+type ScratchTarget = import('../../../../../scripts/postgres-scratch-target').ScratchTarget;
 import {
   applyProjectBackfill,
   PEDIATRIC_BRONCHIECTASIS_ID,
@@ -21,12 +21,10 @@ const imageSetRevision = (imageIds: readonly string[]) =>
     .digest('hex');
 
 /**
- * Issue #81 Phase 81.2d: under scripts/issue81-postgres-runner.js this suite
- * runs in scratch schemas of the authorized #81 disposable database
- * (scripts/issue81-scratch-target.js); otherwise it is unchanged.
+ * Runs only through the canonical guarded PostgreSQL gate and scratch adapter.
  */
 const scratchMode = scratchTarget.enabled();
-const enabled = process.env.CHILDBEX_98_BACKFILL_DISPOSABLE === '1' || scratchMode;
+const enabled = scratchMode;
 const describeWithDatabase = enabled ? describe : describe.skip;
 const wslWindowsGateway = (): string | undefined => {
   if (!/microsoft/i.test(release())) return undefined;
@@ -110,7 +108,7 @@ describeWithDatabase(
 
     beforeAll(async () => {
       if (scratchMode) {
-        target = await scratchTarget.createTarget();
+        target = await scratchTarget.createTarget('backfill');
         admin = target.admin;
         scratch = await target.createSchema();
         scratchCreated = true;
@@ -243,7 +241,8 @@ describeWithDatabase(
         (/^issue99_backfill_[0-9a-f]{16}$/.test(scratch ?? '') ||
           (target && scratchTarget.SCRATCH.test(scratch ?? '')))
       ) {
-        await admin.query(`DROP SCHEMA "${scratch}" CASCADE`);
+        if (!target) throw Error('Canonical scratch target is missing');
+        await target.dropSchema(scratch);
         const [cleanup] = await admin.query<{ exists: boolean }>(
           `SELECT EXISTS (SELECT 1 FROM pg_namespace
            WHERE nspname = :schema) AS "exists"`,
@@ -1056,9 +1055,8 @@ describeWithDatabase(
     it('commits a top-level serializable backfill and reruns across independent connections', async () => {
       // The scratch schema is newly created inside the approved disposable DB.
       // Its cleanup never resets or changes the pre-existing public schema.
-      const schema = target
-        ? scratchTarget.newSchemaName()
-        : `issue99_backfill_tx_${randomBytes(8).toString('hex')}`;
+      if (!target) throw Error('Canonical scratch target is missing');
+      const schema = await target.createSchema();
       const projectPatient = '98000000-0000-4000-8000-000000000001';
       const projectStudy = '98000000-0000-4000-8000-000000000002';
       const projectSeries = '98000000-0000-4000-8000-000000000003';
@@ -1083,7 +1081,6 @@ describeWithDatabase(
       let first: Sequelize | undefined;
       let second: Sequelize | undefined;
       try {
-        await admin.query(`CREATE SCHEMA "${schema}"`);
         created = true;
         first = connectScratch(schema);
         second = connectScratch(schema);
@@ -1354,7 +1351,7 @@ describeWithDatabase(
           (/^issue99_backfill_tx_[0-9a-f]{16}$/.test(schema) ||
             (target && scratchTarget.SCRATCH.test(schema)))
         ) {
-          await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
+          await target.dropSchema(schema);
           const [cleanup] = await admin.query<{ exists: boolean }>(
             `SELECT EXISTS (SELECT 1 FROM pg_namespace
              WHERE nspname = :schema) AS "exists"`,

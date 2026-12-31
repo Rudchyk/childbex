@@ -5,6 +5,7 @@ import os from 'node:os';
 import { QueryTypes, Sequelize, type Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
 import {
+  assertCanonicalSuiteReady,
   createOperationOwnedScratch,
   dropOperationOwnedScratch,
   verifyOperationWorker,
@@ -12,9 +13,9 @@ import {
 
 const url = process.env.TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
-const name = () => `issue101_lock_${randomBytes(8).toString('hex')}`;
+const name = () => `childbex_scratch_lock_${randomBytes(8).toString('hex')}`;
 const quote = (value: string) => {
-  if (!/^issue101_lock_[0-9a-f]{16}$/.test(value)) throw Error('Unsafe schema');
+  if (!/^childbex_scratch_lock_[0-9a-f]{16}$/.test(value)) throw Error('Unsafe schema');
   return `"${value}"`;
 };
 const gateway = () => {
@@ -92,9 +93,13 @@ suite('E.3A lock preflight (isolated PostgreSQL)', () => {
     );
 
   beforeAll(async () => {
+    assertCanonicalSuiteReady();
     assertUrl(url as string);
     schema = name();
-    admin = new Sequelize(url as string, { logging: false });
+    admin = new Sequelize(url as string, {
+      logging: false,
+      dialectOptions: { options: '-c search_path=pg_catalog' },
+    });
     const [identity] = await admin.query<{
       db: string;
       version: string;

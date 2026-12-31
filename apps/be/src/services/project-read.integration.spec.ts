@@ -9,8 +9,8 @@ import path from 'node:path';
 import express from 'express';
 import { QueryTypes, Sequelize } from 'sequelize';
 // Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
-const scratchTarget: typeof import('../../../../scripts/issue81-scratch-target') = require('../../../../scripts/issue81-scratch-target');
-type ScratchTarget = import('../../../../scripts/issue81-scratch-target').ScratchTarget;
+const scratchTarget: typeof import('../../../../scripts/postgres-scratch-target') = require('../../../../scripts/postgres-scratch-target');
+type ScratchTarget = import('../../../../scripts/postgres-scratch-target').ScratchTarget;
 
 jest.mock('./logger.service', () => ({
   logger: {
@@ -23,12 +23,10 @@ jest.mock('./logger.service', () => ({
 }));
 
 /**
- * Issue #81 Phase 81.2d: under scripts/issue81-postgres-runner.js this suite
- * runs in a scratch schema of the authorized #81 disposable database
- * (scripts/issue81-scratch-target.js); otherwise it is unchanged.
+ * Runs only through the canonical guarded PostgreSQL gate and scratch adapter.
  */
 const scratchMode = scratchTarget.enabled();
-const enabled = process.env.CHILDBEX_99_DISPOSABLE === '1' || scratchMode;
+const enabled = scratchMode;
 const suite = enabled ? describe : describe.skip;
 if (!enabled)
   console.info('Skipping Issue #99 PostgreSQL test: opt-in is unset.');
@@ -68,7 +66,7 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
 
   beforeAll(async () => {
     if (scratchMode) {
-      target = await scratchTarget.createTarget();
+      target = await scratchTarget.createTarget('project_read');
       admin = target.admin;
       scratch = await target.createSchema();
       scratchCreated = true;
@@ -121,6 +119,8 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
     process.env.UPLOAD_ROOT = root;
     require('./patients.service');
     ({ sequelize: db } = require('../db/sequelize'));
+    if (!target) throw Error('Canonical scratch target is missing');
+    await target.bind(db, scratch);
     const options = Reflect.get(db, 'options') as {
       searchPath?: string;
       dialectOptions?: Record<string, unknown>;
@@ -352,7 +352,8 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
       scratchCreated &&
       (/^issue99_[0-9a-f]{16}$/.test(scratch) || (target && scratchTarget.SCRATCH.test(scratch)))
     ) {
-      await admin.query(`DROP SCHEMA "${scratch}" CASCADE`);
+      if (!target) throw Error('Canonical scratch target is missing');
+      await target.dropSchema(scratch);
       const [cleanup] = await admin.query<{ exists: boolean }>(
         `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = :schema) AS "exists"`,
         { replacements: { schema: scratch }, type: QueryTypes.SELECT }

@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { QueryTypes, Sequelize } from 'sequelize';
 import {
+  assertCanonicalSuiteReady,
   createOperationOwnedScratch,
   dropOperationOwnedScratch,
   verifyOperationWorker,
@@ -111,9 +112,13 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
   const projectId = randomUUID();
 
   beforeAll(async () => {
+    assertCanonicalSuiteReady();
     const parsed = assertTestDatabaseUrl(url as string);
-    schema = `issue101_upload_${randomBytes(8).toString('hex')}`;
-    admin = new Sequelize(url as string, { logging: false });
+    schema = `childbex_scratch_upload_${randomBytes(8).toString('hex')}`;
+    admin = new Sequelize(url as string, {
+      logging: false,
+      dialectOptions: { options: '-c search_path=pg_catalog' },
+    });
     const [identity] = await admin.query<{
       database: string;
       address: string;
@@ -140,7 +145,14 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
         process.env.DB_PASS = decodeURIComponent(parsed.password);
         process.env.DB_NAME = 'childbex_test';
         jest.resetModules();
+        require('../../../../../scripts/postgres-integration-jest-guard.cjs')
+          .installCanonicalJestGuard('reinstalled');
         ({ sequelize: db } = require('../../db/sequelize'));
+        const dbOptions = Reflect.get(db, 'options') as {
+          dialectOptions: { options?: string };
+        };
+        dbOptions.dialectOptions.options =
+          `-c search_path=${schema} -c application_name=${schema}`;
         db.addHook('afterConnect', async (connection) => {
           const client = connection as {
             query: (sql: string) => Promise<unknown>;
@@ -298,7 +310,7 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
   };
 
   it('drops a scratch schema after a partial initialization failure', async () => {
-    const failedSchema = `issue101_upload_${randomBytes(8).toString('hex')}`;
+    const failedSchema = `childbex_scratch_upload_${randomBytes(8).toString('hex')}`;
     await expect(
       initializeOwnedSchema(admin, failedSchema, async () => {
         throw new Error('synthetic setup failure');

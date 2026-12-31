@@ -1,29 +1,26 @@
 /**
  * Issue #81 Phase 81.2b: annotation persistence against real PostgreSQL.
  *
- * Runs ONLY through scripts/issue81-postgres-runner.js (CHILDBEX_81_DISPOSABLE=1),
- * which verifies the owner-authorized database `childbex_81_disposable` on
- * 127.0.0.1:5432, runs as the unprivileged role `childbex_81_tester`, removes
- * every redirecting variable (.env.local is not loaded) and guards every
- * connection of this file. This file checks the same identity again before
- * any SQL, creates fresh scratch schemas `issue81_<16 hex>`, migrates them
- * from zero, and drops exactly those schemas afterwards. Synthetic data only
+ * Runs only through the canonical guarded PostgreSQL gate on `childbex_test`.
+ * The gate verifies the unprivileged role and protected marker before this
+ * suite creates owned `childbex_scratch_*` schemas. Synthetic data only
  * (SYNTHETIC patient, test UID root 2.25). Every refused operation is
  * checked to leave the database unchanged.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { QueryTypes, Sequelize, type Transaction } from 'sequelize';
+const scratchTarget: typeof import('../../../../../scripts/postgres-scratch-target') =
+  require('../../../../../scripts/postgres-scratch-target');
+type ScratchTarget = import('../../../../../scripts/postgres-scratch-target').ScratchTarget;
 
 jest.mock('../logger.service', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), fatal: jest.fn() },
 }));
 
-const optIn = process.env.CHILDBEX_81_DISPOSABLE === '1';
-if (optIn && process.env.CHILDBEX_81_RUNNER !== 'verified')
-  throw new Error('Issue #81 PostgreSQL tests run only through scripts/issue81-postgres-runner.js.');
+const optIn = scratchTarget.enabled();
 const suite = optIn ? describe : describe.skip;
 if (!optIn) console.info('Skipping Issue #81 PostgreSQL test: opt-in is unset.');
 jest.setTimeout(180_000);
@@ -49,7 +46,7 @@ const SHA = (c: string) => c.repeat(64);
 const FP = `v1:${'c'.repeat(64)}`;
 const CLASS = '1.2.840.10008.5.1.4.1.1.7';
 const sop = (n: number) => `2.25.8181${n}`;
-const SCRATCH = /^issue81_[0-9a-f]{16}$/;
+const SCRATCH = scratchTarget.SCRATCH;
 const ANNOTATION_MIGRATION = '202612140000-project-image-annotations';
 
 const pgError = (error: unknown) => {
@@ -280,30 +277,15 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
   const servers: Server[] = [];
   let origin: string;
   let legacyOrigin: string;
-  /** scripts/issue81-postgres-guard.js (the runner's guard, plain CommonJS). */
-  let guard: {
-    DATABASE: string;
-    HOST: string;
-    PORT: number;
-    checkTarget(target: Record<string, unknown>): string[];
-    checkServerIdentity(identity: Record<string, unknown>): string[];
-  };
+  let target: ScratchTarget;
   let migrator: typeof import('../../db/migrator');
   let REVIEW_FREEZE_LOCK_KEY: number;
 
-  const connection = (schema?: string) =>
-    new Sequelize(guard.DATABASE, process.env.DB_USER as string, process.env.DB_PASS as string, {
-      host: guard.HOST,
-      port: guard.PORT,
-      dialect: 'postgres',
-      logging: false,
-      ...(schema ? { searchPath: schema, dialectOptions: { prependSearchPath: true } } : {}),
-    });
+  const connection = (schema: string) => target.connect(schema);
 
   /** A fresh, empty scratch schema with its own connection (migrations_meta only). */
   const scratch = async () => {
-    const name = `issue81_${randomBytes(8).toString('hex')}`;
-    await admin.query(`CREATE SCHEMA "${name}"`);
+    const name = await target.createSchema();
     scratchSchemas.push(name);
     const s = connection(name);
     extraConnections.push(s);
@@ -315,41 +297,13 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
   };
 
   beforeAll(async () => {
-    guard = require('../../../../../scripts/issue81-postgres-guard');
-    // The runner set exactly these; anything else is refused before any SQL.
-    const targetProblems = guard.checkTarget({
-      host: process.env.DB_HOST,
-      port: guard.PORT,
-      database: process.env.DB_NAME,
-      user: process.env.DB_USER,
-    });
-    if (targetProblems.length || !process.env.DB_PASS || process.env.TEST_DATABASE_URL)
-      throw new Error(`Issue #81 test target refused: ${targetProblems.join(' ')}`);
-    admin = connection();
-    const [identity] = await select(
-      admin,
-      `SELECT current_database() AS database, host(inet_server_addr()) AS address,
-              inet_server_port() AS port, current_user AS "user",
-              current_setting('server_version') AS version,
-              r.rolsuper AS superuser, r.rolcreatedb AS createdb, r.rolcreaterole AS createrole,
-              r.rolbypassrls AS bypassrls,
-              ARRAY(SELECT g.rolname::text FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid
-                    WHERE m.member = r.oid) AS "memberOf",
-              pg_get_userbyid(d.datdba) AS owner, shobj_description(d.oid, 'pg_database') AS marker
-       FROM pg_roles r, pg_database d
-       WHERE r.rolname = current_user AND d.datname = current_database()`
-    );
-    const identityProblems = guard.checkServerIdentity(identity);
-    if (identityProblems.length) throw new Error(`Issue #81 database identity refused: ${identityProblems.join(' ')}`);
-
-    const main = `issue81_${randomBytes(8).toString('hex')}`;
-    await admin.query(`CREATE SCHEMA "${main}"`);
+    target = await scratchTarget.createTarget('annotations');
+    admin = target.admin;
+    const main = await target.createSchema();
     scratchSchemas.push(main);
     process.env.KEYCLOAK_CLIENT = TRUSTED_CLIENT;
     ({ sequelize: db } = require('../../db/sequelize'));
-    const options = Reflect.get(db, 'options') as { searchPath?: string; dialectOptions?: Record<string, unknown> };
-    options.searchPath = main;
-    options.dialectOptions = { ...options.dialectOptions, prependSearchPath: true };
+    await target.bind(db, main);
     const [schema] = await select(db, 'SELECT current_schema() AS name');
     if (schema.name !== main) throw new Error('Scratch schema isolation failed.');
     await db.query('CREATE TABLE migrations_meta (name varchar(255) PRIMARY KEY)');
@@ -400,15 +354,12 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
     }
     for (const s of extraConnections) await s.close().catch(() => undefined);
     await db?.close();
-    if (admin) {
-      // Never wait forever behind a lock a failed test left (the runner also cleans up).
-      await admin.query("SET lock_timeout = '20s'");
-      for (const name of scratchSchemas) if (SCRATCH.test(name)) await admin.query(`DROP SCHEMA "${name}" CASCADE`);
-      const left = await select(admin, 'SELECT nspname FROM pg_namespace WHERE nspname = ANY(ARRAY[:names]::text[])', {
-        names: scratchSchemas.length ? scratchSchemas : [''],
-      });
-      expect(left).toEqual([]);
-      await admin.close();
+    if (target) {
+      for (const name of scratchSchemas) {
+        if (!SCRATCH.test(name)) throw Error('Invalid owned scratch schema');
+        await target.dropSchema(name);
+      }
+      await target.close();
     }
   });
 

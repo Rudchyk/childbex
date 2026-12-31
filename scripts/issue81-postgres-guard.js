@@ -165,17 +165,27 @@ const socketTarget = (args) => {
  * that every database connection is checked before any byte is sent. Each
  * decision is appended to `log` (JSON lines, no credentials).
  */
-const installConnectionGuard = ({ pg, net, fs, log, suite }) => {
+const installConnectionGuard = ({
+  pg, net, fs, log, suite,
+  targetCheck = checkTarget,
+  socketCheck = checkSocket,
+  refuseSocketPath = false,
+  installationKind = 'installed',
+}) => {
   const record = (entry) => {
     if (log) fs.appendFileSync(log, `${JSON.stringify({ suite, ...entry })}\n`);
   };
   const Client = pg.Client;
+  Object.defineProperty(Client.prototype, '__issue81Record', { value: record, configurable: true, writable: true });
   if (!Client.prototype.__issue81Guarded) {
     const connect = Client.prototype.connect;
     Client.prototype.connect = function guardedConnect(...args) {
-      const target = { host: this.host, port: this.port, database: this.database, user: this.user, options: this.options };
-      const problems = checkTarget(target);
-      record({ kind: 'pg', host: target.host, port: target.port, database: target.database, user: target.user, allowed: !problems.length });
+      const target = {
+        host: this.host, port: this.port, database: this.database, user: this.user,
+        options: this.connectionParameters?.options ?? this.options,
+      };
+      const problems = targetCheck(target);
+      Client.prototype.__issue81Record({ kind: 'pg', host: target.host, port: target.port, database: target.database, user: target.user, allowed: !problems.length });
       if (problems.length) {
         const error = new GuardRefusal(problems);
         const callback = args.find((a) => typeof a === 'function');
@@ -195,8 +205,9 @@ const installConnectionGuard = ({ pg, net, fs, log, suite }) => {
     const connect = Socket.prototype.connect;
     Socket.prototype.connect = function guardedSocketConnect(...args) {
       const target = socketTarget(args);
+      if (!target && refuseSocketPath) throw new GuardRefusal(['Unix sockets and named pipes are not authorized.']);
       if (target) {
-        const problems = checkSocket(target);
+        const problems = socketCheck(target);
         if (Number(target.port) === PORT || problems.length)
           Socket.prototype.__issue81Record({ kind: 'tcp', host: target.host ?? 'localhost', port: Number(target.port), allowed: !problems.length });
         if (problems.length) throw new GuardRefusal(problems);
@@ -205,7 +216,7 @@ const installConnectionGuard = ({ pg, net, fs, log, suite }) => {
     };
     Object.defineProperty(Socket.prototype, '__issue81Guarded', { value: true });
   }
-  record({ kind: 'installed', allowed: true });
+  record({ kind: installationKind, allowed: true });
 };
 
 module.exports = {

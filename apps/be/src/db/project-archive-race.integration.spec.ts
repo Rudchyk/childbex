@@ -4,16 +4,14 @@ import { execFileSync } from 'node:child_process';
 import { QueryTypes, Sequelize, Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
 // Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
-const scratchTarget: typeof import('../../../../scripts/issue81-scratch-target') = require('../../../../scripts/issue81-scratch-target');
-type ScratchTarget = import('../../../../scripts/issue81-scratch-target').ScratchTarget;
+const scratchTarget: typeof import('../../../../scripts/postgres-scratch-target') = require('../../../../scripts/postgres-scratch-target');
+type ScratchTarget = import('../../../../scripts/postgres-scratch-target').ScratchTarget;
 
 /**
- * Issue #81 Phase 81.2d: under scripts/issue81-postgres-runner.js this suite
- * runs in scratch schemas of the authorized #81 disposable database
- * (scripts/issue81-scratch-target.js); otherwise it is unchanged.
+ * Runs only through the canonical guarded PostgreSQL gate and scratch adapter.
  */
 const scratchMode = scratchTarget.enabled();
-const enabled = process.env.CHILDBEX_99_DISPOSABLE === '1' || scratchMode;
+const enabled = scratchMode;
 const suite = enabled ? describe : describe.skip;
 jest.setTimeout(180_000);
 
@@ -40,7 +38,7 @@ suite('Issue #99 archive protection under PostgreSQL isolation', () => {
 
   beforeAll(async () => {
     if (scratchMode) {
-      target = await scratchTarget.createTarget();
+      target = await scratchTarget.createTarget('archive_race');
       admin = target.admin;
       return;
     }
@@ -124,7 +122,8 @@ suite('Issue #99 archive protection under PostgreSQL isolation', () => {
     for (const schema of ownedSchemas) {
       if (!/^issue99_race_[0-9a-f]{16}$/.test(schema) && !(target && scratchTarget.SCRATCH.test(schema)))
         throw new Error('Refusing to drop an unowned scratch schema.');
-      await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
+      if (!target) throw Error('Canonical scratch target is missing');
+      await target.dropSchema(schema);
       const [row] = await admin.query<{ exists: boolean }>(
         `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = :schema) AS "exists"`,
         { replacements: { schema }, type: QueryTypes.SELECT }

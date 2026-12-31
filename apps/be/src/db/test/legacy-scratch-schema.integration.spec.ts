@@ -56,7 +56,7 @@ suite('legacy scratch runner cleanup (PostgreSQL)', () => {
 
   it('refuses an existing external dependent in a second owned scratch schema', async () => {
     const source = await openLegacyScratch(url as string, 'dependency');
-    const other = `issue101_e3d_external_${randomBytes(8).toString('hex')}`;
+    const other = `childbex_scratch_external_${randomBytes(8).toString('hex')}`;
     const admin = new Sequelize(url as string, {
       logging: false,
       dialectOptions: { options: '-c search_path=pg_catalog' },
@@ -103,7 +103,7 @@ suite('legacy scratch runner cleanup (PostgreSQL)', () => {
 
   it('keeps a dependent created after inspection intact when RESTRICT refuses cleanup', async () => {
     const source = await openLegacyScratch(url as string, 'race');
-    const other = `issue101_e3d_external_${randomBytes(8).toString('hex')}`;
+    const other = `childbex_scratch_external_${randomBytes(8).toString('hex')}`;
     const admin = new Sequelize(url as string, {
       logging: false,
       dialectOptions: { options: '-c search_path=pg_catalog' },
@@ -178,7 +178,7 @@ suite('legacy scratch runner cleanup (PostgreSQL)', () => {
       await expect(
         dropOperationOwnedScratch(
           admin,
-          `issue101_e3d_unknown_${randomBytes(8).toString('hex')}`
+          `childbex_scratch_unknown_${randomBytes(8).toString('hex')}`
         )
       ).rejects.toThrow(/not created by this operation/);
       await verifyOperationWorker(worker, scratch.schema);
@@ -250,7 +250,7 @@ suite('legacy scratch runner cleanup (PostgreSQL)', () => {
         pool: { max: 1, min: 0 },
       });
       await expect(scratch.verifyWorker(unsafe)).rejects.toThrow(
-        /escaped owned scratch/
+        /escaped owned scratch|guard refused|not bound/
       );
     } finally {
       await worker?.close();

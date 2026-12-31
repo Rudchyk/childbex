@@ -1,4 +1,9 @@
 /**
+ * Historical #81 implementation retained for audit. Database commands and
+ * exported database operations are disabled by F.3.3D.3.2; only the DB-free
+ * --self-test remains executable. Use postgres-integration-gate.js after
+ * separate authorization for a future real PostgreSQL campaign.
+ *
  * Issue #81 Phase 81.2b: the only supported way to run #81 database tests.
  *
  * Authorized target (owner, Phase 81.2b GO): the database
@@ -768,30 +773,8 @@ const selfTest = async () => {
 
 const main = async () => {
   const args = process.argv.slice(2);
-  const split = args.indexOf('--');
-  const own = split === -1 ? args : args.slice(0, split);
-  const jestArgs = split === -1 ? [] : args.slice(split + 1);
-  const evidenceAt = own.indexOf('--evidence');
-  const evidenceDir = evidenceAt === -1 ? null : path.resolve(own[evidenceAt + 1]);
-  if (own.includes('--self-test')) return selfTest();
-  if (own.includes('--create')) return create(process.env);
-  if (own.includes('--check')) {
-    const optIn = guard.checkOptIn(process.env);
-    if (optIn.length) throw new Stop(optIn);
-    const { outcome, leftovers } = await withTestRoleStrict(process.env, {}, () => prepare(process.env));
-    console.log(JSON.stringify({ verified: { ...outcome.identity }, leftoverScratchSchemas: leftovers }, null, 2));
-    return;
-  }
-  if (own.includes('--run')) return runTests(process.env, jestArgs, evidenceDir);
-  if (own.includes('--cleanup')) {
-    const optIn = guard.checkOptIn(process.env);
-    if (optIn.length) throw new Stop(optIn);
-    // Under the run lock: never while another run is in progress.
-    const { leftovers } = await withTestRoleStrict(process.env, {}, async () => undefined);
-    console.log(JSON.stringify({ testRole: 'NOLOGIN', droppedScratchSchemas: leftovers }, null, 2));
-    return;
-  }
-  throw new Stop(['Usage: --self-test | --create | --check | --cleanup | --run [--evidence <dir>] [-- <jest args>]']);
+  if (args.length === 1 && args[0] === '--self-test') return selfTest();
+  throw new Stop(['Legacy #81 database execution is disabled. Use the canonical guarded be:test:integration gate after separate PostgreSQL authorization.']);
 };
 
 if (require.main === module) {
@@ -806,11 +789,11 @@ module.exports = {
   adminCredentials,
   scramVerifier,
   evaluateGuardLog,
-  prepare,
-  create,
-  runTests,
-  withTestRole,
-  acquireRunLock,
+  prepare: () => { throw new Stop(['Legacy #81 database execution is disabled.']); },
+  create: () => { throw new Stop(['Legacy #81 database execution is disabled.']); },
+  runTests: () => { throw new Stop(['Legacy #81 database execution is disabled.']); },
+  withTestRole: () => { throw new Stop(['Legacy #81 database execution is disabled.']); },
+  acquireRunLock: () => { throw new Stop(['Legacy #81 database execution is disabled.']); },
   checkJestArgs,
   jestProblems,
 };
