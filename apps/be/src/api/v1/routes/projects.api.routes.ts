@@ -49,6 +49,7 @@ import {
 } from '../../../services/project-read.service';
 import { openUploadFile } from '../../../services/patient-image-file.service';
 import './project-review.api.routes';
+import './project-annotations.api.routes';
 
 const tags = [Tags.PATIENTS];
 const security = getKeycloakSecurity();

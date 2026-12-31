@@ -89,6 +89,12 @@ const projects = {
     '/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/review/votes',
   projectCompleteReview:
     '/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/review/complete',
+  /** Issue #81: the caller's own annotations of a member Series (read). */
+  projectSeriesAnnotations:
+    '/projects/:projectId/patients/:patientId/series/:seriesId/annotations',
+  /** Issue #81: create, update, restore (PUT) or tombstone (DELETE) one own annotation. */
+  projectAnnotation:
+    '/projects/:projectId/patients/:patientId/studies/:studyId/series/:seriesId/annotations/:annotationId',
 };
 
 const uploadSessions = {
@@ -123,6 +129,8 @@ export const guiRoutes = {
   contacts: '/contacts',
   cookies: '/cookies',
   dashboard: '/dashboard',
+  /** The window that signs in again for a page with unsaved work (#114). */
+  signIn: '/sign-in',
   dwv: '/dwv',
   projects: '/projects',
   archivedProjects: '/projects/archived',

@@ -59,6 +59,11 @@ export const appRoutes: RouteObject[] = [
         ...defaultOptions,
       },
       {
+        path: guiRoutes.signIn,
+        lazy: () => import('../pages/SignInPage/SignInPage'),
+        ...defaultOptions,
+      },
+      {
         path: guiRoutes.error,
         lazy: () =>
           import('../pages/ClientExpectedErrorPage/ClientExpectedErrorPage'),

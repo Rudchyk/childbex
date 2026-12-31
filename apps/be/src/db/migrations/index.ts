@@ -17,6 +17,7 @@ import { projectSnapshotAttributionMigration } from './202612040100-project-snap
 import { projectCompletionOrderMigration } from './202612110000-project-completion-order';
 import { projectPatientProtectionMigration } from './202612110100-project-patient-protection';
 import { projectArchiveRaceHardeningMigration } from './202612130000-project-archive-race-hardening';
+import { projectImageAnnotationsMigration } from './202612140000-project-image-annotations';
 import { projectImportIntentMigration } from './202612180000-project-import-intent';
 import { projectLinkedPhysicalImmutabilityMigration } from './202612190000-project-linked-physical-immutability';
 import type { Migration } from './types';
@@ -48,6 +49,7 @@ export const migrations: Migration[] = [
   projectCompletionOrderMigration,
   projectPatientProtectionMigration,
   projectArchiveRaceHardeningMigration,
+  projectImageAnnotationsMigration,
   projectImportIntentMigration,
   projectLinkedPhysicalImmutabilityMigration,
 ];

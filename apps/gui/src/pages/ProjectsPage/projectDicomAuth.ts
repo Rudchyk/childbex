@@ -1,9 +1,4 @@
-import {
-  projectCapabilitySignature,
-  tokenClaims,
-} from '../../auth/projectCapabilities';
-import { currentProjectSession } from '../../auth/projectSession';
-import { ensureFreshToken, tokenSubject } from '../../auth/reauth';
+import { authorizedGeneration, ensureFreshToken } from '../../auth/reauth';
 import type { ProjectSeriesContext } from '../../store/apis/lib/projectApi';
 
 const DICOM_TOKEN_MIN_VALIDITY_SECONDS = 240;
@@ -14,17 +9,8 @@ export const projectDicomAuthorization = (
   pathname: string
 ) => {
   const isAuthorizedSession = () => {
-    const auth = window.keycloak;
-    const active = currentProjectSession();
-    return (
-      !!auth?.token &&
-      active?.generation === context.sessionKey &&
-      active.adapter === auth &&
-      active.token === auth.token &&
-      tokenSubject(auth.token) === context.subject &&
-      active.signature ===
-        projectCapabilitySignature(tokenClaims(auth.token), auth.clientId)
-    );
+    const generation = authorizedGeneration(window.keycloak, context.subject);
+    return generation !== undefined && generation === context.sessionKey;
   };
   // POP changes the browser URL before React Router asks whether to block it.
   // Only DICOM requests require the original pathname; draft ownership does not.

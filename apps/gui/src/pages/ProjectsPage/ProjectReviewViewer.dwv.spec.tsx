@@ -2,7 +2,7 @@ import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { TextDecoder } from 'util';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { apiBaseUrl, apiStore } from '../../store/apis/lib/apiStore';
 import {
   beginProjectSession,
@@ -16,6 +16,10 @@ import type { ProjectSeriesDetail } from '../../store/apis/lib/projectApi';
 import { ProjectReviewViewer } from './ProjectReviewViewer';
 import { projectDicomUrls } from './projectDicomUrl';
 import { projectDicomAuthorization } from './projectDicomAuth';
+import { installFakeFiles } from '../../modules/annotationViewer/testing/fakeFiles';
+
+// The hashed loader belongs to annotation persistence (#81, F24).
+process.env.VITE_CHILDBEX_ANNOTATION_PERSISTENCE = 'ENABLED';
 
 const mockLoadURLs = jest.fn();
 const mockListeners: Record<string, (event: unknown) => void> = {};
@@ -237,6 +241,9 @@ it('settles the real Viewer callback effect after a project review load', async 
     ],
     { initialEntries: ['/'] }
   );
+  // Issue #81: the viewer downloads the list itself (to hash what dwv decodes).
+  const fakeFiles = installFakeFiles();
+  fakeFiles.files.set(source, new ArrayBuffer(8));
   try {
     render(
       <Provider store={store}>
@@ -244,8 +251,12 @@ it('settles the real Viewer callback effect after a project review load', async 
       </Provider>
     );
     await waitFor(() => expect(mockLoadURLs).toHaveBeenCalledTimes(1));
+    expect(fakeFiles.requests).toEqual([
+      { url: source, headers: { authorization: `Bearer ${token}` } },
+    ]);
+    const [[[decoded]]] = mockLoadURLs.mock.calls;
     act(() => {
-      mockListeners.loaditem({ source, data: sopUid('uid-0') });
+      mockListeners.loaditem({ source: decoded, data: sopUid('uid-0') });
       mockListeners.load({});
       mockListeners.loadend({ dataid: '0' });
     });
@@ -267,6 +278,8 @@ it('settles the real Viewer callback effect after a project review load', async 
       /maximum update depth|too many re-renders/i
     );
   } finally {
+    cleanup();
+    fakeFiles.uninstall();
     errors.mockRestore();
     endProjectSession();
     window.keycloak = previousAuth;

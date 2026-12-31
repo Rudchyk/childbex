@@ -137,6 +137,30 @@ export const tokenSubject = (token: string | undefined): string | undefined => {
 };
 
 /**
+ * The authorization generation (#100) `auth` owns for `subject` now: its
+ * token, adapter and trusted capabilities are exactly the registered ones and
+ * the token is that subject's. Undefined: nothing may be sent with it.
+ */
+export const authorizedGeneration = (
+  auth: (TokenSource & { clientId?: string }) | undefined,
+  subject: string
+): string | undefined => {
+  const active = currentProjectSession();
+  return auth?.token &&
+    active &&
+    active.adapter === auth &&
+    active.token === auth.token &&
+    tokenSubject(auth.token) === subject &&
+    active.signature ===
+      projectCapabilitySignature(
+        tokenClaims(auth.token),
+        auth.clientId ?? DASHBOARD_CLIENT_ID
+      )
+    ? active.generation
+    : undefined;
+};
+
+/**
  * A request prepared for one user: sent (and retried after a 401) only while
  * the token is that user's. A refreshed token of the same user is fine.
  */
@@ -151,6 +175,11 @@ export interface SubjectBoundArgs extends FetchArgs {
 }
 
 export const SUBJECT_CHANGED = 'SUBJECT_CHANGED';
+
+const sessionClosed: FetchBaseQueryError = {
+  status: 'CUSTOM_ERROR',
+  error: 'the session ended, so it was not sent',
+};
 
 const subjectChanged: FetchBaseQueryError = {
   status: 'CUSTOM_ERROR',
@@ -218,7 +247,11 @@ export const createReauthBaseQuery = (
         : baseQuery(request, api, extraOptions);
 
     if (!matchesScope()) return { error: subjectChanged };
+    const wasSignedIn = !!getAuth()?.token;
     await ensureFreshToken(getAuth());
+    // The session was closed while this waited: it must not go out later.
+    if (wasSignedIn && !getAuth()?.token)
+      return { error: matchesScope() ? sessionClosed : subjectChanged };
     // The token the request is sent with (prepareHeaders reads the same).
     const tokenUsed = getAuth()?.token;
     const result = await send();

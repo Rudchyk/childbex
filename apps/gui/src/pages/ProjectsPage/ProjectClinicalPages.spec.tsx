@@ -323,6 +323,17 @@ describe('project clinical hierarchy', () => {
     expect(mockViewer).not.toHaveBeenCalled();
   });
 
+  it('says in the read-only Viewer that annotations are not saved (#81)', () => {
+    mockCanReview = false;
+    routes(seriesPath(a));
+    expect(screen.getByTestId('synthetic-dwv')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Annotations in this viewer are temporary and are not saved.'
+      )
+    ).toBeTruthy();
+  });
+
   it('disposes the private Viewer after a failed partial load', () => {
     routes(seriesPath(a));
     const viewer = mockViewer.mock.calls.at(-1)?.[0] as {

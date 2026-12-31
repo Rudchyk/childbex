@@ -1,0 +1,73 @@
+{
+  "authentication": "actual (Keycloak 26.4)",
+  "backend": "simulated",
+  "build": "main (e596e3b), unmodified",
+  "results": [
+    {
+      "scenario": "A1",
+      "name": "10 of 10: signed out in the application, no session left in Keycloak, and the next visit asks for the password",
+      "result": "FAIL",
+      "info": "{\"notEnded\":2,\"left\":[{\"asked\":true,\"before\":1,\"at\":\"localhost:4820/patients\",\"signedIn\":true,\"sessions\":0},{\"asked\":false,\"before\":0,\"at\":\"auth.childbex.com/realms/childbex/protocol/openid-connect/auth\",\"signedIn\":false,\"sessions\":0}]}"
+    },
+    {
+      "scenario": "A2",
+      "name": "signed out in the application and in Keycloak",
+      "result": "FAIL",
+      "info": "{\"at\":\"localhost:4820/patients\",\"signedIn\":true,\"sessions\":1}"
+    },
+    {
+      "scenario": "A2",
+      "name": "no sign-in was started meanwhile",
+      "result": "FAIL",
+      "info": "{\"signIns\":1}"
+    },
+    {
+      "scenario": "A3",
+      "name": "the page says that signing in is unavailable",
+      "result": "FAIL",
+      "info": "{\"text\":\"\"}"
+    },
+    {
+      "scenario": "A3",
+      "name": "the failure is handled: no uncaught error",
+      "result": "FAIL",
+      "info": "[\"Error: Timeout when waiting for 3rd party check iframe message.\\n    at http://localhost:4820/assets/index-CU6rW49I.js:119:77254\"]"
+    },
+    {
+      "scenario": "A3",
+      "name": "the scenario ran to its end",
+      "result": "FAIL",
+      "info": "\"timeout: a button Try again\""
+    },
+    {
+      "scenario": "A5",
+      "name": "a running session refreshes its token and stays",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "A5",
+      "name": "the page leaves for the sign-in page",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "A5",
+      "name": "from then on every request is made as the other account",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "A6",
+      "name": "the other tab ends too, and Keycloak holds no session",
+      "result": "PASS",
+      "info": ""
+    },
+    {
+      "scenario": "A7",
+      "name": "the idle page notices the end of the session when its first token expires",
+      "result": "FAIL",
+      "info": "{\"at\":\"http://localhost:4820/dashboard\",\"text\":\"DWV\\nPATIENTS\\nPLAYGROUND\\nBRIEF\\nLLM\\nHome\\n\\nDashboard\\n\\nDashboard\\n\\nPrivate Dashboard\\n\\nYou don’t have access.\\nYou don’t have access.\\nHello Doctor!\\n\\n© 2026 ChildBEx — Pediatric Bronchiectasis Expert. All rights reserved .\\n\\nPrivacy Policy\\nTerms of Service\\nMedical Disclaimer\\nCompliance\\nContacts\\nAbout us\\nCookie Policy\\nAPI\"}"
+    }
+  ]
+}

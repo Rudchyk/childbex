@@ -84,6 +84,36 @@ Do not rewrite shared branch history or force-push.
 - Never commit patient identifiers, patient images, credentials, tokens,
   production `.env` files, or local machine artifacts.
 
+## 3.1 Repository hygiene and evidence retention
+
+- Use the existing Git-ignored `tmp/issue-<number>/` directory for one-off
+  verification scripts, experimental spikes, scratch notes, raw logs,
+  screenshots and generated test results. For tasks without an Issue, use
+  a descriptive subdirectory of `tmp/`. Verify the ignore rule before use.
+- Keep permanent automated tests alongside the relevant code and reusable
+  verification/regression tools in `scripts/`. Keep durable architecture,
+  decisions, acceptance criteria, test matrices and summary QA reports in
+  `docs/`. Do not place disposable executables or bulk generated evidence
+  in `docs/` by default.
+- Before removing or excluding evidence needed for safety, clinical
+  validation, reproducibility or audit, obtain owner approval for a durable,
+  access-controlled archive. Preserve failed runs as well as successful
+  ones, verify archive integrity (e.g. SHA-256), and record its immutable
+  reference, retrieval instructions and limitations in the durable report.
+  A local `tmp/` copy or a hash alone is not an archive.
+- Inspect all artifacts (including screenshots and logs) for patient data,
+  identifiers and secrets before any publication or archival transfer.
+  Never publish prohibited material to Git, including tags or release assets.
+  Use an approved secure storage location when Git is unsuitable.
+- Before commit and PR, inspect the full changed-file list, including new
+  files, and justify any generated artifacts retained in Git. Check script
+  dependencies, documentation links and reproducibility after relocation.
+  Report failures and unrun checks; do not weaken tests or discard evidence
+  to obtain a clean result.
+- Do not retroactively relocate existing tracked tools or evidence outside
+  the task scope. Do not delete archives, rewrite history, or publish an
+  evidence tag without explicit owner approval.
+
 ## 4. Commit and push for independent review
 
 For a normally assigned implementation Issue, once the changes pass local

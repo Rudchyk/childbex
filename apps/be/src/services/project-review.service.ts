@@ -77,7 +77,9 @@ const one = async (
     })
   )[0];
 
-const withProjectMutation = <T>(
+/** Reused by project-scoped writers (#81 annotations): the one #99 scope,
+ * role, freeze and lock-order resolver for clinical mutations. */
+export const withProjectMutation = <T>(
   ctx: Ctx,
   context: ProjectWriteContext,
   action: (transaction: Transaction, reviewer: Reviewer) => Promise<T>
