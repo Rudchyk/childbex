@@ -6,6 +6,7 @@ const compact = require('./issue101-inventory-compact.cjs');
 const verify = require('./issue101-inventory-verify.cjs');
 const fixture = require('./issue101-inventory-fixture.cjs');
 const safety = require('./issue101-benchmark-safety.cjs');
+const memoryEvidence = require('./issue101-benchmark-memory.cjs');
 
 test('distinct authorization and exact diagnostic arguments gate execution', async () => {
   let spawned = false;
@@ -319,6 +320,143 @@ test('complete realistic text-only diagnostic is distinct from Screen acceptance
   assert.equal(safety.completeReport(report), false);
 });
 
+test('worker fixture, manifest and plan digests stay distinct from each other and the base', () => {
+  const mutations = [
+    [
+      'shared fixture SHA',
+      (r) => {
+        const digest = r.concurrent.fixtures[0].sha256;
+        for (let index = 1; index < 8; index++) {
+          r.concurrent.fixtures[index].sha256 = digest;
+          for (const wave of r.concurrent.text)
+            wave.reads[index].sha256 = digest;
+        }
+      },
+    ],
+    [
+      'base fixture SHA',
+      (r) => {
+        r.concurrent.fixtures[0].sha256 = r.fixture.sha256;
+        for (const wave of r.concurrent.text)
+          wave.reads[0].sha256 = r.fixture.sha256;
+      },
+    ],
+    [
+      'shared manifest SHA',
+      (r) => {
+        const digest =
+          r.concurrent.text[0].reads[0].verifiedResult.manifestSha256;
+        for (const wave of r.concurrent.text)
+          for (const read of wave.reads)
+            read.verifiedResult.manifestSha256 = digest;
+      },
+    ],
+    [
+      'base manifest SHA',
+      (r) => {
+        const digest = r.singles.text[0].verifiedResult.manifestSha256;
+        for (const wave of r.concurrent.text)
+          wave.reads[0].verifiedResult.manifestSha256 = digest;
+      },
+    ],
+    [
+      'shared plan SHA',
+      (r) => {
+        const digest = r.concurrent.text[0].reads[0].verifiedResult.planSha256;
+        for (const wave of r.concurrent.text)
+          for (const read of wave.reads)
+            read.verifiedResult.planSha256 = digest;
+      },
+    ],
+    [
+      'base plan SHA',
+      (r) => {
+        const digest = r.singles.text[0].verifiedResult.planSha256;
+        for (const wave of r.concurrent.text)
+          wave.reads[0].verifiedResult.planSha256 = digest;
+      },
+    ],
+    [
+      'cross-wave manifest change',
+      (r) => {
+        r.concurrent.text[1].reads[0].verifiedResult.manifestSha256 =
+          'e'.repeat(64);
+      },
+    ],
+    [
+      'cross-wave plan change',
+      (r) => {
+        r.concurrent.text[1].reads[0].verifiedResult.planSha256 = 'e'.repeat(
+          64
+        );
+      },
+    ],
+    [
+      'cross-wave fixture change',
+      (r) => {
+        r.concurrent.text[1].reads[0].sha256 = 'e'.repeat(64);
+      },
+    ],
+  ];
+  for (const [label, mutate] of mutations) {
+    const report = reportFixture();
+    mutate(report);
+    assert.equal(launcher.completeReport(report), false, label);
+  }
+});
+
+test('measurement consistency accepts legitimate zero metrics and small rounding differences', () => {
+  const report = reportFixture();
+  report.singles.text[0].decodeMs = 0;
+  report.singles.text[0].verificationCpuMs = 0;
+  report.singles.text[0].phaseMs.parse = 0;
+  report.singles.text[0].observation.eventLoopDelayMs.mean = null;
+  report.singles.text[0].observation.gc = {
+    count: 0,
+    totalDurationMs: 0,
+    events: [],
+  };
+  report.singles.text[0].completeMs = 49.98;
+  report.concurrent.text[0].wallMs = 49.98;
+  const MiB = safety.MiB;
+  const readings = [
+    {
+      rss: 200 * MiB,
+      heapUsed: 30 * MiB,
+      external: 20 * MiB,
+      arrayBuffers: 18 * MiB,
+    },
+    {
+      rss: 210 * MiB,
+      heapUsed: 32 * MiB,
+      external: 21 * MiB,
+      arrayBuffers: 19 * MiB,
+    },
+    {
+      rss: 205 * MiB,
+      heapUsed: 31 * MiB,
+      external: 20 * MiB,
+      arrayBuffers: 18 * MiB,
+    },
+  ];
+  let index = 0;
+  const scope = memoryEvidence.scope(() => readings[Math.min(index++, 2)]);
+  scope.sample();
+  report.singles.text[0].observation.memory = scope.result();
+  assert.equal(launcher.completeReport(report), true);
+});
+
+test('GC entry uses Node performance detail without reading the deprecated kind accessor', () => {
+  const entry = {
+    detail: { kind: 4 },
+    duration: 1.25,
+    get kind() {
+      throw Error('deprecated kind accessor used');
+    },
+  };
+  assert.deepEqual(launcher.gcEntry(entry), { kind: 4, durationMs: 1.25 });
+});
+
 test('diagnostic completeness rejects holes, missing samples and invalid measurements', () => {
   const mutations = [
     (r) => {
@@ -344,6 +482,66 @@ test('diagnostic completeness rejects holes, missing samples and invalid measure
     },
     (r) => {
       r.protocolEncodingMs[4] = null;
+    },
+    (r) => {
+      r.protocolEncodingMs[4] = 0;
+    },
+    (r) => {
+      r.inserts[0].wallMs = 0;
+    },
+    (r) => {
+      r.singles.text[0].rawMs = 0;
+    },
+    (r) => {
+      r.singles.text[0].verificationMs = 0;
+    },
+    (r) => {
+      r.singles.text[0].verificationMs = 51;
+    },
+    (r) => {
+      for (const key of Object.keys(r.singles.text[0].phaseMs))
+        r.singles.text[0].phaseMs[key] = 0;
+    },
+    (r) => {
+      r.singles.text[0].phaseMs.parse = 31;
+    },
+    (r) => {
+      r.concurrent.text[0].reads[0].verificationMs = 51;
+    },
+    (r) => {
+      r.concurrent.text[0].wallMs = 40;
+    },
+    (r) => {
+      r.concurrent.text[0].wallMs = 0;
+    },
+    (r) => {
+      r.singles.text[0].observation.gc.totalDurationMs = 2;
+    },
+    (r) => {
+      r.singles.text[0].observation.gc.count = 0;
+    },
+    (r) => {
+      r.singles.text[0].observation.memory.incrementMiB.rss = 1;
+    },
+    (r) => {
+      r.singles.text[0].observation.memory.simultaneousIncrementMiB = 1;
+    },
+    (r) => {
+      r.singles.text[0].observation.memory.simultaneousParentChildPeakMiB = 199;
+    },
+    (r) => {
+      r.capacityEvidence.sha256 = ['b'.repeat(64)];
+    },
+    (r) => {
+      r.singles.text[0].verifiedResult.manifestSha256 = [
+        r.singles.text[0].verifiedResult.manifestSha256,
+      ];
+    },
+    (r) => {
+      r.preCatalog.sha256 = ['a'.repeat(64)];
+    },
+    (r) => {
+      r.concurrent.fixtures[0].sha256 = ['1'.padStart(64, '0')];
     },
     (r) => {
       r.concurrent.text[0].reads.pop();

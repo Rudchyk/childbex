@@ -15,6 +15,34 @@ const summary = (values) => {
   const sorted = [...values].sort((a, b) => a - b);
   return { median: sorted[2], min: sorted[0], max: sorted[4] };
 };
+const sourceProvenance = (moduleRoot) => {
+  const root = path.resolve(moduleRoot);
+  const names = {
+    verifier: 'issue101-inventory-verify.cjs',
+    compact: 'issue101-inventory-compact.cjs',
+    fixture: 'issue101-inventory-fixture.cjs',
+  };
+  const verifierPath = require.resolve(path.join(root, names.verifier));
+  const verify = require(verifierPath).verify;
+  const sourceFiles = Object.fromEntries(
+    Object.entries(names).map(([key, name]) => {
+      const loadedPath = require.resolve(path.join(root, name));
+      if (
+        !require.cache[loadedPath] ||
+        (key !== 'verifier' &&
+          !require.cache[verifierPath].children.some(
+            (child) => child.filename === loadedPath
+          ))
+      )
+        throw Error(`Measurement module was not loaded: ${name}`);
+      return [
+        key,
+        { path: loadedPath, sha256: sha(fs.readFileSync(loadedPath)) },
+      ];
+    })
+  );
+  return { verify, sourceFiles };
+};
 
 const measure = async ({
   moduleRoot,
@@ -30,14 +58,8 @@ const measure = async ({
     !/^[0-9a-f]{64}$/.test(fixtureSha256)
   )
     throw Error('Invalid verifier measurement configuration');
-  const source = fs.readFileSync(
-    path.join(moduleRoot, 'issue101-inventory-verify.cjs')
-  );
-  const verifierSourceSha256 = sha(source);
-  const verify = require(path.join(
-    moduleRoot,
-    'issue101-inventory-verify.cjs'
-  )).verify;
+  const { verify, sourceFiles } = sourceProvenance(moduleRoot);
+  const verifierSourceSha256 = sourceFiles.verifier.sha256;
   const loadStart = performance.now();
   const bytes = fs.readFileSync(fixturePath);
   const loadMs = performance.now() - loadStart;
@@ -124,6 +146,7 @@ const measure = async ({
   const output = {
     moduleRoot,
     verifierSourceSha256,
+    sourceFiles,
     fixturePath,
     fixtureSha256,
     bytes: bytes.length,
@@ -154,4 +177,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { measure };
+module.exports = { measure, sourceProvenance };

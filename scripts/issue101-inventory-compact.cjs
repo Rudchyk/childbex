@@ -432,7 +432,12 @@ const parse = (
   const sha256 = skipHash ? undefined : sha(bytes);
   return { value, reconstructed, sha256 };
 };
-/** Exact Phase D canonical SeriesManifest v1 field order and digest projection. */
+/**
+ * Exact Phase D canonical SeriesManifest v1 field order and digest projection.
+ * Streaming requires the strictly ordered, hierarchy-validated image array
+ * established by reconstruct(). The default call validates it here;
+ * alreadyValidated=true is only for callers that completed that check first.
+ */
 const phaseDProjection = (
   value,
   alreadyValidated = false,

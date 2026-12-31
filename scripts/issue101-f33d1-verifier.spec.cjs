@@ -1,13 +1,21 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { mkdtempSync, writeFileSync, rmSync } = require('node:fs');
+const { mkdtempSync, writeFileSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { createHash } = require('node:crypto');
-const candidate = require('./issue101-inventory-compact.cjs');
-const candidateVerify = require('./issue101-inventory-verify.cjs').verify;
+const candidateRoot = process.env.CHILDBEX_F33D21_MUTANT_ROOT || __dirname;
+const candidate = require(join(
+  candidateRoot,
+  'issue101-inventory-compact.cjs'
+));
+const candidateVerify = require(join(
+  candidateRoot,
+  'issue101-inventory-verify.cjs'
+)).verify;
 const fixture = require('./issue101-inventory-fixture.cjs');
+const { sourceProvenance } = require('./issue101-f33d1-measure.cjs');
 
 const BASE = 'e57767802ece493b88d34343ea08155f41148e9f';
 const BASE_HASHES = {
@@ -84,6 +92,390 @@ const retie = (value) => {
   );
   return Buffer.from(JSON.stringify(value));
 };
+
+test('measurement provenance hashes the three actual loaded module files', () => {
+  const baseline = loadBaseline();
+  try {
+    for (const root of [baseline.dir, __dirname]) {
+      const { verify, sourceFiles } = sourceProvenance(root);
+      assert.equal(typeof verify, 'function');
+      for (const [key, name] of [
+        ['verifier', 'issue101-inventory-verify.cjs'],
+        ['compact', 'issue101-inventory-compact.cjs'],
+        ['fixture', 'issue101-inventory-fixture.cjs'],
+      ]) {
+        assert.equal(sourceFiles[key].path, require.resolve(join(root, name)));
+        assert.equal(
+          sourceFiles[key].sha256,
+          sha(readFileSync(sourceFiles[key].path))
+        );
+        if (root === baseline.dir)
+          assert.equal(sourceFiles[key].sha256, BASE_HASHES[name]);
+      }
+    }
+    assert.notEqual(
+      sourceProvenance(baseline.dir).sourceFiles.verifier.path,
+      sourceProvenance(__dirname).sourceFiles.verifier.path
+    );
+    assert.deepEqual(
+      sourceProvenance(__dirname).sourceFiles,
+      sourceProvenance('scripts').sourceFiles
+    );
+  } finally {
+    rmSync(baseline.dir, { recursive: true, force: true });
+  }
+});
+
+test('direct compact validation rejects each malformed contract at its own boundary', () => {
+  const baseline = loadBaseline();
+  try {
+    const fresh = () => candidate.generate({ count: 6, shape: 'new' });
+    const borrowed = () => candidate.generate({ count: 6, shape: 'borrowed' });
+    const cases = [
+      [
+        'header exact keys',
+        fresh,
+        (v) => {
+          v.extra = true;
+        },
+        /Invalid compact inventory header/,
+      ],
+      [
+        'marker exact keys',
+        fresh,
+        (v) => {
+          v.marker.extra = true;
+        },
+        /Invalid compact inventory header/,
+      ],
+      [
+        'archive exact keys',
+        fresh,
+        (v) => {
+          v.archive.extra = true;
+        },
+        /Invalid compact inventory header/,
+      ],
+      [
+        'unsupported schema version',
+        fresh,
+        (v) => {
+          v.version = 3;
+        },
+        /Invalid compact inventory header/,
+      ],
+      [
+        'invalid generation',
+        fresh,
+        (v) => {
+          v.generation = '0';
+        },
+        /Invalid compact inventory header/,
+      ],
+      [
+        'invalid archive hash',
+        fresh,
+        (v) => {
+          v.archive.sha256 = 'z'.repeat(64);
+        },
+        /Invalid compact inventory header/,
+      ],
+      [
+        'invalid archive length',
+        fresh,
+        (v) => {
+          v.archive.length = '0';
+        },
+        /Invalid compact inventory header/,
+      ],
+      [
+        'invalid Study UID',
+        fresh,
+        (v) => {
+          v.images[0].studyUid = '!';
+        },
+        /Invalid or ambiguous compact image/,
+      ],
+      [
+        'invalid Series UID',
+        fresh,
+        (v) => {
+          v.images[0].seriesUid = 'bad';
+        },
+        /Invalid or ambiguous compact image/,
+      ],
+      [
+        'invalid SOP UID',
+        fresh,
+        (v) => {
+          v.images[0].sopUid = 'bad';
+        },
+        /Invalid or ambiguous compact image/,
+      ],
+      [
+        'duplicate SOP across Studies',
+        fresh,
+        (v) => {
+          v.images[1].sopUid = v.images[0].sopUid;
+        },
+        /Invalid or ambiguous compact image/,
+      ],
+      [
+        'conflicting Series hierarchy',
+        fresh,
+        (v) => {
+          v.images[1].seriesUid = v.images[0].seriesUid;
+        },
+        /Ambiguous strict-plan series mapping/,
+      ],
+      [
+        'image ordering',
+        fresh,
+        (v) => {
+          [v.images[0], v.images[1]] = [v.images[1], v.images[0]];
+        },
+        /Invalid or ambiguous compact image/,
+      ],
+      [
+        'image exact keys',
+        fresh,
+        (v) => {
+          v.images[0].extra = true;
+        },
+        /Invalid or ambiguous compact image/,
+      ],
+      [
+        'invalid image hash',
+        fresh,
+        (v) => {
+          v.images[0].sha256 = 'z'.repeat(64);
+        },
+        /Invalid or ambiguous compact image/,
+      ],
+      [
+        'invalid image length',
+        fresh,
+        (v) => {
+          v.images[0].length = '0';
+        },
+        /Invalid or ambiguous compact image/,
+      ],
+      [
+        'oversized image length',
+        fresh,
+        (v) => {
+          v.images[0].length = String(fixture.MAX_ENTRY_BYTES + 1);
+        },
+        /Invalid or ambiguous compact image/,
+      ],
+      [
+        'invalid classification',
+        fresh,
+        (v) => {
+          v.images[0].classification = 'OTHER';
+        },
+        /Invalid or ambiguous compact image/,
+      ],
+      [
+        'extracted byte bound',
+        fresh,
+        (v) => {
+          for (const image of v.images)
+            image.length = String(fixture.MAX_ENTRY_BYTES);
+        },
+        /Extracted-byte envelope exceeded/,
+      ],
+      [
+        'control token collision',
+        fresh,
+        (v) => {
+          v.marker.imageToken = v.marker.archiveToken;
+        },
+        /Ambiguous control\/object token/,
+      ],
+      [
+        'invalid NEW token',
+        fresh,
+        (v) => {
+          v.images[0].objectToken = 'z'.repeat(64);
+        },
+        /Duplicate or invalid object token/,
+      ],
+      [
+        'duplicate NEW token',
+        fresh,
+        (v) => {
+          v.images[1].objectToken = v.images[0].objectToken;
+        },
+        /Duplicate or invalid object token/,
+      ],
+      [
+        'borrowed ownership fields',
+        borrowed,
+        (v) => {
+          v.images[0].ownership = 'NEW';
+        },
+        /Invalid or ambiguous compact image/,
+      ],
+      [
+        'invalid borrowed image ID',
+        borrowed,
+        (v) => {
+          v.images[0].imageId = 'bad';
+        },
+        /Invalid borrowed reference/,
+      ],
+      [
+        'duplicate borrowed image ID',
+        borrowed,
+        (v) => {
+          v.images[1].imageId = v.images[0].imageId;
+        },
+        /Invalid borrowed reference/,
+      ],
+      [
+        'invalid borrowed source hash',
+        borrowed,
+        (v) => {
+          v.images[0].sourceSha256 = 'z'.repeat(64);
+        },
+        /Invalid borrowed reference/,
+      ],
+      [
+        'invalid borrowed device',
+        borrowed,
+        (v) => {
+          v.images[0].device = '-1';
+        },
+        /Invalid borrowed reference/,
+      ],
+      [
+        'broken-only Series',
+        fresh,
+        (v) => {
+          v.images[0].classification = 'TRACKABLE_BROKEN';
+        },
+        /Broken-only strict-plan series/,
+      ],
+      [
+        'manifest digest mismatch',
+        fresh,
+        (v) => {
+          v.manifestSha256 = 'f'.repeat(64);
+        },
+        /Compact inventory digest mismatch/,
+        false,
+      ],
+      [
+        'plan digest mismatch',
+        fresh,
+        (v) => {
+          v.planSha256 = 'f'.repeat(64);
+        },
+        /Compact inventory digest mismatch/,
+        false,
+      ],
+    ];
+    for (const [label, make, mutate, reason, tie = true] of cases) {
+      const value = make();
+      mutate(value);
+      const bytes = tie ? retie(value) : Buffer.from(JSON.stringify(value));
+      for (const [name, compact] of [
+        ['candidate', candidate],
+        ['baseline', baseline.compact],
+      ]) {
+        assert.throws(
+          () => compact.reconstruct(value),
+          reason,
+          `${name} ${label} reconstruct`
+        );
+        assert.throws(
+          () => compact.parse(bytes, { materialize: false }),
+          reason,
+          `${name} ${label} summary parse`
+        );
+        assert.throws(
+          () => compact.parse(bytes),
+          reason,
+          `${name} ${label} default parse`
+        );
+        assert.throws(
+          () => compact.phaseDProjection(value),
+          reason,
+          `${name} ${label} projection precondition`
+        );
+      }
+    }
+    const good = fresh();
+    const bytes = candidate.serialize(good).bytes;
+    assert.deepEqual(
+      candidate.parse(bytes).reconstructed,
+      candidate.reconstruct(good)
+    );
+    const summary = candidate.parse(bytes, {
+      materialize: false,
+    }).reconstructed;
+    assert.equal(summary.manifestCount, 6);
+    assert.equal(summary.newCount, 6);
+    assert.deepEqual(candidate.phaseDProjection(good, true, true), {
+      projectedSeries: 6,
+      instanceCount: 6,
+    });
+    const noncanonical = Buffer.from(` ${bytes.toString('utf8')}`);
+    assert.throws(
+      () => candidate.parse(noncanonical, { materialize: false }),
+      /Noncanonical compact bytes/
+    );
+    assert.throws(
+      () => candidate.parse(noncanonical),
+      /Noncanonical compact bytes/
+    );
+  } finally {
+    rmSync(baseline.dir, { recursive: true, force: true });
+  }
+});
+
+test('complete verifier rejects exact-key extras in header, marker and archive', () => {
+  const baseline = loadBaseline();
+  try {
+    for (const [label, mutate] of [
+      [
+        'header',
+        (value) => {
+          value.extra = true;
+        },
+      ],
+      [
+        'marker',
+        (value) => {
+          value.marker.extra = true;
+        },
+      ],
+      [
+        'archive',
+        (value) => {
+          value.archive.extra = true;
+        },
+      ],
+    ]) {
+      const value = candidate.generate({ count: 6, shape: 'new' });
+      mutate(value);
+      const input = inputFor(retie(value), 'new', 'incompressible', 6);
+      assert.throws(
+        () => baseline.verify(input),
+        /Invalid compact inventory header/,
+        `baseline ${label}`
+      );
+      assert.throws(
+        () => candidateVerify(input),
+        /Invalid compact inventory header/,
+        `candidate ${label}`
+      );
+    }
+  } finally {
+    rmSync(baseline.dir, { recursive: true, force: true });
+  }
+});
 
 test('exact baseline and candidate agree on all six 50k compact inventories', () => {
   const baseline = loadBaseline();

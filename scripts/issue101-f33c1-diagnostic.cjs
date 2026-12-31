@@ -16,6 +16,13 @@ const BUDGETS = Object.freeze({
 const MEASUREMENT_MS = 15 * 60 * 1000;
 const FINAL_MS = MEASUREMENT_MS + safety.LIMITS.cleanupMs;
 const SHA = /^[0-9a-f]{64}$/;
+const sha256 = (value) => typeof value === 'string' && SHA.test(value);
+const positive = (value) => Number.isFinite(value) && value > 0;
+// MiB values and GC durations are serialized floating-point sums.
+const FLOAT_TOLERANCE = 1e-6;
+const TIMING_TOLERANCE_MS = 0.05;
+const close = (actual, expected) =>
+  Math.abs(actual - expected) <= FLOAT_TOLERANCE;
 const OPERATION_SCHEMA = /^issue101_e3d_f33c1_diag_[0-9a-f]{16}$/;
 const FIXTURE_SHA =
   'ebe7ef0bb03cd03b724fa1ef3bc1092888b22a5fa8209da376e756519ddb1b41';
@@ -55,14 +62,45 @@ const memoryScope = (value) =>
   number(value.simultaneousParentChildPeakMiB) &&
   number(value.simultaneousIncrementMiB) &&
   MEMORY_FIELDS.every(
-    (field) => value.peakMiB[field] >= value.baselineMiB[field]
+    (field) =>
+      value.peakMiB[field] >= value.baselineMiB[field] &&
+      close(
+        value.incrementMiB[field],
+        value.peakMiB[field] - value.baselineMiB[field]
+      )
+  ) &&
+  value.simultaneousParentChildPeakMiB + FLOAT_TOLERANCE >= value.peakMiB.rss &&
+  close(
+    value.simultaneousIncrementMiB,
+    value.simultaneousParentChildPeakMiB - value.baselineMiB.rss
   );
 const phaseEvidence = (value, withMemory) =>
   object(value?.phaseMs) &&
   PHASES.every((key) => number(value.phaseMs[key])) &&
+  positive(PHASES.reduce((sum, key) => sum + value.phaseMs[key], 0)) &&
+  PHASES.reduce((sum, key) => sum + value.phaseMs[key], 0) <=
+    value.verificationMs + TIMING_TOLERANCE_MS &&
   (!withMemory ||
     (object(value.phaseMemoryMiB) &&
       PHASES.every((key) => memorySnapshot(value.phaseMemoryMiB[key]))));
+const gcEvidence = (value) =>
+  object(value) &&
+  Number.isSafeInteger(value.count) &&
+  value.count >= 0 &&
+  number(value.totalDurationMs) &&
+  dense(
+    value.events,
+    value.count,
+    (event) =>
+      object(event) &&
+      positive(event.durationMs) &&
+      Number.isSafeInteger(event.kind) &&
+      event.kind >= 0
+  ) &&
+  close(
+    value.totalDurationMs,
+    value.events.reduce((sum, event) => sum + event.durationMs, 0)
+  );
 const observation = (value) =>
   object(value) &&
   memoryScope(value.memory) &&
@@ -70,29 +108,21 @@ const observation = (value) =>
   (value.eventLoopDelayMs.mean === null ||
     number(value.eventLoopDelayMs.mean)) &&
   number(value.eventLoopDelayMs.max) &&
-  object(value.gc) &&
-  Number.isSafeInteger(value.gc.count) &&
-  value.gc.count >= 0 &&
-  number(value.gc.totalDurationMs) &&
-  dense(
-    value.gc.events,
-    value.gc.count,
-    (event) => object(event) && number(event.durationMs) && number(event.kind)
-  );
+  gcEvidence(value.gc);
 const verifiedResult = (value, baseFixture) =>
   object(value) &&
   value.count === 50000 &&
   value.newCount === 25000 &&
   value.borrowedCount === 25000 &&
   value.projectedSeries === 50000 &&
-  SHA.test(value.manifestSha256) &&
-  SHA.test(value.planSha256) &&
+  sha256(value.manifestSha256) &&
+  sha256(value.planSha256) &&
   (!baseFixture ||
     (value.manifestSha256 === FIXTURE_MANIFEST_SHA &&
       value.planSha256 === FIXTURE_PLAN_SHA));
 const insertObservation = (value) =>
   object(value) &&
-  number(value.wallMs) &&
+  positive(value.wallMs) &&
   memorySnapshot(value.before) &&
   memorySnapshot(value.after) &&
   observation(value.observation);
@@ -105,8 +135,13 @@ const singleObservation = (value) =>
     'verificationCpuMs',
     'completeMs',
   ].every((key) => number(value[key])) &&
+  positive(value.rawMs) &&
+  positive(value.verificationMs) &&
+  positive(value.completeMs) &&
   value.decodeMs <= value.rawMs &&
   value.rawMs <= value.completeMs &&
+  value.rawMs + value.verificationMs <=
+    value.completeMs + TIMING_TOLERANCE_MS &&
   value.sha256 === FIXTURE_SHA &&
   typeof value.decodeScope === 'string' &&
   verifiedResult(value.verifiedResult, true) &&
@@ -123,8 +158,13 @@ const concurrentRead = (value, fixture) =>
     'verificationCpuMs',
     'completeMs',
   ].every((key) => number(value[key])) &&
+  positive(value.rawMs) &&
+  positive(value.verificationMs) &&
+  positive(value.completeMs) &&
   value.decodeMs <= value.rawMs &&
   value.rawMs <= value.completeMs &&
+  value.rawMs + value.verificationMs <=
+    value.completeMs + TIMING_TOLERANCE_MS &&
   value.sha256 === fixture.sha256 &&
   verifiedResult(value.verifiedResult, false) &&
   phaseEvidence(value, false);
@@ -213,7 +253,7 @@ const completeReport = (r) => {
     ) ||
     !memoryScope(r.fixture.parentGenerationMemory) ||
     !object(r.capacityEvidence) ||
-    !SHA.test(r.capacityEvidence.sha256) ||
+    !sha256(r.capacityEvidence.sha256) ||
     r.capacityEvidence.budgetsMiB?.disk !== BUDGETS.diskMiB ||
     r.capacityEvidence.budgetsMiB?.wal !== BUDGETS.walMiB ||
     !Array.isArray(r.capacityEvidence.volumes) ||
@@ -243,7 +283,7 @@ const completeReport = (r) => {
     !object(r.sequelizeTextReference) ||
     r.sequelizeTextReference.verified !== true ||
     r.sequelizeTextReference.sha256 !== FIXTURE_SHA ||
-    !dense(r.protocolEncodingMs, 5, number) ||
+    !dense(r.protocolEncodingMs, 5, positive) ||
     !dense(r.inserts, 5, insertObservation) ||
     !object(r.singles) ||
     !dense(r.singles.text, 5, singleObservation) ||
@@ -259,25 +299,28 @@ const completeReport = (r) => {
         item.seed === `${SEED}-worker-${index}` &&
         positiveInteger(item.bytes) &&
         item.bytes <= r.candidateBytes &&
-        SHA.test(item.sha256)
+        sha256(item.sha256)
     ) ||
     !dense(
       r.concurrent.text,
       3,
       (wave) =>
         object(wave) &&
-        number(wave.wallMs) &&
+        positive(wave.wallMs) &&
         observation(wave.observation) &&
         dense(wave.reads, 8, (read, index) =>
           concurrentRead(read, r.concurrent.fixtures[index])
+        ) &&
+        wave.reads.every(
+          (read) => read.completeMs <= wave.wallMs + TIMING_TOLERANCE_MS
         )
     ) ||
     !object(r.explainInsert) ||
     r.explainInsert.actualWrite !== true ||
     r.explainInsert.measuredCount !== 1 ||
-    !['executionMs', 'planningMs', 'clientWallMs'].every((key) =>
-      number(r.explainInsert[key])
-    ) ||
+    !positive(r.explainInsert.executionMs) ||
+    !number(r.explainInsert.planningMs) ||
+    !positive(r.explainInsert.clientWallMs) ||
     !object(r.memory) ||
     !number(r.memory.sampledProcessMaxRssMiB) ||
     r.memory.sampledProcessMaxRssMiB > BUDGETS.memoryMiB ||
@@ -299,7 +342,7 @@ const completeReport = (r) => {
     !positiveInteger(r.schemaEvidence.owner) ||
     !object(r.preCatalog) ||
     !object(r.postCatalog) ||
-    !SHA.test(r.preCatalog.sha256) ||
+    !sha256(r.preCatalog.sha256) ||
     r.postCatalog.sha256 !== r.preCatalog.sha256 ||
     r.preCatalog.operationSchemas !== 0 ||
     r.preCatalog.operationSessions !== 0 ||
@@ -314,8 +357,24 @@ const completeReport = (r) => {
       BUDGETS.walMiB * safety.MiB - r.walAccounting.globalConsumedBytes
   )
     return false;
+  const workerFixtureDigests = new Set();
+  const workerManifestDigests = new Set();
+  const workerPlanDigests = new Set();
   for (let index = 0; index < 8; index++) {
     const first = r.concurrent.text[0].reads[index].verifiedResult;
+    const fixtureDigest = r.concurrent.fixtures[index].sha256;
+    if (
+      fixtureDigest === FIXTURE_SHA ||
+      first.manifestSha256 === FIXTURE_MANIFEST_SHA ||
+      first.planSha256 === FIXTURE_PLAN_SHA ||
+      workerFixtureDigests.has(fixtureDigest) ||
+      workerManifestDigests.has(first.manifestSha256) ||
+      workerPlanDigests.has(first.planSha256)
+    )
+      return false;
+    workerFixtureDigests.add(fixtureDigest);
+    workerManifestDigests.add(first.manifestSha256);
+    workerPlanDigests.add(first.planSha256);
     if (
       r.concurrent.text.some(
         (wave) =>
@@ -328,6 +387,11 @@ const completeReport = (r) => {
   }
   return true;
 };
+
+const gcEntry = (item) => ({
+  kind: item.detail.kind,
+  durationMs: item.duration,
+});
 
 const runChild = (config, createChild = spawn) =>
   new Promise((resolve, reject) => {
@@ -454,4 +518,12 @@ if (require.main === module)
       process.exitCode = 1;
     });
 
-module.exports = { AUTH, BUDGETS, parseArgs, preflight, completeReport, main };
+module.exports = {
+  AUTH,
+  BUDGETS,
+  parseArgs,
+  preflight,
+  completeReport,
+  gcEntry,
+  main,
+};

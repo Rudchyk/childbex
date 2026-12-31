@@ -119,11 +119,7 @@ const observe = async <T>(
   const loop = monitorEventLoopDelay({ resolution: 10 });
   const gc: { kind: number; durationMs: number }[] = [];
   const observer = new PerformanceObserver((list) => {
-    for (const item of list.getEntries())
-      gc.push({
-        kind: (item as unknown as { kind: number }).kind,
-        durationMs: item.duration,
-      });
+    for (const item of list.getEntries()) gc.push(diagnostic.gcEntry(item));
   });
   const scope = memory.scope();
   const sampler = setInterval(() => scope.sample(), 10);
