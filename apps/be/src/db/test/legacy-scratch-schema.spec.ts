@@ -79,8 +79,10 @@ describe('legacy scratch runner safety (DB-free)', () => {
     const oldAuth = process.env.CHILDBEX_TEST_SCRATCH_AUTH;
     const oldRun = process.env.CHILDBEX_TEST_RUN_ID;
     const oldHost = process.env.CHILDBEX_TEST_WSL_HOST;
+    const oldUser = process.env.DB_USER;
     process.env.CHILDBEX_TEST_SCRATCH_AUTH = '1';
     process.env.CHILDBEX_TEST_RUN_ID = '0123456789abcdef';
+    process.env.DB_USER = 'local_test_user';
     if (gateway) process.env.CHILDBEX_TEST_WSL_HOST = gateway;
     else delete process.env.CHILDBEX_TEST_WSL_HOST;
     const sql: string[] = [];
@@ -97,7 +99,7 @@ describe('legacy scratch runner safety (DB-free)', () => {
               address: gateway ?? '127.0.0.1',
               port: 5432,
               version: '17.4',
-              user: policy.TEST_ROLE,
+              user: 'local_test_user',
               superuser: false,
               createdb: false,
               createrole: false,
@@ -126,6 +128,7 @@ describe('legacy scratch runner safety (DB-free)', () => {
         ['CHILDBEX_TEST_SCRATCH_AUTH', oldAuth],
         ['CHILDBEX_TEST_RUN_ID', oldRun],
         ['CHILDBEX_TEST_WSL_HOST', oldHost],
+        ['DB_USER', oldUser],
       ] as const) {
         if (prior === undefined) delete process.env[key];
         else process.env[key] = prior;

@@ -114,8 +114,8 @@ migrations are applied; #98–#100 require coordinated release planning.
 
 `research-project-foundation.integration.spec.ts` now runs only through the
 canonical Issue #101 PostgreSQL gate against the existing Windows PostgreSQL
-17.4 `childbex_test` database. The dedicated `childbex_test_runner` role and
-role-specific connection rules require separate owner authorization. See the
+17.4 `childbex_test` database using existing local credentials. The existing
+account must pass the scratch-scope check before execution. See the
 [Milestone 1 operator runbook](../../../../docs/issue-101/milestone-1-operator-runbook.md).
 The gate uses explicit connection settings rather than `.env.local`, runs all
 23 mandatory suites, and verifies cleanup. This fixture creates only its own

@@ -864,10 +864,13 @@ database. Each suite creates only owned scratch schemas and uses synthetic data.
 A missing URL makes an individual spec skip, so only the gate gives a complete
 integration verdict.
 
-The database operator must first authorize the dedicated `childbex_test_runner`
-role and the role-specific `pg_hba.conf` restrictions described in
-`docs/issue-101/milestone-1-operator-runbook.md`. The test role must be unable
-to connect to any other database. Do not load `.env.local` for the campaign.
+Use the existing local PostgreSQL 17.4 instance, `childbex_test` database,
+and existing account. No role provisioning or `pg_hba.conf` edits are part of
+this workflow. See `docs/issue-101/milestone-1-operator-runbook.md` for the
+scope check. Administrator credentials are accepted as an explicit local URL,
+but the gate refuses privileged execution because scratch search paths do not
+prevent writes to other schemas.
+
 Set `TEST_DATABASE_URL` explicitly in the shell without printing the password,
 set `CHILDBEX_TEST_RUN_AUTH=1`, and in WSL set `CHILDBEX_TEST_WSL_HOST` to the
 current Windows gateway address. Then run:

@@ -5,7 +5,6 @@ const { readFileSync } = require('node:fs');
 const os = require('node:os');
 
 const TEST_DATABASE = 'childbex_test';
-const TEST_ROLE = 'childbex_test_runner';
 const SCRATCH_SCHEMA = /^childbex_scratch_[a-z0-9_]{1,24}_[0-9a-f]{16}$/;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const LOOPBACK = /^(127\.\d+\.\d+\.\d+|::1)$/;
@@ -126,12 +125,10 @@ const checkAuthorizedEnvironment = (env, gateway) => {
   if (env.TEST_DATABASE_URL) {
     try {
       const url = new URL(env.TEST_DATABASE_URL);
-      if (decodeURIComponent(url.username) !== TEST_ROLE)
-        problems.push(
-          `TEST_DATABASE_URL must use the unprivileged role "${TEST_ROLE}".`
-        );
+      if (!url.username)
+        problems.push('TEST_DATABASE_URL must supply a local role name.');
       if (!url.password)
-        problems.push('TEST_DATABASE_URL must supply a test-role password.');
+        problems.push('TEST_DATABASE_URL must supply a password.');
     } catch {
       /* malformed URL already reported */
     }
@@ -150,12 +147,12 @@ const checkAuthorizedEnvironment = (env, gateway) => {
   return problems;
 };
 
-const checkServerAuthorization = (identity, gateway) => {
+const checkServerAuthorization = (identity, gateway, expectedUser) => {
   const problems = [...checkConnection(identity, gateway)];
   if (identity.version !== '17.4')
     problems.push('PostgreSQL must be exactly 17.4.');
-  if (identity.user !== TEST_ROLE)
-    problems.push('Connected with the wrong test role.');
+  if (!expectedUser || identity.user !== expectedUser)
+    problems.push('Connected with a role different from the explicit URL.');
   for (const flag of [
     'superuser',
     'createdb',
@@ -167,7 +164,7 @@ const checkServerAuthorization = (identity, gateway) => {
       problems.push(`Test role must not have ${flag}.`);
   if (!Array.isArray(identity.memberOf) || identity.memberOf.length)
     problems.push('Test role must have no role memberships.');
-  if (!identity.owner || identity.owner === TEST_ROLE)
+  if (!identity.owner || identity.owner === identity.user)
     problems.push('Database owner must be a separate administrator.');
   if (identity.canConnect !== true || identity.canCreateSchema !== true)
     problems.push('Test role requires CONNECT and CREATE on childbex_test.');
@@ -206,7 +203,7 @@ const sanitizeSuiteEnv = (env, url, gateway, runId) => {
     ...(gateway ? { CHILDBEX_TEST_WSL_HOST: gateway } : {}),
     DB_HOST: transportHost(parsed.hostname),
     DB_NAME: TEST_DATABASE,
-    DB_USER: TEST_ROLE,
+    DB_USER: decodeURIComponent(parsed.username),
     DB_PASS: decodeURIComponent(parsed.password),
     NX_LOAD_DOT_ENV_FILES: 'false',
     NX_DAEMON: 'false',
@@ -225,11 +222,11 @@ const checkSuiteEnvironment = (env, gateway) => {
   try {
     const url = new URL(env.TEST_DATABASE_URL);
     if (
-      decodeURIComponent(url.username) !== TEST_ROLE ||
+      !url.username ||
       decodeURIComponent(url.password) !== env.DB_PASS ||
       transportHost(url.hostname) !== env.DB_HOST ||
       env.DB_NAME !== TEST_DATABASE ||
-      env.DB_USER !== TEST_ROLE
+      env.DB_USER !== decodeURIComponent(url.username)
     )
       problems.push(
         'Suite connection configuration differs from the verified target.'
@@ -264,7 +261,6 @@ const checkSuiteEnvironment = (env, gateway) => {
 
 module.exports = {
   TEST_DATABASE,
-  TEST_ROLE,
   SCRATCH_SCHEMA,
   IDENTITY_SQL,
   wslGateway,

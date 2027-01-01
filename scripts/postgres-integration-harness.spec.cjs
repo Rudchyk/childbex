@@ -22,15 +22,14 @@ const { acquireRunLock } = require('./postgres-integration-lock.cjs');
 const gate = require('./postgres-integration-gate.js');
 
 const ROOT = path.resolve(__dirname, '..');
-const URL =
-  'postgres://childbex_test_runner:synthetic@127.0.0.1:5432/childbex_test';
+const URL = 'postgres://local_test_user:synthetic@127.0.0.1:5432/childbex_test';
 const env = () => ({ CHILDBEX_TEST_RUN_AUTH: '1', TEST_DATABASE_URL: URL });
 const identity = () => ({
   database: 'childbex_test',
   address: '127.0.0.1',
   port: 5432,
   version: '17.4',
-  user: policy.TEST_ROLE,
+  user: 'local_test_user',
   superuser: false,
   createdb: false,
   createrole: false,
@@ -91,10 +90,6 @@ test('target and unsafe connection settings are refused before connection', asyn
       /approved local/,
     ],
     [{ TEST_DATABASE_URL: URL.replace(':5432/', ':5433/') }, /port/],
-    [
-      { TEST_DATABASE_URL: URL.replace(policy.TEST_ROLE, 'postgres') },
-      /unprivileged role/,
-    ],
     [{ TEST_DATABASE_URL: `${URL}?host=db.example.org` }, /query parameters/],
     [{ PGHOST: 'db.example.org' }, /PGHOST/],
     [{ DATABASE_URL: URL }, /DATABASE_URL/],
@@ -108,6 +103,16 @@ test('target and unsafe connection settings are refused before connection', asyn
       pattern
     );
   }
+  assert.deepEqual(
+    policy.checkAuthorizedEnvironment(
+      {
+        ...env(),
+        TEST_DATABASE_URL: URL.replace('local_test_user', 'postgres'),
+      },
+      null
+    ),
+    []
+  );
   const suiteEnv = policy.sanitizeSuiteEnv({}, URL, null, '0123456789abcdef');
   assert.deepEqual(policy.checkSuiteEnvironment(suiteEnv, null), []);
   assert.match(
@@ -165,8 +170,11 @@ test('pg reads scratch startup options before a connection is opened', () => {
   }
 });
 
-test('server identity enforces the dedicated role and database', () => {
-  assert.deepEqual(policy.checkServerAuthorization(identity(), null), []);
+test('server identity enforces explicit local role and privilege boundaries', () => {
+  assert.deepEqual(
+    policy.checkServerAuthorization(identity(), null, 'local_test_user'),
+    []
+  );
   for (const [change, pattern] of [
     [{ database: 'production' }, /database/],
     [{ address: '192.0.2.1' }, /approved host/],
@@ -174,15 +182,29 @@ test('server identity enforces the dedicated role and database', () => {
     [{ superuser: true }, /superuser/],
     [{ createdb: true }, /createdb/],
     [{ memberOf: ['admin'] }, /membership/],
-    [{ owner: policy.TEST_ROLE }, /separate administrator/],
+    [{ owner: 'local_test_user' }, /separate administrator/],
     [{ otherOwnedDatabases: ['production'] }, /another database/],
   ])
     assert.match(
       policy
-        .checkServerAuthorization({ ...identity(), ...change }, null)
+        .checkServerAuthorization(
+          { ...identity(), ...change },
+          null,
+          'local_test_user'
+        )
         .join(' '),
       pattern
     );
+  assert.match(
+    policy
+      .checkServerAuthorization(
+        { ...identity(), user: 'postgres', superuser: true },
+        null,
+        'postgres'
+      )
+      .join(' '),
+    /superuser/
+  );
 });
 
 test('the mandatory inventory contains exactly 23 suites and refuses omissions', () => {

@@ -126,7 +126,11 @@ const run = async (env = process.env, deps = {}) => {
   try {
     client = await (deps.connect ?? connect)(url, onClientError);
     const server = await identity(client);
-    const authorization = policy.checkServerAuthorization(server, gateway);
+    const authorization = policy.checkServerAuthorization(
+      server,
+      gateway,
+      decodeURIComponent(new URL(url).username)
+    );
     if (authorization.length) throw Error(authorization.join(' '));
     const lockResult = await client.query(
       'SELECT pg_try_advisory_lock(1010033) AS locked'

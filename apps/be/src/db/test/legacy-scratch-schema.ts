@@ -8,7 +8,6 @@ import {
 
 // The gate and the legacy helper must authorize and normalize the same target.
 const target: {
-  TEST_ROLE: string;
   IDENTITY_SQL: string;
   SCRATCH_SCHEMA: RegExp;
   wslGateway(): string | undefined;
@@ -18,7 +17,8 @@ const target: {
   ): string[];
   checkServerAuthorization(
     identity: Record<string, unknown>,
-    gateway: string | undefined
+    gateway: string | undefined,
+    expectedUser: string
   ): string[];
   checkConnection(
     identity: { database: string; address: string; port: number },
@@ -104,9 +104,9 @@ export const assertLegacyScratchTarget = (
   if (target.checkDatabaseUrl(value, gateway).length)
     throw Error('Unsafe PostgreSQL scratch target');
   const url = new URL(target.effectiveUrl(value, gateway));
-  if (decodeURIComponent(url.username) !== target.TEST_ROLE || !url.password)
+  if (!url.username || !url.password)
     throw Error(
-      'Scratch target must use the authorized unprivileged test role'
+      'Scratch target must use explicit local credentials'
     );
   return url;
 };
@@ -234,7 +234,7 @@ const assertCleanupServer = async (
     target.IDENTITY_SQL,
     { type: QueryTypes.SELECT, transaction }
   );
-  if (!identity || target.checkServerAuthorization(identity, gateway).length)
+  if (!identity || target.checkServerAuthorization(identity, gateway, process.env.DB_USER).length)
     throw Error('Unexpected scratch cleanup server identity or authorization');
   return identity.address as string;
 };
@@ -669,7 +669,7 @@ export const openLegacyScratch = async (
       target.IDENTITY_SQL,
       { type: QueryTypes.SELECT }
     );
-    if (!identity || target.checkServerAuthorization(identity, gateway).length)
+    if (!identity || target.checkServerAuthorization(identity, gateway, decodeURIComponent(url.username)).length)
       throw Error('Unexpected scratch server identity or authorization');
     serverAddress = identity.address as string;
     await createOperationOwnedScratch(admin, schema);
@@ -851,7 +851,7 @@ export const openCanonicalScratchTarget = async (
       target.IDENTITY_SQL,
       { type: QueryTypes.SELECT }
     );
-    if (!identity || target.checkServerAuthorization(identity, gateway).length)
+    if (!identity || target.checkServerAuthorization(identity, gateway, decodeURIComponent(url.username)).length)
       throw Error('Unexpected scratch server identity or authorization');
   } catch (error) {
     await admin.close();

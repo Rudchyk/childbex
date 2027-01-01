@@ -103,8 +103,8 @@ rewritten.
 
 The historical backfill suite now runs only through the canonical Issue #101
 PostgreSQL gate. The operator must first obtain separate authorization for
-the dedicated `childbex_test_runner` role and the existing Windows PostgreSQL
-17.4 `childbex_test` database. Follow the
+an existing local account and the existing Windows PostgreSQL 17.4
+`childbex_test` database. Verify the account's scratch-only scope. Follow the
 [Milestone 1 operator runbook](../../../../docs/issue-101/milestone-1-operator-runbook.md)
 for connection isolation and password handling. The gate uses explicit shell
 settings, never `.env.local`, and creates an owned scratch schema. Its fixture
