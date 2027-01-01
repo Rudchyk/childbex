@@ -11,19 +11,7 @@ const LOOPBACK = /^(127\.\d+\.\d+\.\d+|::1)$/;
 
 const IDENTITY_SQL = `SELECT current_database() AS database,
   host(inet_server_addr()) AS address, inet_server_port()::int AS port,
-  current_setting('server_version') AS version, current_user AS "user",
-  r.rolsuper AS superuser, r.rolcreatedb AS createdb,
-  r.rolcreaterole AS createrole, r.rolreplication AS replication,
-  r.rolbypassrls AS bypassrls,
-  ARRAY(SELECT g.rolname::text FROM pg_catalog.pg_auth_members m
-        JOIN pg_catalog.pg_roles g ON g.oid=m.roleid WHERE m.member=r.oid) AS "memberOf",
-  pg_catalog.pg_get_userbyid(d.datdba) AS owner,
-  pg_catalog.has_database_privilege(current_user,d.oid,'CONNECT') AS "canConnect",
-  pg_catalog.has_database_privilege(current_user,d.oid,'CREATE') AS "canCreateSchema",
-  ARRAY(SELECT other.datname::text FROM pg_catalog.pg_database other
-        WHERE other.datdba=r.oid AND other.oid<>d.oid) AS "otherOwnedDatabases"
-  FROM pg_catalog.pg_roles r, pg_catalog.pg_database d
-  WHERE r.rolname=current_user AND d.datname=current_database()`;
+  current_setting('server_version') AS version, current_user AS "user"`;
 
 const wslGateway = () => {
   if (!/microsoft/i.test(os.release())) return undefined;
@@ -153,28 +141,6 @@ const checkServerAuthorization = (identity, gateway, expectedUser) => {
     problems.push('PostgreSQL must be exactly 17.4.');
   if (!expectedUser || identity.user !== expectedUser)
     problems.push('Connected with a role different from the explicit URL.');
-  for (const flag of [
-    'superuser',
-    'createdb',
-    'createrole',
-    'replication',
-    'bypassrls',
-  ])
-    if (identity[flag] !== false)
-      problems.push(`Test role must not have ${flag}.`);
-  if (!Array.isArray(identity.memberOf) || identity.memberOf.length)
-    problems.push('Test role must have no role memberships.');
-  if (!identity.owner || identity.owner === identity.user)
-    problems.push('Database owner must be a separate administrator.');
-  if (identity.canConnect !== true || identity.canCreateSchema !== true)
-    problems.push('Test role requires CONNECT and CREATE on childbex_test.');
-  if (
-    !Array.isArray(identity.otherOwnedDatabases) ||
-    identity.otherOwnedDatabases.length
-  )
-    problems.push(
-      'Test role owns another database or ownership could not be proved.'
-    );
   return problems;
 };
 

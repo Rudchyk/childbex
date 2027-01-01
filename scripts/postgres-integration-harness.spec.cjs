@@ -30,16 +30,6 @@ const identity = () => ({
   port: 5432,
   version: '17.4',
   user: 'local_test_user',
-  superuser: false,
-  createdb: false,
-  createrole: false,
-  replication: false,
-  bypassrls: false,
-  memberOf: [],
-  owner: 'postgres',
-  canConnect: true,
-  canCreateSchema: true,
-  otherOwnedDatabases: [],
 });
 const suite = (file, statuses = ['passed']) => ({
   name: path.join(ROOT, file),
@@ -170,7 +160,7 @@ test('pg reads scratch startup options before a connection is opened', () => {
   }
 });
 
-test('server identity enforces explicit local role and privilege boundaries', () => {
+test('server identity enforces the explicit local target and accepts administrator identity', () => {
   assert.deepEqual(
     policy.checkServerAuthorization(identity(), null, 'local_test_user'),
     []
@@ -179,11 +169,7 @@ test('server identity enforces explicit local role and privilege boundaries', ()
     [{ database: 'production' }, /database/],
     [{ address: '192.0.2.1' }, /approved host/],
     [{ version: '17.5' }, /17.4/],
-    [{ superuser: true }, /superuser/],
-    [{ createdb: true }, /createdb/],
-    [{ memberOf: ['admin'] }, /membership/],
-    [{ owner: 'local_test_user' }, /separate administrator/],
-    [{ otherOwnedDatabases: ['production'] }, /another database/],
+    [{ user: 'another_user' }, /different from the explicit URL/],
   ])
     assert.match(
       policy
@@ -195,15 +181,13 @@ test('server identity enforces explicit local role and privilege boundaries', ()
         .join(' '),
       pattern
     );
-  assert.match(
-    policy
-      .checkServerAuthorization(
-        { ...identity(), user: 'postgres', superuser: true },
-        null,
-        'postgres'
-      )
-      .join(' '),
-    /superuser/
+  assert.deepEqual(
+    policy.checkServerAuthorization(
+      { ...identity(), user: 'postgres', superuser: true, owner: 'postgres' },
+      null,
+      'postgres'
+    ),
+    []
   );
 });
 

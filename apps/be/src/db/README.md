@@ -866,10 +866,10 @@ integration verdict.
 
 Use the existing local PostgreSQL 17.4 instance, `childbex_test` database,
 and existing account. No role provisioning or `pg_hba.conf` edits are part of
-this workflow. See `docs/issue-101/milestone-1-operator-runbook.md` for the
-scope check. Administrator credentials are accepted as an explicit local URL,
-but the gate refuses privileged execution because scratch search paths do not
-prevent writes to other schemas.
+this workflow. See `docs/issue-101/milestone-1-operator-runbook.md` for
+execution instructions. Existing administrator credentials are accepted.
+The owner accepts that they lack database-enforced privilege isolation;
+scratch search paths do not prevent qualified writes to other schemas.
 
 Set `TEST_DATABASE_URL` explicitly in the shell without printing the password,
 set `CHILDBEX_TEST_RUN_AUTH=1`, and in WSL set `CHILDBEX_TEST_WSL_HOST` to the

@@ -18,7 +18,7 @@ const target: {
   checkServerAuthorization(
     identity: Record<string, unknown>,
     gateway: string | undefined,
-    expectedUser: string
+    expectedUser: string | undefined
   ): string[];
   checkConnection(
     identity: { database: string; address: string; port: number },
