@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # #101 — F.3.3D.2.1 independent audit findings closure
 
 **Scope:** OD-F27–F30 approve closure of eight findings from the F.3.3D.2 conditional audit. The auditor reported 41,207 randomized differential cases, 14,737 valid cases, zero acceptance differences, 27/27 prior DB-free tests, 51 verified raw artifacts and 348 independently recalculated values. Those are auditor findings, not measurements rerun here. The compact optimization remains accepted only within its DB-free synthetic scope. Screen, Tail, F.3.4 and F-I remain **NO-GO**.

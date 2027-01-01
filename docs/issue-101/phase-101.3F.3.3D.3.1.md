@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # F.3.3D.3.1 — Integration foundation
 
 **Stage result: CONDITIONAL PASS.** This is a DB-free integration candidate, not

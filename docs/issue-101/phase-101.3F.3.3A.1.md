@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # #101.3F.3.3A.1 — benchmark safety and compact inventory remediation
 
 **Authority and boundary.** [Issue #101](https://github.com/Rudchyk/childbex/issues/101), [owner OD-F-15–17](https://github.com/Rudchyk/childbex/issues/101#issuecomment-8192908682), branch `feat/101-research-project-import`, accepted HEAD `9f130bf3a5b34c2390c0cb8a244fca5077ce6b9f`. This record amends the [Phase F contract](phase-101.3F-contract.md) after the historical [F.3.3A preparation record](phase-101.3F.3.3A.md). No PostgreSQL connection, benchmark, migration, addon, dependency installation or application runtime change occurred. F-A06 remains **PARTIAL**; F.3.3B and F-I remain NO-GO.

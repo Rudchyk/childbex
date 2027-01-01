@@ -1,34 +1,41 @@
-/** One session-level advisory lock for the whole canonical campaign. */
+/** A persistent local exclusion lock. A crash leaves it for operator review. */
 'use strict';
 
-const { RUN_LOCK_KEY } = require('./postgres-test-target.cjs');
+const { mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const path = require('node:path');
+const { randomBytes } = require('node:crypto');
 
-const acquireRunLock = async (client) => {
-  const result = await client.query(
-    'SELECT pg_try_advisory_lock($1) AS locked',
-    [RUN_LOCK_KEY]
-  );
-  if (result.rows?.length !== 1 || result.rows[0].locked !== true)
-    throw Error('Another integration campaign holds the run lock.');
-  let released = false;
+const acquireRunLock = (root) => {
+  const directory = path.join(root, 'tmp/issue-101/postgres-campaign.lock');
+  const token = randomBytes(16).toString('hex');
+  mkdirSync(path.dirname(directory), { recursive: true });
+  try {
+    mkdirSync(directory);
+  } catch (error) {
+    if (error.code === 'EEXIST')
+      throw Error(
+        `Campaign lock exists at ${directory}; inspect any running Jest process and scratch state before manual removal.`
+      );
+    throw error;
+  }
+  try {
+    writeFileSync(
+      path.join(directory, 'owner.json'),
+      JSON.stringify({ pid: process.pid, token }),
+      { flag: 'wx' }
+    );
+  } catch (error) {
+    rmSync(directory, { recursive: true, force: true });
+    throw error;
+  }
   return {
-    async assertOwned() {
-      if (released) throw Error('Integration run lock has been released.');
-      const state = await client.query(
-        "SELECT count(*)::int AS count FROM pg_catalog.pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid() AND granted"
+    release() {
+      const owner = JSON.parse(
+        readFileSync(path.join(directory, 'owner.json'), 'utf8')
       );
-      if (state.rows?.length !== 1 || state.rows[0].count !== 1)
-        throw Error('Integration run lock ownership changed.');
-    },
-    async release() {
-      if (released) throw Error('Integration run lock was already released.');
-      const result = await client.query(
-        'SELECT pg_advisory_unlock($1) AS unlocked',
-        [RUN_LOCK_KEY]
-      );
-      released = true;
-      if (result.rows?.length !== 1 || result.rows[0].unlocked !== true)
-        throw Error('Integration run lock release failed.');
+      if (owner.token !== token)
+        throw Error('Campaign lock ownership changed.');
+      rmSync(directory, { recursive: true });
     },
   };
 };

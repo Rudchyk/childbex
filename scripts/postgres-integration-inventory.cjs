@@ -1,10 +1,10 @@
-/** One mandatory inventory for the canonical guarded PostgreSQL campaign. */
+/** One mandatory inventory for the canonical PostgreSQL campaign. */
 'use strict';
 
 const { readdirSync } = require('node:fs');
 const path = require('node:path');
 
-const SPEC_ROOTS = Object.freeze(['apps/be/src', 'scripts']);
+const SPEC_ROOTS = Object.freeze(['apps/be/src']);
 const REQUIRED_SUITES = Object.freeze([
   'apps/be/src/db/backfill/dicom-metadata.integration.spec.ts',
   'apps/be/src/db/backfill/research-project.integration.spec.ts',
@@ -30,11 +30,6 @@ const REQUIRED_SUITES = Object.freeze([
   'apps/be/src/services/strict-import/identity-plan.integration.spec.ts',
   'apps/be/src/services/upload-sessions/project-upload-archive.integration.spec.ts',
 ]);
-const DIAGNOSTIC_SUITES = Object.freeze([
-  'scripts/issue101-f33c1-diagnostic.integration.spec.ts',
-  'scripts/issue101-inventory-benchmark.integration.spec.ts',
-]);
-
 const discoverSuites = (root) =>
   SPEC_ROOTS.flatMap((directory) =>
     readdirSync(path.join(root, directory), { recursive: true })
@@ -42,15 +37,10 @@ const discoverSuites = (root) =>
       .filter((file) => file.endsWith('.integration.spec.ts'))
   ).sort();
 
-const inventoryProblems = (
-  discovered,
-  required = REQUIRED_SUITES,
-  diagnostic = DIAGNOSTIC_SUITES
-) => {
+const inventoryProblems = (discovered, required = REQUIRED_SUITES) => {
   const problems = [];
   for (const [kind, paths] of [
     ['Required', required],
-    ['Diagnostic', diagnostic],
     ['Discovered', discovered],
   ]) {
     const seen = new Set();
@@ -61,9 +51,7 @@ const inventoryProblems = (
     }
   }
   const actual = new Set(discovered);
-  const expected = new Set([...required, ...diagnostic]);
-  if (expected.size !== required.length + diagnostic.length)
-    problems.push('Integration suite is both required and diagnostic.');
+  const expected = new Set(required);
   for (const file of expected)
     if (!actual.has(file))
       problems.push(`Classified integration suite is missing: ${file}`);
@@ -76,7 +64,6 @@ const inventoryProblems = (
 module.exports = {
   SPEC_ROOTS,
   REQUIRED_SUITES,
-  DIAGNOSTIC_SUITES,
   discoverSuites,
   inventoryProblems,
 };

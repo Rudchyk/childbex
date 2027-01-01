@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # Issue #81: Phase 81.2a report (backend implementation)
 
 **Status:** the implementation is complete and **uncommitted**, waiting for independent review and authorization of the database test target.

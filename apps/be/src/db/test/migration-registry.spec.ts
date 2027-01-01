@@ -21,6 +21,14 @@ describe('test-only canonical migration selection', () => {
     );
   });
 
+  it('selects the 19-entry project prefix before annotations', () => {
+    const selected = selectTestMigrations({
+      mode: 'through',
+      name: '202612130000-project-archive-race-hardening',
+    });
+    expect(selected).toEqual(migrations.slice(0, 19));
+  });
+
   it('preserves earlier historical targets and every preceding migration', () => {
     const selected = selectTestMigrations({
       mode: 'through',

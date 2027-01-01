@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # #101.3F.3.1 — targeted contract refinement record
 
 **Scope and baseline.** Documentation-only refinement of the [Phase F contract](phase-101.3F-contract.md) for [Issue #101](https://github.com/Rudchyk/childbex/issues/101). Accepted HEAD: `9f130bf3a5b34c2390c0cb8a244fca5077ce6b9f` on `feat/101-research-project-import`. The pre-existing contract and [F.1 audit](phase-101.3F.1.md) were uncommitted intent-to-add documentation at this HEAD; this record preserves that evidence and does not repeat the F.1 audit. The owner's [OD-F-01–07](https://github.com/Rudchyk/childbex/issues/101#issuecomment-8160093317) and [F.3 review/OD-F-08–11 acceptance](https://github.com/Rudchyk/childbex/issues/101#issuecomment-8181339624) define the authority. No F implementation, migration, benchmark, test execution, production change or external gate activation occurred.

@@ -5,6 +5,7 @@ import type { TestMigrationSelection } from '../apps/be/src/db/test/migration-re
 export interface ScratchTarget {
   readonly admin: Sequelize;
   readonly schemas: Set<string>;
+  configureApp(schema: string): () => void;
   selectMigrations(selection: TestMigrationSelection): Migration[];
   createSchema(): Promise<string>;
   connect(

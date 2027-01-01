@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # Issue #100 Phase 100.5 — integration and isolation acceptance
 
 Base: `0850c79f53d98c0dbcaf6fa72bf52b14dd97272b` on

@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # #101.3F.1 — durable placement architecture audit
 
 Read-only audit of `feat/101-research-project-import` at `9f130bf3a5b34c2390c0cb8a244fca5077ce6b9f`. This record feeds the [Phase F contract](phase-101.3F-contract.md); it is not an implementation or activation record. [Issue #101](https://github.com/Rudchyk/childbex/issues/101), [Phase 101.3 contract](phase-101.3-contract.md), [Phase E contract](phase-101.3E-contract.md), [E.3B publication record](phase-101.3E.3B.md), and [E.4.4 handoff](phase-101.3E.4.4.md) provide the accepted context. The owner [accepted Phase E](https://github.com/Rudchyk/childbex/issues/101#issuecomment-8159111793) and [approved OD-F-01–07 for F.3 contract authoring](https://github.com/Rudchyk/childbex/issues/101#issuecomment-8160093317).

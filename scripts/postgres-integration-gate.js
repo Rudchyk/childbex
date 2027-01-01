@@ -5,14 +5,7 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
-const {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} = require('node:fs');
+const { mkdirSync, mkdtempSync, readFileSync } = require('node:fs');
 const path = require('node:path');
 const policy = require('./postgres-test-target.cjs');
 const {
@@ -59,75 +52,7 @@ const scratchState = async (client) => {
   return { schemas: schemas.rows, sessions: sessions.rows };
 };
 
-const guardEvidence = (file, host) => {
-  const result = { installed: [], connected: [], problems: [] };
-  if (!existsSync(file)) {
-    result.problems.push('Connection guard log is missing.');
-    return result;
-  }
-  const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean);
-  if (!lines.length) result.problems.push('Connection guard log is empty.');
-  for (const line of lines) {
-    let entry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      result.problems.push('Connection guard log is malformed.');
-      continue;
-    }
-    if (
-      !entry ||
-      typeof entry.suite !== 'string' ||
-      !REQUIRED_SUITES.includes(entry.suite) ||
-      typeof entry.kind !== 'string' ||
-      typeof entry.allowed !== 'boolean'
-    ) {
-      result.problems.push('Connection guard log contains an invalid entry.');
-      continue;
-    }
-    if (entry.kind === 'installed' || entry.kind === 'reinstalled') {
-      if (!entry.allowed)
-        result.problems.push(
-          `Connection guard installation failed in ${entry.suite}.`
-        );
-      if (entry.kind === 'installed') result.installed.push(entry.suite);
-    } else if (entry.kind === 'pg') {
-      if (
-        entry.database !== policy.TEST_DATABASE ||
-        entry.user !== policy.TEST_ROLE ||
-        entry.host !== host ||
-        Number(entry.port) !== 5432 ||
-        !entry.allowed
-      )
-        result.problems.push(
-          `Connection guard refused or saw an unexpected target in ${entry.suite}.`
-        );
-      else result.connected.push(entry.suite);
-    } else if (entry.kind === 'tcp') {
-      if (!entry.allowed || policy.checkSuiteSocket(entry, host).length)
-        result.problems.push(
-          `Connection guard refused a socket in ${entry.suite}.`
-        );
-    } else
-      result.problems.push(
-        `Connection guard logged an unknown event in ${entry.suite}.`
-      );
-  }
-  for (const suite of REQUIRED_SUITES)
-    if (result.installed.filter((name) => name === suite).length !== 1)
-      result.problems.push(
-        `Connection guard installation is missing or duplicated in ${suite}.`
-      );
-  return result;
-};
-
-const launchJest = (
-  reportFile,
-  env,
-  lock,
-  spawnProcess = spawn,
-  monitorIntervalMs = 1000
-) =>
+const launchJest = (reportFile, env, spawnProcess = spawn) =>
   new Promise((resolve) => {
     let child;
     try {
@@ -153,39 +78,16 @@ const launchJest = (
       resolve({ status: null, signal: null, error });
       return;
     }
-    let done = false;
-    let checking = false;
     let error = null;
-    let escalation;
-    const stop = (reason) => {
-      if (done || error) return;
-      error = reason;
-      child.kill('SIGTERM');
-      escalation = setTimeout(() => {
-        if (!done) child.kill('SIGKILL');
-      }, 5000);
-    };
-    const monitor = setInterval(async () => {
-      if (checking || done) return;
-      checking = true;
-      try {
-        await lock.assertOwned();
-      } catch (cause) {
-        stop(Error(`Integration run lock lost during Jest: ${cause.message}`));
-      } finally {
-        checking = false;
-      }
-    }, monitorIntervalMs);
-    const timeout = setTimeout(
-      () => stop(Error('Jest campaign timed out.')),
-      45 * 60_000
-    );
-    child.on('error', (cause) => stop(cause));
+    const timeout = setTimeout(() => {
+      error = Error('Jest campaign timed out.');
+      child.kill('SIGKILL');
+    }, 45 * 60_000);
+    child.on('error', (cause) => {
+      error = cause;
+    });
     child.on('close', (status, signal) => {
-      done = true;
-      clearInterval(monitor);
       clearTimeout(timeout);
-      clearTimeout(escalation);
       resolve({ status, signal, error });
     });
   });
@@ -201,22 +103,26 @@ const run = async (env = process.env, deps = {}) => {
   );
   if (inventory.length) throw Error(inventory.join(' '));
   const url = policy.effectiveUrl(env.TEST_DATABASE_URL, gateway);
-  const host = policy.transportHost(new URL(url).hostname);
-  const client = await (deps.connect ?? connect)(url);
-  let lock;
+  const lock = (deps.acquireRunLock ?? acquireRunLock)(ROOT);
+  let client;
+  let serverLocked = false;
   let report = null;
   let runner = null;
-  let guard = null;
   let cleanup = { ok: false, schemas: [], sessions: [] };
   const problems = [];
   let outDir;
   let verdictRows = [];
   try {
+    client = await (deps.connect ?? connect)(url);
     const server = await identity(client);
-    problems.push(...policy.checkServerAuthorization(server, gateway));
-    if (problems.length) throw Error(problems.join(' '));
-    lock = await (deps.acquireRunLock ?? acquireRunLock)(client);
-    await lock.assertOwned();
+    const authorization = policy.checkServerAuthorization(server, gateway);
+    if (authorization.length) throw Error(authorization.join(' '));
+    const lockResult = await client.query(
+      'SELECT pg_try_advisory_lock(1010033) AS locked'
+    );
+    if (lockResult.rows?.[0]?.locked !== true)
+      throw Error('Another integration campaign holds the database run lock.');
+    serverLocked = true;
     const before = await scratchState(client);
     if (before.schemas.length || before.sessions.length)
       throw Error(
@@ -227,47 +133,56 @@ const run = async (env = process.env, deps = {}) => {
     mkdirSync(base, { recursive: true });
     outDir = mkdtempSync(path.join(base, 'postgres-gate-'));
     const reportFile = path.join(outDir, 'jest-report.json');
-    const guardFile = path.join(outDir, 'guard.jsonl');
-    writeFileSync(guardFile, '');
     const runId = randomBytes(8).toString('hex');
     const childEnv = policy.sanitizeSuiteEnv(env, url, gateway, runId);
-    childEnv.CHILDBEX_TEST_GUARD_LOG = guardFile;
-    runner = await (deps.launchJest ?? launchJest)(reportFile, childEnv, lock);
+    runner = await (deps.launchJest ?? launchJest)(reportFile, childEnv);
     try {
       report = JSON.parse(readFileSync(reportFile, 'utf8'));
     } catch {
       problems.push('Jest result artifact is missing or malformed.');
     }
-    guard = guardEvidence(guardFile, host);
     try {
-      await lock.assertOwned();
       const after = await scratchState(client);
       cleanup = { ok: true, ...after };
     } catch (error) {
       problems.push(`Post-run safety verification failed: ${error.message}`);
     }
-    const verdict = evaluateRun({ report, runner, guard, cleanup, root: ROOT });
+    const verdict = evaluateRun({ report, runner, cleanup, root: ROOT });
     verdictRows = verdict.rows;
-    problems.push(...verdict.problems, ...(guard?.problems ?? []));
+    problems.push(...verdict.problems);
+  } catch (error) {
+    problems.push(error.message);
   } finally {
-    if (lock) {
+    if (serverLocked) {
       try {
-        await lock.release();
+        const unlocked = await client.query(
+          'SELECT pg_advisory_unlock(1010033) AS unlocked'
+        );
+        if (unlocked.rows?.[0]?.unlocked !== true)
+          throw Error('Database run lock release was not confirmed.');
       } catch (error) {
-        problems.push(`Run-lock release failed: ${error.message}`);
+        problems.push(`Database run-lock release failed: ${error.message}`);
       }
     }
-    try {
-      await client.end();
-    } catch (error) {
-      problems.push(`Gate connection closure failed: ${error.message}`);
+    if (client) {
+      try {
+        await client.end();
+      } catch (error) {
+        problems.push(`Gate connection closure failed: ${error.message}`);
+      }
+    }
+    if (!problems.length || (!runner && !serverLocked)) {
+      try {
+        lock.release();
+      } catch (error) {
+        problems.push(`Campaign lock release failed: ${error.message}`);
+      }
     }
   }
-  if (!problems.length) rmSync(outDir, { recursive: true, force: true });
   return {
     problems,
     rows: verdictRows,
-    outDir: problems.length ? outDir : null,
+    outDir,
   };
 };
 
@@ -341,6 +256,12 @@ if (require.main === module) {
   } else
     run()
       .then((result) => {
+        for (const row of result.rows)
+          console.log(
+            `${row.file}: ${row.passed} passed, ${row.failed} failed, ${row.skipped} skipped (${row.seconds}s)`
+          );
+        if (result.outDir)
+          console.log(`JSON evidence: ${result.outDir}/jest-report.json`);
         if (result.problems.length) {
           console.error(
             ['PostgreSQL integration gate: FAILED', ...result.problems].join(
@@ -361,7 +282,6 @@ if (require.main === module) {
 module.exports = {
   run,
   selfTest,
-  guardEvidence,
   scratchState,
   identity,
   launchJest,

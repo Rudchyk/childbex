@@ -29,6 +29,7 @@ const target: {
     gateway: string | undefined
   ): string[];
   effectiveUrl(value: string, gateway: string | undefined): string;
+  transportHost(hostname: string): string;
 } = require('../../../../../scripts/postgres-test-target.cjs');
 
 const database = 'childbex_test';
@@ -47,8 +48,6 @@ export const assertCanonicalSuiteReady = () => {
     throw Error(
       `Canonical PostgreSQL suite authorization failed: ${problems.join(' ')}`
     );
-  if (!Reflect.get(require('pg').Client.prototype, '__issue81Guarded'))
-    throw Error('Canonical PostgreSQL pre-connection guard is not installed');
 };
 export const assertOperationScratchName = (name: string) => {
   if (!operationScratchPattern.test(name) || name.length > 63)
@@ -868,6 +867,24 @@ export const openCanonicalScratchTarget = async (
   return {
     admin,
     schemas,
+    configureApp(schema: string) {
+      assertKnown(schema);
+      const previous = Object.fromEntries(
+        environmentKeys.map((key) => [key, process.env[key]])
+      );
+      process.env.DB_USER = decodeURIComponent(url.username);
+      process.env.DB_PASS = decodeURIComponent(url.password);
+      process.env.DB_HOST = target.transportHost(url.hostname);
+      process.env.DB_NAME = database;
+      process.env.PGOPTIONS = boundOptions(schema);
+      return () => {
+        for (const key of environmentKeys) {
+          const prior = previous[key];
+          if (prior === undefined) delete process.env[key];
+          else process.env[key] = prior;
+        }
+      };
+    },
     selectMigrations(selection: TestMigrationSelection) {
       return selectTestMigrations(selection);
     },
@@ -929,13 +946,8 @@ export const openCanonicalScratchTarget = async (
     },
     async bind(worker: Sequelize, schema: string) {
       assertKnown(schema);
-      const workerOptions = Reflect.get(worker, 'options') as {
-        dialectOptions: { options?: string };
-        schema?: string;
-      };
-      const dialectOptions = workerOptions.dialectOptions;
-      dialectOptions.options = boundOptions(schema);
-      workerOptions.schema = schema;
+      if (process.env.PGOPTIONS !== boundOptions(schema))
+        throw Error('App connection settings were not configured before construction');
       await verifyOperationWorker(worker, schema);
     },
     async assertPinned(worker: Sequelize, schema: string) {

@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # #101.3F.3.3A — final amendments and benchmark preparation
 
 **Baseline and authority.** [Issue #101](https://github.com/Rudchyk/childbex/issues/101), branch `feat/101-research-project-import`, accepted HEAD `9f130bf3a5b34c2390c0cb8a244fca5077ce6b9f`. The owner [accepted OD-F-12–14 and conditionally passed F.3.2](https://github.com/Rudchyk/childbex/issues/101#issuecomment-8189450413). The [F contract](phase-101.3F-contract.md), [F.3.1 record](phase-101.3F.3.1.md) and [F.1 audit](phase-101.3F.1.md) remain uncommitted historical context. This checkpoint amended the contract and prepared isolated synthetic tooling. It made **no PostgreSQL connection**, ran no benchmark or migration, and changed no application runtime code or external gate.

@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # Issue #81 Phase 81.4a: automated end-to-end acceptance
 
 > **Archive note (2026-12-18).** The evidence of this phase (`results/81.4a/`), including the three failed assertions, is no longer in the working tree. It is preserved unchanged at the Git tag [`issue-81-evidence`](https://github.com/Rudchyk/childbex/tree/issue-81-evidence/docs/issue-81) (commit `d199ec6`); the links below point there. The index, with the SHA-256 of every archived file, is [EVIDENCE-81.md](EVIDENCE-81.md). The scripts of this phase moved from `docs/issue-81/verify-81.4a/` to [`scripts/issue81-e2e/`](../../scripts/issue81-e2e/): `run.mjs` is now `persistence.mjs`; `disabled.mjs` and `workstation.mjs` keep their names.

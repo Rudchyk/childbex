@@ -1,14 +1,13 @@
 /** Issue #99: archive races in fresh schemas of the approved Windows database. */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { QueryTypes, Sequelize, Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
-// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+// Plain CommonJS outside the Nx projects (scripts/).
 const scratchTarget: typeof import('../../../../scripts/postgres-scratch-target') = require('../../../../scripts/postgres-scratch-target');
 type ScratchTarget = import('../../../../scripts/postgres-scratch-target').ScratchTarget;
 
 /**
- * Runs only through the canonical guarded PostgreSQL gate and scratch adapter.
+ * Runs only through the canonical PostgreSQL gate and scratch adapter.
  */
 const scratchMode = scratchTarget.enabled();
 const enabled = scratchMode;
@@ -30,81 +29,20 @@ const pgError = (error: unknown) => {
 const uid = () => `2.25.${randomBytes(8).readBigUInt64BE().toString()}`;
 
 suite('Issue #99 archive protection under PostgreSQL isolation', () => {
-  const database = 'childbex_98_disposable_schema';
   const ownedSchemas = new Set<string>();
   let admin: Sequelize;
-  let gateway: string;
   let target: ScratchTarget | undefined;
 
   beforeAll(async () => {
-    if (scratchMode) {
-      target = await scratchTarget.createTarget('archive_race');
-      admin = target.admin;
-      return;
-    }
-    require('dotenv').config({ path: 'apps/be/.env.local', quiet: true });
-    gateway =
-      execFileSync('ip', ['route', 'show', 'default'], {
-        encoding: 'utf8',
-      }).match(/\bvia\s+(\S+)/)?.[1] ?? '';
-    if (
-      !gateway ||
-      process.env.DB_HOST !== gateway ||
-      !process.env.DB_USER ||
-      !process.env.DB_PASS
-    )
-      throw new Error(
-        'Archive race test requires the approved Windows gateway.'
-      );
-    admin = new Sequelize(database, process.env.DB_USER, process.env.DB_PASS, {
-      host: gateway,
-      dialect: 'postgres',
-      logging: false,
-    });
-    const [identity] = await admin.query<{
-      name: string;
-      address: string;
-      port: number;
-      version: string;
-    }>(
-      `SELECT current_database() AS name, host(inet_server_addr()) AS address,
-       inet_server_port()::int AS port, current_setting('server_version') AS version`,
-      { type: QueryTypes.SELECT }
-    );
-    if (
-      identity.name !== database ||
-      identity.address !== gateway ||
-      identity.port !== 5432 ||
-      !identity.version.startsWith('17.4')
-    )
-      throw new Error(
-        'Archive race test database identity or version mismatch.'
-      );
+    target = await scratchTarget.createTarget('archive_race');
+    admin = target.admin;
   });
 
   const scratch = async (to?: string) => {
-    let schema: string;
-    let db: Sequelize;
-    if (target) {
-      schema = await target.createSchema();
-      ownedSchemas.add(schema);
-      db = target.connect(schema);
-    } else {
-      schema = `issue99_race_${randomBytes(8).toString('hex')}`;
-      await admin.query(`CREATE SCHEMA "${schema}"`);
-      ownedSchemas.add(schema);
-      db = new Sequelize(
-        database,
-        process.env.DB_USER as string,
-        process.env.DB_PASS as string,
-        {
-          host: gateway,
-          dialect: 'postgres',
-          logging: false,
-          dialectOptions: { options: `-c search_path=${schema}` },
-        }
-      );
-    }
+    if (!target) throw Error('Canonical scratch target is missing');
+    const schema = await target.createSchema();
+    ownedSchemas.add(schema);
+    const db = target.connect(schema);
     const [identity] = await db.query<{ name: string }>(
       'SELECT current_schema() AS name',
       { type: QueryTypes.SELECT }
@@ -114,13 +52,14 @@ suite('Issue #99 archive protection under PostgreSQL isolation', () => {
     await db.query(
       'CREATE TABLE migrations_meta (name varchar(255) PRIMARY KEY)'
     );
-    await migrateUp(db, undefined, to ? { to } : {});
+    if (!target) throw Error('Canonical scratch target is missing');
+    await migrateUp(db, target.selectMigrations({ mode: 'through', name: '202612130000-project-archive-race-hardening' }), to ? { to } : {});
     return { db, schema };
   };
 
   afterAll(async () => {
     for (const schema of ownedSchemas) {
-      if (!/^issue99_race_[0-9a-f]{16}$/.test(schema) && !(target && scratchTarget.SCRATCH.test(schema)))
+      if (!(target && scratchTarget.SCRATCH.test(schema)))
         throw new Error('Refusing to drop an unowned scratch schema.');
       if (!target) throw Error('Canonical scratch target is missing');
       await target.dropSchema(schema);
@@ -131,7 +70,6 @@ suite('Issue #99 archive protection under PostgreSQL isolation', () => {
       expect(row.exists).toBe(false);
     }
     if (target) await target.close();
-    else if (admin) await admin.close();
   });
 
   const fixture = async (db: Sequelize, withAlternate = false) => {

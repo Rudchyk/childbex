@@ -858,34 +858,31 @@ The baseline migration (`202609280000-baseline-schema`) is **not reversible**:
 
 ### Tests
 
-DB-free tests require no PostgreSQL connection. Required integration tests use
-only the existing `childbex_test` database and create unique, operation-owned
-scratch schemas. They do not create derived databases or reset `public`.
-Fixtures are synthetic. A missing test URL skips individual integration specs,
-so use the guarded gate for a complete verdict.
+DB-free tests need no PostgreSQL connection. The canonical integration gate runs all
+23 required backend suites sequentially against the existing `childbex_test`
+database. Each suite creates only owned scratch schemas and uses synthetic data.
+A missing URL makes an individual spec skip, so only the gate gives a complete
+integration verdict.
 
-#### Guarded PostgreSQL integration gate
-
-Set `TEST_DATABASE_URL` in the local environment or `apps/be/.env.local`
-without printing it. In WSL, set `CHILDBEX_TEST_WSL_HOST` to the currently
-discovered Windows gateway address, then run:
+The database operator must first authorize the dedicated `childbex_test_runner`
+role and the role-specific `pg_hba.conf` restrictions described in
+`docs/issue-101/milestone-1-operator-runbook.md`. The test role must be unable
+to connect to any other database. Do not load `.env.local` for the campaign.
+Set `TEST_DATABASE_URL` explicitly in the shell without printing the password,
+set `CHILDBEX_TEST_RUN_AUTH=1`, and in WSL set `CHILDBEX_TEST_WSL_HOST` to the
+current Windows gateway address. Then run:
 
 ```sh
-npm run be:test:integration -- --self-test
-npm run be:test:integration
+npm run be:test:integration -- --self-test  # DB-free inventory check
+npm run be:test:integration                 # only after owner DB authorization
 ```
 
-The gate accepts only PostgreSQL 17.4, database `childbex_test`, port 5432,
-and the approved local host. It checks the effective server connection before
-authorizing scratch-schema operations. It rejects URL query overrides,
-inventory drift, zero tests, failures and skipped required tests. Each required
-suite must have passing assertions. The gate uses the backend SWC settings
-with a Jest-compatible CommonJS output and transforms the installed ESM-only
-`slug` dependency. Its report shows per-suite counts.
-
-Never point this gate at a development, production or shared database, and
-never use clinical data in its fixtures. The optional integration suites have
-separate authorization requirements and are outside the required gate.
+The gate requires PostgreSQL 17.4, the exact database, role, host and port,
+rejects connection overrides, and fails on missing, skipped, empty, failed or
+interrupted suites or incomplete scratch cleanup. It prints each suite's counts
+and retains the Jest JSON result in `tmp/issue-101/postgres-gate-*/jest-report.json`.
+A local campaign lock remains after an unsafe or interrupted run; inspect the
+processes, schemas and sessions before removing it manually.
 
 ## Production
 

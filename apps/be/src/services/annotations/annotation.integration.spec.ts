@@ -1,8 +1,8 @@
 /**
  * Issue #81 Phase 81.2b: annotation persistence against real PostgreSQL.
  *
- * Runs only through the canonical guarded PostgreSQL gate on `childbex_test`.
- * The gate verifies the unprivileged role and protected marker before this
+ * Runs only through the canonical PostgreSQL gate on `childbex_test`.
+ * The gate verifies the dedicated unprivileged role before this
  * suite creates owned `childbex_scratch_*` schemas. Synthetic data only
  * (SYNTHETIC patient, test UID root 2.25). Every refused operation is
  * checked to leave the database unchanged.
@@ -48,6 +48,7 @@ const CLASS = '1.2.840.10008.5.1.4.1.1.7';
 const sop = (n: number) => `2.25.8181${n}`;
 const SCRATCH = scratchTarget.SCRATCH;
 const ANNOTATION_MIGRATION = '202612140000-project-image-annotations';
+const PROJECT_HISTORY_END = '202612130000-project-archive-race-hardening';
 
 const pgError = (error: unknown) => {
   const e = error as { parent?: { code?: string; constraint?: string }; original?: { code?: string; constraint?: string } };
@@ -278,8 +279,11 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
   let origin: string;
   let legacyOrigin: string;
   let target: ScratchTarget;
+  let restoreApp: (() => void) | undefined;
   let migrator: typeof import('../../db/migrator');
   let REVIEW_FREEZE_LOCK_KEY: number;
+  const annotationRegistry = () => target.selectMigrations({ mode: 'through', name: ANNOTATION_MIGRATION });
+  const projectRegistry = () => target.selectMigrations({ mode: 'through', name: PROJECT_HISTORY_END });
 
   const connection = (schema: string) => target.connect(schema);
 
@@ -302,13 +306,14 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
     const main = await target.createSchema();
     scratchSchemas.push(main);
     process.env.KEYCLOAK_CLIENT = TRUSTED_CLIENT;
+    restoreApp = target.configureApp(main);
     ({ sequelize: db } = require('../../db/sequelize'));
     await target.bind(db, main);
     const [schema] = await select(db, 'SELECT current_schema() AS name');
     if (schema.name !== main) throw new Error('Scratch schema isolation failed.');
     await db.query('CREATE TABLE migrations_meta (name varchar(255) PRIMARY KEY)');
     migrator = require('../../db/migrator');
-    await migrator.migrateUp(db);
+    await migrator.migrateUp(db, annotationRegistry());
     ({ REVIEW_FREEZE_LOCK_KEY } = require('../review.service'));
     await seed(db);
 
@@ -354,6 +359,7 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
     }
     for (const s of extraConnections) await s.close().catch(() => undefined);
     await db?.close();
+    restoreApp?.();
     if (target) {
       for (const name of scratchSchemas) {
         if (!SCRATCH.test(name)) throw Error('Invalid owned scratch schema');
@@ -1564,20 +1570,19 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
 
   // ------------------------------------------------- migration rollback (81.2b)
   describe('migration 202612140000 rollback', () => {
-    const withoutAnnotations = () =>
-      require('../../db/migrations').migrations.filter((m: { name: string }) => m.name !== ANNOTATION_MIGRATION);
+    const withoutAnnotations = projectRegistry;
 
     it('an empty rollback removes exactly its own objects and keeps the #99 schema; it re-applies cleanly', async () => {
       const { s } = await scratch();
       await migrator.migrateUp(s, withoutAnnotations());
       const before99 = await catalog(s);
-      expect((await migrator.migrateUp(s)).map(({ name }) => name)).toEqual([ANNOTATION_MIGRATION]);
+      expect((await migrator.migrateUp(s, annotationRegistry())).map(({ name }) => name)).toEqual([ANNOTATION_MIGRATION]);
       expect((await catalog(s)).relations).toEqual(expect.arrayContaining([{ relname: 'project_image_annotations', relkind: 'r' }]));
       expect((await migrator.migrateDown(s)).map(({ name }) => name)).toEqual([ANNOTATION_MIGRATION]);
       expect(await catalog(s)).toEqual(before99);
       expect((await migrator.readExecutedMigrations(s))?.includes(ANNOTATION_MIGRATION)).toBe(false);
       // Re-applies, and the re-applied schema enforces its invariants.
-      expect((await migrator.migrateUp(s)).map(({ name }) => name)).toEqual([ANNOTATION_MIGRATION]);
+      expect((await migrator.migrateUp(s, annotationRegistry())).map(({ name }) => name)).toEqual([ANNOTATION_MIGRATION]);
       await seed(s);
       await s.transaction(async (t) => {
         for (const sql of insertAnnotationSql(randomUUID())) await s.query(sql, { transaction: t });
@@ -1587,7 +1592,7 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
 
     it('refuses with any data (live, tombstone, purged) and leaves schema, registry and data unchanged', async () => {
       const { s } = await scratch();
-      await migrator.migrateUp(s);
+      await migrator.migrateUp(s, annotationRegistry());
       await seed(s);
       const live = randomUUID();
       await s.transaction(async (t) => {
@@ -1625,7 +1630,7 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
 
     it('is atomic against concurrent writes: a writer that commits first makes it refuse; a writer holding its lock makes it time out unchanged', async () => {
       const { name, s } = await scratch();
-      await migrator.migrateUp(s);
+      await migrator.migrateUp(s, annotationRegistry());
       await seed(s);
       const writer = connection(name);
       extraConnections.push(writer);
@@ -1661,7 +1666,7 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
 
       // 2. A writer that never releases its lock: the rollback fails on lock_timeout and changes nothing.
       const { s: empty, name: emptyName } = await scratch();
-      await migrator.migrateUp(empty);
+      await migrator.migrateUp(empty, annotationRegistry());
       const holder = connection(emptyName);
       extraConnections.push(holder);
       const emptyBefore = { catalog: await catalog(empty), executed: await migrator.readExecutedMigrations(empty) };
@@ -1682,8 +1687,7 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
 
   // --------------------------------- diagnosis of the 81.2a full-suite failures
   describe('diagnosis: 81.2a failures reproduced against the unchanged main migration set', () => {
-    const mainMigrations = () =>
-      require('../../db/migrations').migrations.filter((m: { name: string }) => m.name !== ANNOTATION_MIGRATION);
+    const mainMigrations = projectRegistry;
 
     it('review rollback tests: main already fails, on the irreversible #99 migration 202612130000', async () => {
       const { s } = await scratch();
@@ -1693,7 +1697,7 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
       await expect(migrator.migrateDown(s, onMain)).rejects.toThrow(/202612130000-project-archive-race-hardening.*cannot be reverted/s);
       // With #81 (empty annotation tables) the first step reverts #81; the next fails exactly as on main.
       const { s: branch } = await scratch();
-      await migrator.migrateUp(branch);
+      await migrator.migrateUp(branch, annotationRegistry());
       expect((await migrator.migrateDown(branch)).map(({ name }) => name)).toEqual([ANNOTATION_MIGRATION]);
       await expect(migrator.migrateDown(branch)).rejects.toThrow(/202612130000-project-archive-race-hardening.*cannot be reverted/s);
     });
@@ -1719,7 +1723,7 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
       const { s: main } = await scratch();
       await migrator.migrateUp(main, mainMigrations());
       const { s: branch } = await scratch();
-      await migrator.migrateUp(branch);
+      await migrator.migrateUp(branch, annotationRegistry());
       const onMain = await filtered(main);
       expect(await filtered(branch)).toEqual(onMain);
       // The extra table in the 81.2a failure diff is #99's (main), not #81's.

@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # #101 — F.3.3D.1 compact verifier optimization
 
 **Disposition:** DB-free verifier optimization and F-C01 report-validation hardening complete for independent review. This is not a Screen, Tail, database read latency acceptance, final inventory bound, or production SLO decision. The earlier F.3.3C.1 diagnostic remains an accepted partial result: measurement FAIL, safety PASS, cleanup PASS, with no retry. OD-F24–26 defer binary SELECT and driver changes.

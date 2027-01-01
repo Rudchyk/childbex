@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { QueryTypes, Sequelize } from 'sequelize';
-// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+// Plain CommonJS outside the Nx projects (scripts/).
 const scratchTarget: typeof import('../../../../scripts/postgres-scratch-target') = require('../../../../scripts/postgres-scratch-target');
 type ScratchTarget = import('../../../../scripts/postgres-scratch-target').ScratchTarget;
 
@@ -23,7 +23,7 @@ jest.mock('./logger.service', () => ({
 }));
 
 /**
- * Runs only through the canonical guarded PostgreSQL gate and scratch adapter.
+ * Runs only through the canonical PostgreSQL gate and scratch adapter.
  */
 const scratchMode = scratchTarget.enabled();
 const enabled = scratchMode;
@@ -59,77 +59,25 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
   let scratch: string;
   let scratchCreated = false;
   let target: ScratchTarget | undefined;
+  let restoreApp: (() => void) | undefined;
   let root: string;
   let server: Server;
   let origin: string;
   const arrivals = new Map<string, () => void>();
 
   beforeAll(async () => {
-    if (scratchMode) {
-      target = await scratchTarget.createTarget('project_read');
-      admin = target.admin;
-      scratch = await target.createSchema();
-      scratchCreated = true;
-      // The original path reads KEYCLOAK_CLIENT from apps/be/.env.local
-      // (`dashboard`), which is never loaded under the runner. The tests rely on
-      // that value: the technical-admin check reads resource_access.dashboard.
-      process.env.KEYCLOAK_CLIENT = 'dashboard';
-    } else {
-      require('dotenv').config({ path: 'apps/be/.env.local', quiet: true });
-      const gateway = require('node:child_process')
-        .execFileSync('ip', ['route', 'show', 'default'], { encoding: 'utf8' })
-        .match(/\bvia\s+(\S+)/)?.[1];
-      if (
-        !gateway ||
-        process.env.DB_HOST !== gateway ||
-        !process.env.DB_USER ||
-        !process.env.DB_PASS
-      ) {
-        throw new Error(
-          'Issue #99 test requires the established Windows PostgreSQL connection.'
-        );
-      }
-      const database = 'childbex_98_disposable_schema';
-      admin = new Sequelize(database, process.env.DB_USER, process.env.DB_PASS, {
-        host: gateway,
-        dialect: 'postgres',
-        logging: false,
-      });
-      const [identity] = await admin.query<{
-        db: string;
-        address: string;
-        port: number;
-      }>(
-        'SELECT current_database() AS db, host(inet_server_addr()) AS address, inet_server_port()::int AS port',
-        { type: QueryTypes.SELECT }
-      );
-      if (
-        identity.db !== database ||
-        identity.address !== gateway ||
-        identity.port !== 5432
-      ) {
-        throw new Error('Issue #99 disposable database identity check failed.');
-      }
-      scratch = `issue99_${randomBytes(8).toString('hex')}`;
-      await admin.query(`CREATE SCHEMA "${scratch}"`);
-      scratchCreated = true;
-      process.env.DB_NAME = database;
-    }
+    target = await scratchTarget.createTarget('project_read');
+    admin = target.admin;
+    scratch = await target.createSchema();
+    scratchCreated = true;
+    process.env.KEYCLOAK_CLIENT = 'dashboard';
     root = await mkdtemp(path.join(os.tmpdir(), 'childbex-99-'));
     process.env.UPLOAD_ROOT = root;
+    if (!target) throw Error('Canonical scratch target is missing');
+    restoreApp = target.configureApp(scratch);
     require('./patients.service');
     ({ sequelize: db } = require('../db/sequelize'));
-    if (!target) throw Error('Canonical scratch target is missing');
     await target.bind(db, scratch);
-    const options = Reflect.get(db, 'options') as {
-      searchPath?: string;
-      dialectOptions?: Record<string, unknown>;
-    };
-    options.searchPath = scratch;
-    options.dialectOptions = {
-      ...options.dialectOptions,
-      prependSearchPath: true,
-    };
     const [schema] = await db.query<{ name: string }>(
       'SELECT current_schema() AS name',
       {
@@ -144,7 +92,7 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
     );
     const { migrateUp } = require('../db/migrator');
     try {
-      await migrateUp(db);
+      await migrateUp(db, target.selectMigrations({ mode: 'through', name: '202612130000-project-archive-race-hardening' }));
     } catch (error) {
       const cause = (error as { parent?: { code?: string; message?: string } })
         .parent;
@@ -158,7 +106,7 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
       'SELECT count(*)::int AS count FROM migrations_meta',
       { type: QueryTypes.SELECT }
     );
-    expect(migrationCount).toBe(require('../db/migrations').migrations.length);
+    expect(migrationCount).toBe(target.selectMigrations({ mode: 'through', name: '202612130000-project-archive-race-hardening' }).length);
 
     const query = async (sql: string, bind: unknown[] = []) => {
       const replacements: unknown[] = [];
@@ -347,10 +295,11 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
   afterAll(async () => {
     if (server) await new Promise((resolve) => server.close(resolve));
     await db?.close();
+    restoreApp?.();
     if (
       admin &&
       scratchCreated &&
-      (/^issue99_[0-9a-f]{16}$/.test(scratch) || (target && scratchTarget.SCRATCH.test(scratch)))
+      target && scratchTarget.SCRATCH.test(scratch)
     ) {
       if (!target) throw Error('Canonical scratch target is missing');
       await target.dropSchema(scratch);
@@ -361,7 +310,6 @@ suite('Issue #99 project API (approved disposable PostgreSQL)', () => {
       expect(cleanup.exists).toBe(false);
     }
     if (target) await target.close();
-    else await admin?.close();
     if (root) await rm(root, { recursive: true, force: true });
   });
 

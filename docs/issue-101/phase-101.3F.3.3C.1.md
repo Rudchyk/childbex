@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # #101 — F.3.3C.1 focused performance diagnostic
 
 **Disposition: ABORTED partial diagnostic; no automatic retry.** This record is not a Screen, Tail, performance acceptance, final bound decision or production SLO. The run's measurement outcome was **FAIL** because a diagnostic fixture assertion stopped scheduling before concurrent reads. Safety and cleanup independently **PASS**. The owner-approved OD-F21–23 scope and preceding RCA are in [F.3.3C](phase-101.3F.3.3C.md).

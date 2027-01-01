@@ -1,11 +1,9 @@
 /** Synthetic rehearsal in a fresh scratch schema of the approved disposable
  * Windows PostgreSQL database. Existing schemas are never migrated or reset. */
-import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { release } from 'node:os';
+import { createHash } from 'node:crypto';
 import { QueryTypes, Sequelize } from 'sequelize';
 import { migrateUp } from '../migrator';
-// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+// Plain CommonJS outside the Nx projects (scripts/).
 const scratchTarget: typeof import('../../../../../scripts/postgres-scratch-target') = require('../../../../../scripts/postgres-scratch-target');
 type ScratchTarget = import('../../../../../scripts/postgres-scratch-target').ScratchTarget;
 import {
@@ -21,34 +19,11 @@ const imageSetRevision = (imageIds: readonly string[]) =>
     .digest('hex');
 
 /**
- * Runs only through the canonical guarded PostgreSQL gate and scratch adapter.
+ * Runs only through the canonical PostgreSQL gate and scratch adapter.
  */
 const scratchMode = scratchTarget.enabled();
 const enabled = scratchMode;
 const describeWithDatabase = enabled ? describe : describe.skip;
-const wslWindowsGateway = (): string | undefined => {
-  if (!/microsoft/i.test(release())) return undefined;
-  try {
-    const route = readFileSync('/proc/net/route', 'utf8')
-      .trim()
-      .split('\n')
-      .slice(1)
-      .find((line) => {
-        const fields = line.trim().split(/\s+/);
-        return (
-          fields[1] === '00000000' &&
-          (Number.parseInt(fields[3], 16) & 0x2) !== 0
-        );
-      });
-    const gateway = route?.trim().split(/\s+/)[2];
-    if (!gateway || !/^[0-9a-f]{8}$/i.test(gateway)) return undefined;
-    return [6, 4, 2, 0]
-      .map((offset) => Number.parseInt(gateway.slice(offset, offset + 2), 16))
-      .join('.');
-  } catch {
-    return undefined;
-  }
-};
 const fixture = {
   patient: '88000000-0000-4000-8000-000000000001',
   study: '88000000-0000-4000-8000-000000000002',
@@ -79,27 +54,15 @@ jest.setTimeout(120_000);
 describeWithDatabase(
   'historical Research Project backfill (isolated PostgreSQL)',
   () => {
-    const database = 'childbex_98_disposable_schema';
     let admin: Sequelize;
     let db: Sequelize;
     let scratch: string;
     let scratchCreated = false;
-    let gateway: string;
     let target: ScratchTarget | undefined;
-    const connectScratch = (schema: string) =>
-      target
-        ? target.connect(schema)
-        : new Sequelize(
-        database,
-        process.env.DB_USER as string,
-        process.env.DB_PASS as string,
-        {
-          host: gateway,
-          dialect: 'postgres',
-          logging: false,
-          dialectOptions: { options: `-c search_path=${schema}` },
-        }
-      );
+    const connectScratch = (schema: string) => {
+      if (!target) throw Error('Canonical scratch target is missing');
+      return target.connect(schema);
+    };
     let upgradeHistoryBefore: {
       id: string;
       imageIds: string[];
@@ -107,52 +70,10 @@ describeWithDatabase(
     };
 
     beforeAll(async () => {
-      if (scratchMode) {
-        target = await scratchTarget.createTarget('backfill');
-        admin = target.admin;
-        scratch = await target.createSchema();
-        scratchCreated = true;
-      } else {
-        require('dotenv').config({ path: 'apps/be/.env.local', quiet: true });
-        gateway = wslWindowsGateway() as string;
-        if (
-          !gateway ||
-          process.env.DB_HOST !== gateway ||
-          !process.env.DB_USER ||
-          !process.env.DB_PASS
-        )
-          throw new Error(
-            'Refusing a connection outside the approved Windows PostgreSQL gateway.'
-          );
-        admin = new Sequelize(
-          database,
-          process.env.DB_USER,
-          process.env.DB_PASS,
-          {
-            host: gateway,
-            dialect: 'postgres',
-            logging: false,
-          }
-        );
-        const [identity] = await admin.query<{
-          name: string;
-          address: string;
-          port: number;
-        }>(
-          `SELECT current_database() AS name, host(inet_server_addr()) AS address,
-           inet_server_port()::int AS port`,
-          { type: QueryTypes.SELECT }
-        );
-        if (
-          identity.name !== database ||
-          identity.address !== gateway ||
-          identity.port !== 5432
-        )
-          throw new Error('Approved disposable database identity check failed.');
-        scratch = `issue99_backfill_${randomBytes(8).toString('hex')}`;
-        await admin.query(`CREATE SCHEMA "${scratch}"`);
-        scratchCreated = true;
-      }
+      target = await scratchTarget.createTarget('backfill');
+      admin = target.admin;
+      scratch = await target.createSchema();
+      scratchCreated = true;
       db = connectScratch(scratch);
       const [schema] = await db.query<{ name: string }>(
         'SELECT current_schema() AS name',
@@ -163,9 +84,10 @@ describeWithDatabase(
       await db.query(
         'CREATE TABLE migrations_meta (name varchar(255) PRIMARY KEY)'
       );
-      await migrateUp(db, undefined, {
-        to: '202612040100-project-snapshot-attribution',
-      });
+      if (!target) throw Error('Canonical scratch target is missing');
+      await migrateUp(db, target.selectMigrations({
+        mode: 'through', name: '202612040100-project-snapshot-attribution',
+      }));
       await db.transaction(async (transaction) => {
         const run = (sql: string, bind: unknown[]) =>
           db.query(sql, { bind, transaction });
@@ -225,7 +147,8 @@ describeWithDatabase(
          WHERE id = '70000000-0000-4000-8000-000000000006'`,
         { type: QueryTypes.SELECT }
       );
-      await migrateUp(db);
+      if (!target) throw Error('Canonical scratch target is missing');
+      await migrateUp(db, target.selectMigrations({ mode: 'through', name: '202612130000-project-archive-race-hardening' }));
       const [migration] = await db.query<{ count: number }>(
         `SELECT count(*)::int AS count FROM migrations_meta
          WHERE name = '202612110000-project-completion-order'`,
@@ -238,8 +161,7 @@ describeWithDatabase(
       if (
         admin &&
         scratchCreated &&
-        (/^issue99_backfill_[0-9a-f]{16}$/.test(scratch ?? '') ||
-          (target && scratchTarget.SCRATCH.test(scratch ?? '')))
+        target && scratchTarget.SCRATCH.test(scratch ?? '')
       ) {
         if (!target) throw Error('Canonical scratch target is missing');
         await target.dropSchema(scratch);
@@ -251,7 +173,6 @@ describeWithDatabase(
         expect(cleanup.exists).toBe(false);
       }
       if (target) await target.close();
-      else if (admin) await admin.close();
     });
 
     it('upgrades existing immutable completion history without rewriting it', async () => {
@@ -1095,7 +1016,8 @@ describeWithDatabase(
           'CREATE TABLE migrations_meta (name varchar(255) PRIMARY KEY)'
         );
         try {
-          await migrateUp(first);
+          if (!target) throw Error('Canonical scratch target is missing');
+          await migrateUp(first, target.selectMigrations({ mode: 'through', name: '202612130000-project-archive-race-hardening' }));
         } catch (error) {
           const pg = error as {
             parent?: { code?: string; message?: string };
@@ -1348,8 +1270,7 @@ describeWithDatabase(
         if (second) await second.close();
         if (
           created &&
-          (/^issue99_backfill_tx_[0-9a-f]{16}$/.test(schema) ||
-            (target && scratchTarget.SCRATCH.test(schema)))
+          target && scratchTarget.SCRATCH.test(schema)
         ) {
           await target.dropSchema(schema);
           const [cleanup] = await admin.query<{ exists: boolean }>(

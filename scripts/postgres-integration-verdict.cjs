@@ -115,7 +115,6 @@ const evaluateRun = ({
   required = REQUIRED_SUITES,
   root,
   runner,
-  guard,
   cleanup,
 }) => {
   const result = evaluateReport(report, required, root);
@@ -130,25 +129,11 @@ const evaluateRun = ({
     );
   }
   if (
-    !guard ||
-    guard.problems?.length ||
-    !Array.isArray(guard.installed) ||
-    !Array.isArray(guard.connected)
-  ) {
-    result.problems.push(
-      'Connection guard evidence is missing or refused a connection.'
-    );
-  } else {
-    for (const file of required)
-      if (!guard.installed.includes(file))
-        result.problems.push(`Connection guard was not installed in ${file}.`);
-    for (const file of required)
-      if (!guard.connected.includes(file))
-        result.problems.push(
-          `No guarded PostgreSQL connection was observed in ${file}.`
-        );
-  }
-  if (!cleanup || cleanup.ok !== true)
+    !cleanup ||
+    cleanup.ok !== true ||
+    !Array.isArray(cleanup.schemas) ||
+    !Array.isArray(cleanup.sessions)
+  )
     result.problems.push('Scratch/session cleanup did not complete.');
   if (cleanup?.schemas?.length)
     result.problems.push('Scratch schemas remain after the campaign.');

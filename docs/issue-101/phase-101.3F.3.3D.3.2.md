@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # F.3.3D.3.2 — Unified PostgreSQL test harness
 
 **Scoped result: CONDITIONAL PASS.** DB-free harness and regression checks pass. PostgreSQL runtime safety and fixture compatibility remain **NOT EVALUATED**. Issue [#101](https://github.com/Rudchyk/childbex/issues/101), epic [#96](https://github.com/Rudchyk/childbex/issues/96). Owner decisions [OD-F34–F43](https://github.com/Rudchyk/childbex/issues/101#issuecomment-8256279111) and [OD-F44–F46](https://github.com/Rudchyk/childbex/issues/101#issuecomment-8259761858) govern this work.

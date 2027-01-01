@@ -1,4 +1,9 @@
-/** Jest setup entry: install the canonical guard before loading suite code. */
+/** Refuse direct suite execution outside the canonical campaign. */
 'use strict';
 
-require('./postgres-integration-jest-guard.cjs').installCanonicalJestGuard();
+const policy = require('./postgres-test-target.cjs');
+const problems = policy.checkSuiteEnvironment(
+  process.env,
+  policy.approvedHost()
+);
+if (problems.length) throw Error(problems.join(' '));

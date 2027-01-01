@@ -2,16 +2,15 @@
  * Phase 98.1 PostgreSQL constraints in a fresh scratch schema of the approved
  * Windows disposable database. Existing schemas are never migrated or reset.
  */
-import { createHash, randomBytes } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { QueryTypes, Sequelize, type Transaction } from 'sequelize';
 import { migrateUp } from './migrator';
-// Plain CommonJS outside the Nx projects, like the #81 guard (scripts/).
+// Plain CommonJS outside the Nx projects (scripts/).
 const scratchTarget: typeof import('../../../../scripts/postgres-scratch-target') = require('../../../../scripts/postgres-scratch-target');
 type ScratchTarget = import('../../../../scripts/postgres-scratch-target').ScratchTarget;
 
 /**
- * Runs only through the canonical guarded PostgreSQL gate and scratch adapter.
+ * Runs only through the canonical PostgreSQL gate and scratch adapter.
  */
 const scratchMode = scratchTarget.enabled();
 const enabled = scratchMode;
@@ -78,67 +77,11 @@ describeWithDatabase(
     let target: ScratchTarget | undefined;
 
     beforeAll(async () => {
-      if (scratchMode) {
-        target = await scratchTarget.createTarget('foundation');
-        admin = target.admin;
-        scratch = await target.createSchema();
-        scratchCreated = true;
-        db = target.connect(scratch);
-      } else {
-        require('dotenv').config({ path: 'apps/be/.env.local', quiet: true });
-        const gateway = execFileSync('ip', ['route', 'show', 'default'], {
-          encoding: 'utf8',
-        }).match(/\bvia\s+(\S+)/)?.[1];
-        if (
-          !gateway ||
-          process.env.DB_HOST !== gateway ||
-          !process.env.DB_USER ||
-          !process.env.DB_PASS
-        ) {
-          throw new Error(
-            'Project schema test requires the established Windows PostgreSQL connection.'
-          );
-        }
-        const database = 'childbex_98_disposable_schema';
-        admin = new Sequelize(
-          database,
-          process.env.DB_USER,
-          process.env.DB_PASS,
-          {
-            host: gateway,
-            dialect: 'postgres',
-            logging: false,
-          }
-        );
-        const [identity] = await admin.query<{
-          name: string;
-          address: string;
-          port: number;
-        }>(
-          `SELECT current_database() AS name,
-                host(inet_server_addr()) AS address,
-                inet_server_port()::int AS port`,
-          { type: QueryTypes.SELECT }
-        );
-        if (
-          identity.name !== database ||
-          identity.address !== gateway ||
-          identity.port !== 5432
-        ) {
-          throw new Error(
-            'Project schema test refuses an unapproved disposable database.'
-          );
-        }
-        scratch = `issue99_foundation_${randomBytes(8).toString('hex')}`;
-        await admin.query(`CREATE SCHEMA "${scratch}"`);
-        scratchCreated = true;
-        db = new Sequelize(database, process.env.DB_USER, process.env.DB_PASS, {
-          host: gateway,
-          dialect: 'postgres',
-          logging: false,
-          dialectOptions: { options: `-c search_path=${scratch}` },
-        });
-      }
+      target = await scratchTarget.createTarget('foundation');
+      admin = target.admin;
+      scratch = await target.createSchema();
+      scratchCreated = true;
+      db = target.connect(scratch);
       const [schema] = await db.query<{ name: string }>(
         'SELECT current_schema() AS name',
         { type: QueryTypes.SELECT }
@@ -147,9 +90,10 @@ describeWithDatabase(
       await db.query(
         'CREATE TABLE migrations_meta (name varchar(255) PRIMARY KEY)'
       );
-      await migrateUp(db, undefined, {
-        to: '202612030000-research-project-foundation',
-      });
+      if (!target) throw Error('Canonical scratch target is missing');
+      await migrateUp(db, target.selectMigrations({
+        mode: 'through', name: '202612030000-research-project-foundation',
+      }));
       // A valid completion predating the correction must gain FK references
       // without a change to its clinical record or fabricated vote event.
       await db.transaction(async (transaction) => {
@@ -205,7 +149,8 @@ describeWithDatabase(
           ]
         );
       });
-      await migrateUp(db);
+      if (!target) throw Error('Canonical scratch target is missing');
+      await migrateUp(db, target.selectMigrations({ mode: 'through', name: '202612130000-project-archive-race-hardening' }));
     });
 
     afterAll(async () => {
@@ -213,8 +158,7 @@ describeWithDatabase(
       if (
         admin &&
         scratchCreated &&
-        (/^issue99_foundation_[0-9a-f]{16}$/.test(scratch ?? '') ||
-          (target && scratchTarget.SCRATCH.test(scratch ?? '')))
+        target && scratchTarget.SCRATCH.test(scratch ?? '')
       ) {
         if (!target) throw Error('Canonical scratch target is missing');
         await target.dropSchema(scratch);
@@ -225,7 +169,6 @@ describeWithDatabase(
         expect(cleanup.exists).toBe(false);
       }
       if (target) await target.close();
-      else if (admin) await admin.close();
     });
 
     const backendPid = async (transaction: Transaction) => {

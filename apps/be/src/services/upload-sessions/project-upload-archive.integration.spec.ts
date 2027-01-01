@@ -108,6 +108,7 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
     DB_USER: process.env.DB_USER,
     DB_PASS: process.env.DB_PASS,
     DB_NAME: process.env.DB_NAME,
+    PGOPTIONS: process.env.PGOPTIONS,
   };
   const projectId = randomUUID();
 
@@ -144,22 +145,9 @@ suite('project upload and archive row serialization (PostgreSQL)', () => {
         process.env.DB_USER = decodeURIComponent(parsed.username);
         process.env.DB_PASS = decodeURIComponent(parsed.password);
         process.env.DB_NAME = 'childbex_test';
+        process.env.PGOPTIONS = `-c search_path=${schema} -c application_name=${schema}`;
         jest.resetModules();
-        require('../../../../../scripts/postgres-integration-jest-guard.cjs')
-          .installCanonicalJestGuard('reinstalled');
         ({ sequelize: db } = require('../../db/sequelize'));
-        const dbOptions = Reflect.get(db, 'options') as {
-          dialectOptions: { options?: string };
-        };
-        dbOptions.dialectOptions.options =
-          `-c search_path=${schema} -c application_name=${schema}`;
-        db.addHook('afterConnect', async (connection) => {
-          const client = connection as {
-            query: (sql: string) => Promise<unknown>;
-          };
-          await client.query(`SET search_path TO "${schema}"`);
-          await client.query(`SET application_name TO '${schema}'`);
-        });
         await verifyOperationWorker(db, schema);
         const [searchPath] = await db.query<{ schema: string }>(
           'SELECT current_schema() AS schema',

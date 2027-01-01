@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # Issue #81: manual acceptance of saved annotations (Phase 81.4)
 
 **Status: PASS (owner, Phase 81.4c).** All 26 steps passed. Result in §6 and [REPORT-81.4c](REPORT-81.4c.md).

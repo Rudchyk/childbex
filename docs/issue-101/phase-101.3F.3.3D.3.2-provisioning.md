@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # Proposed PostgreSQL test-target provisioning runbook
 
 **NOT AUTHORIZED / NOT EXECUTED.** This is a proposal for owner and DBA review. It contains no credentials and grants no permission to run SQL. The only supported target is the existing Windows PostgreSQL **17.4** database `childbex_test`; no new instance or database is proposed.

@@ -103,14 +103,11 @@ describe('legacy scratch runner safety (DB-free)', () => {
               createrole: false,
               replication: false,
               bypassrls: false,
-              inherit: false,
               memberOf: [],
               owner: 'postgres',
-              marker: policy.DATABASE_MARKER,
               canConnect: true,
               canCreateSchema: true,
-              publicAccess: false,
-              otherAccessibleSchemas: [],
+              otherOwnedDatabases: [],
             },
           ];
         if (statement.includes('SELECT EXISTS')) return [{ present: true }];

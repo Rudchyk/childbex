@@ -1,3 +1,5 @@
+> **Historical record.** Milestone 1 and OD-S01–OD-S08 supersede old Phase F and PostgreSQL runner commands here. Use `docs/issue-101/milestone-1-operator-runbook.md` for current test instructions.
+
 # #101 — F.3.3C performance root cause and target disposition
 
 Baseline: `5164f79b4711fcddcc46a08c3cf4c58050dfcd1e`. The completed F.3.3B compact v2 Screen had measurement, safety and cleanup PASS, and performance FAIL. Its 50,000-image synthetic inventories fit the exploratory 32 MiB candidate, while worst incremental RSS was 454.9 MiB, INSERT p95 3,352.6 ms, complete read/verify p95 3,252.8 ms, eight-import INSERT ratio 2.69× and read ratio 5.88×. State-only UPDATE p95 was 4.44 ms. Lock-hold p99 was not evaluated. The original report SHA-256 is `1b8c6fc577eac86a302fb4de8c1897bcc90686e5c28c8b7d8c9083d5fad837df`.
