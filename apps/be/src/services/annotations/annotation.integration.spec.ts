@@ -1135,7 +1135,7 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
     }
   });
 
-  it('retention: tombstones are kept (no purge job); an unauthorized purge is refused; an authorized purge is final (410, SQL cannot revive)', async () => {
+  it('retention: tombstones remain; unauthorized purge is refused; inherited post-purge state is final (410, SQL cannot revive)', async () => {
     const annotation = await created();
     const purge = `UPDATE project_image_annotations SET purged = true, "purgedAt" = now(), representation = NULL WHERE id = '${annotation}'`;
     await refused([purge], 'pia_purge_authorized', purgeSetting); // not a tombstone

@@ -5,7 +5,12 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
-const { mkdirSync, mkdtempSync, readFileSync } = require('node:fs');
+const {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} = require('node:fs');
 const path = require('node:path');
 const policy = require('./postgres-test-target.cjs');
 const {
@@ -26,13 +31,14 @@ const SESSION_SQL = `SELECT pid, application_name FROM pg_catalog.pg_stat_activi
   WHERE datname=current_database() AND application_name ~ '^childbex_scratch_'
     AND pid<>pg_backend_pid() ORDER BY pid`;
 
-const connect = async (url) => {
+const connect = async (url, onError) => {
   const { Client } = require('pg');
   const client = new Client({
     connectionString: url,
     options: '-c search_path=pg_catalog',
     connectionTimeoutMillis: 10_000,
   });
+  client.on('error', onError);
   await client.connect();
   return client;
 };
@@ -52,7 +58,7 @@ const scratchState = async (client) => {
   return { schemas: schemas.rows, sessions: sessions.rows };
 };
 
-const launchJest = (reportFile, env, spawnProcess = spawn) =>
+const launchJest = (reportFile, env, suite, spawnProcess = spawn) =>
   new Promise((resolve) => {
     let child;
     try {
@@ -69,7 +75,7 @@ const launchJest = (reportFile, env, spawnProcess = spawn) =>
           '--json',
           `--outputFile=${reportFile}`,
           '--runTestsByPath',
-          ...REQUIRED_SUITES,
+          suite,
           '--passWithNoTests=false',
         ],
         { cwd: ROOT, stdio: 'inherit', env }
@@ -110,10 +116,15 @@ const run = async (env = process.env, deps = {}) => {
   let runner = null;
   let cleanup = { ok: false, schemas: [], sessions: [] };
   const problems = [];
+  let connectionLost = false;
+  const onClientError = (error) => {
+    connectionLost = true;
+    problems.push(`Gate connection lost: ${error.message}`);
+  };
   let outDir;
   let verdictRows = [];
   try {
-    client = await (deps.connect ?? connect)(url);
+    client = await (deps.connect ?? connect)(url, onClientError);
     const server = await identity(client);
     const authorization = policy.checkServerAuthorization(server, gateway);
     if (authorization.length) throw Error(authorization.join(' '));
@@ -135,17 +146,60 @@ const run = async (env = process.env, deps = {}) => {
     const reportFile = path.join(outDir, 'jest-report.json');
     const runId = randomBytes(8).toString('hex');
     const childEnv = policy.sanitizeSuiteEnv(env, url, gateway, runId);
-    runner = await (deps.launchJest ?? launchJest)(reportFile, childEnv);
-    try {
-      report = JSON.parse(readFileSync(reportFile, 'utf8'));
-    } catch {
-      problems.push('Jest result artifact is missing or malformed.');
+    report = {
+      success: true,
+      testResults: [],
+      numTotalTestSuites: 0,
+      numPassedTestSuites: 0,
+      numFailedTestSuites: 0,
+      numPendingTestSuites: 0,
+      numRuntimeErrorTestSuites: 0,
+      numTotalTests: 0,
+      numPassedTests: 0,
+      numFailedTests: 0,
+      numPendingTests: 0,
+      numTodoTests: 0,
+    };
+    for (const [index, suite] of REQUIRED_SUITES.entries()) {
+      if (connectionLost) break;
+      const suiteFile = path.join(outDir, `jest-suite-${index + 1}.json`);
+      runner = await (deps.launchJest ?? launchJest)(
+        suiteFile,
+        childEnv,
+        suite
+      );
+      try {
+        const result = JSON.parse(readFileSync(suiteFile, 'utf8'));
+        if (!Array.isArray(result.testResults)) throw Error('No suite results');
+        const suiteProblems = evaluateReport(result, [suite], ROOT).problems;
+        if (suiteProblems.length) problems.push(...suiteProblems);
+        report.testResults.push(...result.testResults);
+        for (const key of Object.keys(report))
+          if (key.startsWith('num')) report[key] += result[key] ?? 0;
+        report.success &&= result.success === true && !suiteProblems.length;
+      } catch {
+        problems.push(
+          `Jest result artifact is missing or malformed for ${suite}.`
+        );
+        report.success = false;
+        break;
+      }
+      writeFileSync(reportFile, JSON.stringify(report));
+      if (
+        problems.length ||
+        runner.error ||
+        runner.signal ||
+        runner.status !== 0
+      )
+        break;
     }
-    try {
-      const after = await scratchState(client);
-      cleanup = { ok: true, ...after };
-    } catch (error) {
-      problems.push(`Post-run safety verification failed: ${error.message}`);
+    if (!connectionLost) {
+      try {
+        const after = await scratchState(client);
+        if (!connectionLost) cleanup = { ok: true, ...after };
+      } catch (error) {
+        problems.push(`Post-run safety verification failed: ${error.message}`);
+      }
     }
     const verdict = evaluateRun({ report, runner, cleanup, root: ROOT });
     verdictRows = verdict.rows;
@@ -153,7 +207,7 @@ const run = async (env = process.env, deps = {}) => {
   } catch (error) {
     problems.push(error.message);
   } finally {
-    if (serverLocked) {
+    if (serverLocked && !connectionLost) {
       try {
         const unlocked = await client.query(
           'SELECT pg_advisory_unlock(1010033) AS unlocked'

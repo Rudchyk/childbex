@@ -282,14 +282,14 @@ test('successful and failed JSON evidence is retained', async () => {
       connect: async () => client,
       discoverSuites: () => REQUIRED_SUITES,
       acquireRunLock: () => ({ release: () => undefined }),
-      launchJest: async (file) => {
-        writeFileSync(file, JSON.stringify(report()));
+      launchJest: async (file, _env, fileName) => {
+        writeFileSync(file, JSON.stringify(report([suite(fileName)])));
         return { status, signal: null, error: null };
       },
     });
     try {
       assert.equal(result.problems.length === 0, status === 0);
-      assert.equal(result.rows.length, 23);
+      assert.equal(result.rows.length, status === 0 ? 23 : 1);
       assert.ok(existsSync(path.join(result.outDir, 'jest-report.json')));
       assert.equal(
         JSON.parse(readFileSync(path.join(result.outDir, 'jest-report.json')))
@@ -299,5 +299,52 @@ test('successful and failed JSON evidence is retained', async () => {
     } finally {
       rmSync(result.outDir, { recursive: true, force: true });
     }
+  }
+});
+
+test('lock-client loss lets Jest settle, retains evidence and skips unsafe verification', async () => {
+  let onError;
+  let launches = 0;
+  let unsafeQueries = 0;
+  let stateReads = 0;
+  const client = {
+    query: async (sql) => {
+      if (sql === policy.IDENTITY_SQL) return { rows: [identity()] };
+      if (sql.includes('pg_try_advisory_lock'))
+        return { rows: [{ locked: true }] };
+      if (sql.includes('pg_namespace') || sql.includes('pg_stat_activity')) {
+        stateReads += 1;
+        return { rows: [] };
+      }
+      unsafeQueries += 1;
+      throw Error(`Unexpected query after loss: ${sql}`);
+    },
+    end: async () => undefined,
+  };
+  const result = await gate.run(env(), {
+    gateway: null,
+    connect: async (_url, listener) => {
+      onError = listener;
+      return client;
+    },
+    discoverSuites: () => REQUIRED_SUITES,
+    acquireRunLock: () => ({ release: () => assert.fail('lock must remain') }),
+    launchJest: async (file, _env, fileName) => {
+      launches += 1;
+      onError(Error('synthetic socket loss'));
+      writeFileSync(file, JSON.stringify(report([suite(fileName)])));
+      return { status: 0, signal: null, error: null };
+    },
+  });
+  try {
+    assert.equal(launches, 1);
+    assert.equal(stateReads, 2); // pre-run schema and session checks only
+    assert.equal(unsafeQueries, 0); // no post-loss query or advisory unlock
+    assert.equal(result.rows.length, 1);
+    assert.match(result.problems.join(' '), /Gate connection lost/);
+    assert.match(result.problems.join(' '), /cleanup did not complete/);
+    assert.ok(existsSync(path.join(result.outDir, 'jest-report.json')));
+  } finally {
+    rmSync(result.outDir, { recursive: true, force: true });
   }
 });

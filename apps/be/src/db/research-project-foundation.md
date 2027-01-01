@@ -112,37 +112,20 @@ Schedule and benchmark it against an isolated database copy before any
 production cutover. The old backend cannot start until all registered
 migrations are applied; #98–#100 require coordinated release planning.
 
-`research-project-foundation.integration.spec.ts` runs only with explicit
-`CHILDBEX_98_DISPOSABLE=1` against the approved Windows PostgreSQL database
-`childbex_98_disposable_schema`. It verifies the WSL gateway, database name,
-server address and port, then creates a fresh random scratch schema. Only
-that schema receives migrations and synthetic fixtures, including an existing
-completion before the correction migration and both orders of a
-completion/archive mutation race. The harness drops and verifies removal of
-its scratch schema; it never migrates or resets `public` or another existing
-schema. Without the opt-in and approved connection, SQL checks are skipped.
+`research-project-foundation.integration.spec.ts` now runs only through the
+canonical Issue #101 PostgreSQL gate against the existing Windows PostgreSQL
+17.4 `childbex_test` database. The dedicated `childbex_test_runner` role and
+role-specific connection rules require separate owner authorization. See the
+[Milestone 1 operator runbook](../../../../docs/issue-101/milestone-1-operator-runbook.md).
+The gate uses explicit connection settings rather than `.env.local`, runs all
+23 mandatory suites, and verifies cleanup. This fixture creates only its own
+scratch schema and migrates the appropriate historical registry prefix.
 
-### Issue #98 local Windows PostgreSQL validation
+### Historical Issue #98 validation
 
-In the WSL development environment, `apps/be/.env.local` supplies the existing
-`DB_HOST`, `DB_USER`, and `DB_PASS`. The PostgreSQL 17.4 server runs on Windows;
-the test guard resolves the WSL default gateway at runtime and checks that the
-server reports that same address and port. On 2026-12-04 the gateway was
-`172.24.128.1`. The Windows `pg_hba.conf` is at
-`C:/Program Files/PostgreSQL/17/data/pg_hba.conf`; its single Issue #98 rule is:
-
-```text
-host    childbex_98_disposable_schema    postgres    172.24.128.0/20    scram-sha-256
-```
-
-The database `childbex_98_disposable_schema` was created from `template0` and
-verified empty for the original Phase 98.1 rehearsal. The current harness
-reads the existing local `DB_HOST`, `DB_USER`, and `DB_PASS` without printing
-them. Set `CHILDBEX_98_DISPOSABLE=1` and run the foundation spec with
-`--skip-nx-cache` and `--passWithNoTests=false`. The general
-`be:test:integration` gate is a different workflow: it creates separate
-databases and recreates `public`, so it must not be pointed at this Issue #98
-database.
+The original 2026-12-04 synthetic rehearsal used a retired disposable database
+and runner. Its evidence remains in the historical reports. Those targets,
+flags and `pg_hba.conf` rules are not current execution instructions.
 
 Phase 98.2 historical attribution and its separate rollback-only synthetic
 rehearsal are documented in [research-project-backfill.md](research-project-backfill.md).

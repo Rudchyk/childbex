@@ -192,16 +192,29 @@ The newest file time in each build is before the acceptance date, which suggests
 
 ## 6. Scripts kept, and where they went
 
+**Current status (OD-S10, 2027-01-01):** `bench.mjs` and `workstation.mjs`
+were restored from `archive/101-pre-simplification-33bbd09`; their browser
+dependencies remain present. The retired PostgreSQL E2E stack was not restored.
+The `persistence.mjs` (E1–E17), `recovery.mjs` (R1–R9), and `disabled.mjs`
+scenarios remain archived and must be ported into the current authorized test
+environment before their applicable release gates. The F25 progressive-loading
+gate remains open. No browser campaign ran during Milestone 1 remediation.
+
 | Before | Now | Status |
 |---|---|---|
-| `docs/issue-81/verify-81.4b/recovery.mjs` | [`scripts/issue81-e2e/recovery.mjs`](../../scripts/issue81-e2e/recovery.mjs) | Reusable regression (R1–R9) |
-| `docs/issue-81/verify-81.4a/run.mjs` | [`scripts/issue81-e2e/persistence.mjs`](../../scripts/issue81-e2e/persistence.mjs) | Reusable regression (E1–E17) |
-| `docs/issue-81/verify-81.4a/disabled.mjs` | [`scripts/issue81-e2e/disabled.mjs`](../../scripts/issue81-e2e/disabled.mjs) | Reusable regression (persistence off) |
+| `docs/issue-81/verify-81.4b/recovery.mjs` | `archive/101-pre-simplification-33bbd09:scripts/issue81-e2e/recovery.mjs` | Archived; port R1–R9 before release gate |
+| `docs/issue-81/verify-81.4a/run.mjs` | `archive/101-pre-simplification-33bbd09:scripts/issue81-e2e/persistence.mjs` | Archived; port E1–E17 before release gate |
+| `docs/issue-81/verify-81.4a/disabled.mjs` | `archive/101-pre-simplification-33bbd09:scripts/issue81-e2e/disabled.mjs` | Archived; port persistence-off scenarios before release gate |
 | `docs/issue-81/verify-81.4a/workstation.mjs` | [`scripts/issue81-e2e/workstation.mjs`](../../scripts/issue81-e2e/workstation.mjs) | Browser helper for the three above |
 | `docs/issue-81/verify-81.3b.1/bench.mjs` | [`scripts/issue81-e2e/bench.mjs`](../../scripts/issue81-e2e/bench.mjs) | Loading benchmark, the F25 gate |
 | `docs/issue-81/verify-81.3b/run.mjs` | archived (§4) | One-time 81.3b smoke, replaced by the above |
 
-Only their relative import paths and usage comments changed. They still use `docs/issue-80/verify/cdp.mjs`, `docs/issue-80/verify/make-dicom.mjs`, `docs/issue-114/verify/browser.mjs` and `scripts/issue81-e2e-stack.js`.
+The 2026-12-18 relocation changed only import paths and usage comments. The
+restored scripts use `docs/issue-80/verify/cdp.mjs`,
+`docs/issue-80/verify/make-dicom.mjs`, and
+`docs/issue-114/verify/browser.mjs`. The archived persistence, recovery, and
+disabled scripts still depend on the retired `scripts/issue81-e2e-stack.js`;
+that dependency must be replaced when their scenarios are ported.
 
 ## 7. Validation of the cleanup (2026-12-18)
 

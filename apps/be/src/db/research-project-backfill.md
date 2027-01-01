@@ -101,22 +101,19 @@ rewritten.
 
 ## Local synthetic rehearsal
 
-The PostgreSQL test is opt-in. Use only the previously approved Windows
-PostgreSQL 17.4 `childbex_98_disposable_schema` database. Set
-`CHILDBEX_98_BACKFILL_DISPOSABLE=1`; the harness uses the existing local
-`.env.local` connection settings without printing credentials. Its guard
-verifies the exact database name, current WSL gateway, server address and
-port. Every test run creates a random scratch schema in the approved database
-and verifies its search path before applying migrations. It never migrates or
-resets `public` or any pre-existing schema. Historical fixture tests use
-transactions that roll back. The committed path uses a second new scratch
-schema, checks idempotency through an independent connection, and drops only
-the schemas created by this run. Run:
+The historical backfill suite now runs only through the canonical Issue #101
+PostgreSQL gate. The operator must first obtain separate authorization for
+the dedicated `childbex_test_runner` role and the existing Windows PostgreSQL
+17.4 `childbex_test` database. Follow the
+[Milestone 1 operator runbook](../../../../docs/issue-101/milestone-1-operator-runbook.md)
+for connection isolation and password handling. The gate uses explicit shell
+settings, never `.env.local`, and creates an owned scratch schema. Its fixture
+migrates the exact historical registry prefix and uses synthetic records.
+After authorization, run `npm run be:test:integration` from the repository root;
+the gate requires all 23 backend integration suites and verifies cleanup.
 
-```sh
-CHILDBEX_98_BACKFILL_DISPOSABLE=1 npx nx test be --runInBand \
-  --testPathPatterns=research-project.integration.spec.ts --skip-nx-cache
-```
+The following dated rehearsal is historical evidence from the retired Phase
+98.2 environment, not a command for the current gate.
 
 Phase 98.2 rehearsal on 2026-12-04: seven PostgreSQL integration tests passed,
 covering deterministic preflight, rejected ambiguity and inconsistent source,
