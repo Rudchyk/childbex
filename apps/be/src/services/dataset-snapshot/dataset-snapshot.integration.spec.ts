@@ -809,21 +809,21 @@ describeWithDatabase('dataset snapshots (PostgreSQL)', () => {
     try {
       await Promise.race([locked.opened, inFlight]); // fails fast if the mutation fails
 
-      const started = Date.now();
+      const started = performance.now();
       outcome = snapshots.finalizeSnapshot(snapshot.id, ADMIN).then(
         () => undefined,
         (error: unknown) => error
       );
       await captureAwaitsReviewLock();
       // While the capture waits, a new label mutation is refused at once (not queued).
-      const refused = Date.now();
+      const refused = performance.now();
       await expect(castVote(imageId(2), reviewer('z'), { vote: Vote.ABNORMAL })).rejects.toMatchObject({
         code: 'REVIEW_LOCKED',
       });
-      const refusalMs = Date.now() - refused;
+      const refusalMs = performance.now() - refused;
 
       const error = await outcome;
-      const failedAfterMs = Date.now() - started;
+      const failedAfterMs = performance.now() - started;
       expect(error).toMatchObject({ code: 'REVIEW_FREEZE_CHANGING' });
       // lock_timeout bounds the lock WAIT only (verification before it is extra).
       expect(failedAfterMs).toBeGreaterThanOrEqual(14_000);
