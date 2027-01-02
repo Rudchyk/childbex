@@ -1366,7 +1366,7 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
   const lockWaiters = async () =>
     (
       await select(
-        admin,
+        db,
         `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
       )
     )[0].n as number;
@@ -1412,17 +1412,18 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
   /** The original request is in flight: past the guard, waiting for the Series row lock held here. */
   const originalInFlight = async (send: () => Promise<Result>) => {
     const hold = await db.transaction();
-    await db.query('SELECT id FROM series WHERE id = :id FOR UPDATE', { replacements: { id: SERIES }, transaction: hold });
-    const before = await lockWaiters();
-    const original = send();
+    let original: Promise<Result> | undefined;
     try {
+      await db.query('SELECT id FROM series WHERE id = :id FOR UPDATE', { replacements: { id: SERIES }, transaction: hold });
+      const before = await lockWaiters();
+      original = send();
       await waitFor(async () => (await lockWaiters()) > before, 'the original request to wait for the Series lock');
+      return { hold, original };
     } catch (error) {
       await hold.rollback();
-      await original.catch(() => undefined);
+      await original?.catch(() => undefined);
       throw error;
     }
-    return { hold, original };
   };
   /** Bounded wait for held requests, so a failing run ends instead of hanging on its open transactions. */
   const within = <T,>(promise: Promise<T>, label: string) =>
@@ -1501,10 +1502,12 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
       const send = () => (method === 'PUT' ? put(annotation, key, 0, body()) : del(annotation, key, 1));
       const { hold, original } = await originalInFlight(send);
       // A snapshot capture now waits for the exclusive lock behind the original's shared lock.
-      const capture = await admin.transaction();
-      const waiting = await lockWaiters();
-      const exclusive = admin.query('SELECT pg_advisory_xact_lock(:key)', { replacements: { key: REVIEW_FREEZE_LOCK_KEY }, transaction: capture });
+      let capture: Transaction | undefined;
+      let exclusive: Promise<unknown> | undefined;
       try {
+        capture = await admin.transaction();
+        const waiting = await lockWaiters();
+        exclusive = admin.query('SELECT pg_advisory_xact_lock(:key)', { replacements: { key: REVIEW_FREEZE_LOCK_KEY }, transaction: capture });
         await waitFor(async () => (await lockWaiters()) > waiting, 'the snapshot capture to wait for the exclusive lock');
         // The retry is refused at the guard while the original may still commit: the outcome is unknown.
         const ledgerBefore = await ledger(annotation);
@@ -1514,8 +1517,8 @@ suite('Issue #81 annotations (authorized disposable PostgreSQL only)', () => {
       } finally {
         // Whatever failed: the original commits, then the capture gets and releases its lock.
         await hold.commit();
-        await Promise.allSettled([original, exclusive]);
-        await capture.rollback();
+        await Promise.allSettled([original, ...(exclusive ? [exclusive] : [])]);
+        if (capture) await capture.rollback();
       }
       const first = await original;
       expect(first.status).toBe(method === 'PUT' ? 201 : 200);
